@@ -1,0 +1,6 @@
+@Genie.Api_HostAddress = http://localhost:5220
+
+GET {{Genie.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
