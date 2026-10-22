@@ -1,0 +1,92 @@
+using Genie.Api.Data;
+using Genie.Api.DTOs.Auth;
+using Genie.Api.Models;
+using Genie.Api.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Genie.Api.Controllers;
+
+/// <summary>
+/// 认证模块：注册、登录
+/// </summary>
+[ApiController]
+[Route("api/auth")]
+public class AuthController : ControllerBase
+{
+    private readonly GenieDbContext _db;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly ITokenService _tokenService;
+
+    public AuthController(GenieDbContext db, IPasswordHasher passwordHasher, ITokenService tokenService)
+    {
+        _db = db;
+        _passwordHasher = passwordHasher;
+        _tokenService = tokenService;
+    }
+
+    /// <summary>
+    /// 注册（邮箱+密码+昵称，暂不做邮箱验证码）
+    /// </summary>
+    [HttpPost("register")]
+    public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
+    {
+        // 检查邮箱是否已注册
+        var exists = await _db.Users.AnyAsync(u => u.Email == request.Email);
+        if (exists)
+        {
+            return BadRequest(new { message = "该邮箱已注册" });
+        }
+
+        // 创建用户
+        var user = new User
+        {
+            Email = request.Email,
+            PasswordHash = _passwordHasher.Hash(request.Password),
+            Nickname = request.Nickname
+        };
+
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        // 直接生成 token 返回（假实现：跳过邮箱验证）
+        var token = _tokenService.GenerateToken(user.Id, user.Email);
+
+        return Ok(new AuthResponse
+        {
+            Token = token,
+            UserId = user.Id,
+            Email = user.Email,
+            Nickname = user.Nickname
+        });
+    }
+
+    /// <summary>
+    /// 登录
+    /// </summary>
+    [HttpPost("login")]
+    public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
+        if (user == null)
+        {
+            return Unauthorized(new { message = "邮箱或密码错误" });
+        }
+
+        // 验证密码
+        if (!_passwordHasher.Verify(request.Password, user.PasswordHash))
+        {
+            return Unauthorized(new { message = "邮箱或密码错误" });
+        }
+
+        var token = _tokenService.GenerateToken(user.Id, user.Email);
+
+        return Ok(new AuthResponse
+        {
+            Token = token,
+            UserId = user.Id,
+            Email = user.Email,
+            Nickname = user.Nickname
+        });
+    }
+}
