@@ -1,0 +1,58 @@
+# =========================
+# 前端 (Node / Vue / Vite)
+# =========================
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+.DS_Store
+
+# 日志
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 编辑器目录和文件
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# =========================
+# 后端 (.NET / C#)
+# =========================
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio 缓存
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# =========================
+# 数据库 (SQLite)
+# =========================
+# 忽略本地生成的 SQLite 数据库文件，防止冲突
+*.db
+*.db-shm
+*.db-wal
+appsettings.Development.json
+
+# =========================
+# 操作系统
+# =========================
+Thumbs.db
+ehthumbs.db
+Desktop.ini
