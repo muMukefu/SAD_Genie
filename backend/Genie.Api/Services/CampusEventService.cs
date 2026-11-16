@@ -10,10 +10,12 @@ namespace Genie.Api.Services;
 public interface ICampusEventService
 {
     Task<IReadOnlyList<CampusEventResponse>> GetVisibleAsync(Guid userId, CampusEventType? type,
-        DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken);
+        DateTimeOffset? from, DateTimeOffset? to, Guid? courseId, EventScope? scope,
+        CampusEventStatus? status, CancellationToken cancellationToken);
     Task<CampusEventResponse?> GetAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<CampusEventResponse> CreateAsync(Guid userId, CreateCampusEventRequest request, CancellationToken cancellationToken);
     Task<CampusEventResponse?> UpdateAsync(Guid userId, Guid eventId, UpdateCampusEventRequest request, CancellationToken cancellationToken);
+    Task<CampusEventResponse?> CompleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<bool> SubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<bool> UnsubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
@@ -31,16 +33,21 @@ public class CampusEventService : ICampusEventService
     }
 
     public async Task<IReadOnlyList<CampusEventResponse>> GetVisibleAsync(Guid userId, CampusEventType? type,
-        DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
+        DateTimeOffset? from, DateTimeOffset? to, Guid? courseId, EventScope? scope,
+        CampusEventStatus? status, CancellationToken cancellationToken)
     {
         var query = VisibleQuery(userId).AsNoTracking();
         if (type is not null)
             query = query.Where(campusEvent => campusEvent.EventType == type);
+        if (courseId is not null)
+            query = query.Where(campusEvent => campusEvent.CourseOfferingId == courseId);
 
         // SQLite 无法翻译 DateTimeOffset 的范围比较与排序；MVP 数据量较小，先投影后在内存过滤。
         // 切换 PostgreSQL 后可将这部分下推到数据库。
         var items = await Project(query, userId).ToListAsync(cancellationToken);
         return items
+            .Where(item => scope is null || item.Scope == scope)
+            .Where(item => status is null || item.Status == status)
             .Where(item => from is null || (item.DueTime ?? item.StartTime) >= from)
             .Where(item => to is null || (item.DueTime ?? item.StartTime) <= to)
             .OrderBy(item => item.DueTime ?? item.StartTime)
@@ -80,7 +87,8 @@ public class CampusEventService : ICampusEventService
         _db.CampusEvents.Add(campusEvent);
         await _db.SaveChangesAsync(cancellationToken);
 
-        if (campusEvent.Scope != EventScope.Personal)
+        // 讲座（校园范围）由创建者默认订阅；课程事件面向全体选课学生、个人事件只属于本人，均无需订阅。
+        if (campusEvent.Scope == EventScope.Campus)
         {
             _db.EventSubscriptions.Add(new EventSubscription
             {
@@ -91,7 +99,10 @@ public class CampusEventService : ICampusEventService
             await _db.SaveChangesAsync(cancellationToken);
         }
 
-        await _reminderPlanner.RebuildAsync(campusEvent, userId, cancellationToken);
+        // 为全部收件人生成提醒计划：课程事件会覆盖所有选课学生。
+        var recipientIds = await _reminderPlanner.GetRecipientIdsAsync(campusEvent, cancellationToken);
+        foreach (var recipientId in recipientIds)
+            await _reminderPlanner.RebuildAsync(campusEvent, recipientId, cancellationToken);
 
         return (await GetAsync(userId, campusEvent.Id, cancellationToken))!;
     }
@@ -105,7 +116,7 @@ public class CampusEventService : ICampusEventService
 
         await EnsureCourseAccessAsync(userId, request.Scope, request.CourseOfferingId, cancellationToken);
 
-        var previousRecipientIds = await RecipientIdsAsync(campusEvent, cancellationToken);
+        var previousRecipientIds = await _reminderPlanner.GetRecipientIdsAsync(campusEvent, cancellationToken);
         foreach (var recipientId in previousRecipientIds)
             await _reminderPlanner.CancelAsync(campusEvent.Id, recipientId, cancellationToken);
 
@@ -127,11 +138,37 @@ public class CampusEventService : ICampusEventService
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        var recipientIds = await RecipientIdsAsync(campusEvent, cancellationToken);
+        var recipientIds = await _reminderPlanner.GetRecipientIdsAsync(campusEvent, cancellationToken);
         foreach (var recipientId in recipientIds)
             await _reminderPlanner.RebuildAsync(campusEvent, recipientId, cancellationToken);
 
         return await GetAsync(userId, campusEvent.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// 标记事件完成：仅创建者或事件所有者可操作；完成后撤销全部待触发提醒。
+    /// </summary>
+    public async Task<CampusEventResponse?> CompleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
+    {
+        var campusEvent = await _db.CampusEvents.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
+        if (campusEvent is null || (campusEvent.CreatedByUserId != userId && campusEvent.OwnerUserId != userId))
+            return null;
+
+        if (campusEvent.Status != CampusEventStatus.Completed)
+        {
+            campusEvent.Status = CampusEventStatus.Completed;
+            campusEvent.UpdatedAt = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+
+            await _db.ReminderDeliveries
+                .Where(delivery => delivery.EventId == eventId
+                    && (delivery.Status == ReminderDeliveryStatus.Pending
+                        || delivery.Status == ReminderDeliveryStatus.Scheduled))
+                .ExecuteUpdateAsync(update => update.SetProperty(
+                    delivery => delivery.Status, ReminderDeliveryStatus.Cancelled), cancellationToken);
+        }
+
+        return await GetAsync(userId, eventId, cancellationToken);
     }
 
     public async Task<bool> DeleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
@@ -147,8 +184,16 @@ public class CampusEventService : ICampusEventService
     public async Task<bool> SubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
     {
         var campusEvent = await VisibleQuery(userId).SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
-        if (campusEvent is null || campusEvent.Scope == EventScope.Personal)
+        if (campusEvent is null)
             return false;
+
+        // 订阅仅适用于校园讲座：课程事件面向全体选课成员，个人事件只属于本人。
+        if (campusEvent.Scope != EventScope.Campus)
+        {
+            throw new DomainException(campusEvent.Scope == EventScope.Course
+                ? "课程事件无需订阅，加入课程后会自动接收提醒"
+                : "个人事件无需订阅");
+        }
 
         var subscription = await _db.EventSubscriptions
             .SingleOrDefaultAsync(item => item.EventId == eventId && item.UserId == userId, cancellationToken);
@@ -169,6 +214,10 @@ public class CampusEventService : ICampusEventService
 
     public async Task<bool> UnsubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
     {
+        var campusEvent = await _db.CampusEvents.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
+        if (campusEvent is null || campusEvent.Scope != EventScope.Campus)
+            throw new DomainException("仅校园讲座支持取消订阅");
+
         var subscription = await _db.EventSubscriptions
             .SingleOrDefaultAsync(item => item.EventId == eventId && item.UserId == userId, cancellationToken);
         if (subscription is null)
@@ -191,7 +240,7 @@ public class CampusEventService : ICampusEventService
                     && enrollment.Status == EnrollmentStatus.Active)));
     }
 
-    private static IQueryable<CampusEventResponse> Project(IQueryable<CampusEvent> query, Guid userId)
+    private IQueryable<CampusEventResponse> Project(IQueryable<CampusEvent> query, Guid userId)
     {
         return query.Select(campusEvent => new CampusEventResponse(
             campusEvent.Id,
@@ -210,8 +259,12 @@ public class CampusEventService : ICampusEventService
             campusEvent.LastVerifiedAt,
             campusEvent.CourseOfferingId,
             campusEvent.CourseOffering != null ? campusEvent.CourseOffering.Name : null,
-            campusEvent.Subscriptions.Any(subscription => subscription.UserId == userId
-                && subscription.Status == EventSubscriptionStatus.Active),
+            campusEvent.Scope == EventScope.Course
+                ? _db.Enrollments.Any(enrollment => enrollment.UserId == userId
+                    && enrollment.CourseOfferingId == campusEvent.CourseOfferingId
+                    && enrollment.Status == EnrollmentStatus.Active)
+                : campusEvent.Subscriptions.Any(subscription => subscription.UserId == userId
+                    && subscription.Status == EventSubscriptionStatus.Active),
             campusEvent.UpdatedAt));
     }
 
@@ -225,16 +278,5 @@ public class CampusEventService : ICampusEventService
             && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
         if (!enrolled)
             throw new DomainException("只能为已加入的课程创建事件");
-    }
-
-    private async Task<IReadOnlyList<Guid>> RecipientIdsAsync(CampusEvent campusEvent, CancellationToken cancellationToken)
-    {
-        if (campusEvent.Scope == EventScope.Personal && campusEvent.OwnerUserId is Guid ownerId)
-            return new[] { ownerId };
-        return await _db.EventSubscriptions
-            .Where(subscription => subscription.EventId == campusEvent.Id
-                && subscription.Status == EventSubscriptionStatus.Active)
-            .Select(subscription => subscription.UserId)
-            .ToListAsync(cancellationToken);
     }
 }

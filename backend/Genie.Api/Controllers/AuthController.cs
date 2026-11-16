@@ -48,7 +48,15 @@ public class AuthController : ControllerBase
         };
 
         _db.Users.Add(user);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // 并发注册同邮箱时唯一索引兜底，避免 500。
+            return BadRequest(new { message = "该邮箱已注册" });
+        }
 
         // 直接生成 token 返回（假实现：跳过邮箱验证）
         var token = _tokenService.GenerateToken(user.Id, user.Email);

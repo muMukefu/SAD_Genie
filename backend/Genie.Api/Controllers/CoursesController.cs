@@ -1,4 +1,6 @@
 using Genie.Api.DTOs.Courses;
+using Genie.Api.DTOs.Events;
+using Genie.Api.Enums;
 using Genie.Api.Extensions;
 using Genie.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,8 +14,13 @@ namespace Genie.Api.Controllers;
 public class CoursesController : ControllerBase
 {
     private readonly ICourseService _courseService;
+    private readonly ICampusEventService _eventService;
 
-    public CoursesController(ICourseService courseService) => _courseService = courseService;
+    public CoursesController(ICourseService courseService, ICampusEventService eventService)
+    {
+        _courseService = courseService;
+        _eventService = eventService;
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CourseResponse>>> GetMine(CancellationToken cancellationToken)
@@ -34,5 +41,19 @@ public class CoursesController : ControllerBase
         return await _courseService.EnrollAsync(User.GetUserId(), courseId, cancellationToken)
             ? NoContent()
             : NotFound();
+    }
+
+    /// <summary>
+    /// 课程内事件（考试/作业/调课），仅已加入课程的学生可见。
+    /// </summary>
+    [HttpGet("{courseId:guid}/events")]
+    public async Task<ActionResult<IReadOnlyList<CampusEventResponse>>> GetEvents(
+        Guid courseId, [FromQuery] CampusEventType? eventType, CancellationToken cancellationToken)
+    {
+        if (!await _courseService.IsEnrolledAsync(User.GetUserId(), courseId, cancellationToken))
+            return NotFound();
+
+        return Ok(await _eventService.GetVisibleAsync(User.GetUserId(), eventType, null, null,
+            courseId, null, null, cancellationToken));
     }
 }

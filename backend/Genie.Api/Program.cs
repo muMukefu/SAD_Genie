@@ -34,6 +34,11 @@ builder.Services.AddScoped<ICourseService, CourseService>();
 builder.Services.AddScoped<ICampusEventService, CampusEventService>();
 builder.Services.AddScoped<IReminderPlanner, ReminderPlanner>();
 builder.Services.AddScoped<IReminderService, ReminderService>();
+builder.Services.AddScoped<IReminderSweepService, ReminderSweepService>();
+builder.Services.AddScoped<IHomeService, HomeService>();
+
+// 提醒遗漏校验后台任务（默认每 5 分钟）
+builder.Services.AddHostedService<ReminderSweepJob>();
 
 // 配置 JWT 认证
 var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key 未配置");
