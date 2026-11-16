@@ -3,6 +3,7 @@
 @courseId = paste-course-id-here
 @eventId = paste-event-id-here
 @deliveryId = paste-reminder-delivery-id-here
+@logId = paste-genie-query-log-id-here
 
 GET {{host}}/health
 
@@ -125,3 +126,48 @@ Authorization: Bearer {{token}}
 ### 取消订阅讲座
 DELETE {{host}}/api/events/{{eventId}}/subscribe
 Authorization: Bearer {{token}}
+
+### Genie 结构化查询：考试时间
+POST {{host}}/api/genie/query?tzOffsetMinutes=480
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "question": "数据库考试什么时候"
+}
+
+### Genie 结构化查询：近期 DDL
+POST {{host}}/api/genie/query?tzOffsetMinutes=480
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "question": "这周有什么ddl"
+}
+
+### Genie 结构化查询：下一节课
+POST {{host}}/api/genie/query?tzOffsetMinutes=480
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "question": "我下节课是什么"
+}
+
+### Genie 结构化查询：讲座 / 调课
+POST {{host}}/api/genie/query?tzOffsetMinutes=480
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "question": "最近有哪些讲座"
+}
+
+### Genie 查询反馈（logId 来自查询响应；liked=true 点赞 / false 点踩）
+POST {{host}}/api/genie/query/{{logId}}/feedback
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "liked": true
+}

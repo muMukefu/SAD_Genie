@@ -62,4 +62,5 @@ public class User
     public ICollection<Post> Posts { get; set; } = new List<Post>();
     public ICollection<Comment> Comments { get; set; } = new List<Comment>();
     public ICollection<ImportHistory> ImportHistories { get; set; } = new List<ImportHistory>();
+    public ICollection<QueryLog> QueryLogs { get; set; } = new List<QueryLog>();
 }

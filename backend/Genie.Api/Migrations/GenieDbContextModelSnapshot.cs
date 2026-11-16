@@ -393,6 +393,49 @@ namespace Genie.Api.Migrations
                     b.ToTable("Posts");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.QueryLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AnswerType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Intent")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("References")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ResponseTimeMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("UserFeedback")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("WasSuccessful")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("QueryLogs");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.ReminderDelivery", b =>
                 {
                     b.Property<Guid>("Id")
@@ -655,6 +698,17 @@ namespace Genie.Api.Migrations
                     b.Navigation("Board");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.QueryLog", b =>
+                {
+                    b.HasOne("Genie.Api.Models.User", "User")
+                        .WithMany("QueryLogs")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.ReminderDelivery", b =>
                 {
                     b.HasOne("Genie.Api.Models.CampusEvent", "Event")
@@ -735,6 +789,8 @@ namespace Genie.Api.Migrations
                     b.Navigation("OwnedEvents");
 
                     b.Navigation("Posts");
+
+                    b.Navigation("QueryLogs");
 
                     b.Navigation("ReminderDeliveries");
 
