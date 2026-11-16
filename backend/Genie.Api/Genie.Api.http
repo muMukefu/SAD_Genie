@@ -4,6 +4,8 @@
 @eventId = paste-event-id-here
 @deliveryId = paste-reminder-delivery-id-here
 @logId = paste-genie-query-log-id-here
+@boardId = paste-course-board-id-here
+@postId = paste-post-id-here
 
 GET {{host}}/health
 
@@ -163,6 +165,15 @@ Content-Type: application/json
   "question": "最近有哪些讲座"
 }
 
+### Genie 概念问答（RAG + 置信度；不足 0.7 拒答）
+POST {{host}}/api/genie/query?tzOffsetMinutes=480
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "question": "软件工程里什么是依赖倒置原则"
+}
+
 ### Genie 查询反馈（logId 来自查询响应；liked=true 点赞 / false 点踩）
 POST {{host}}/api/genie/query/{{logId}}/feedback
 Authorization: Bearer {{token}}
@@ -170,4 +181,32 @@ Content-Type: application/json
 
 {
   "liked": true
+}
+
+### 板块发帖（QnA 分区是 Genie 概念问答的检索语料）
+POST {{host}}/api/boards/{{boardId}}/posts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "如何理解依赖倒置原则？",
+  "content": "依赖倒置原则指高层模块不应该依赖低层模块，两者都应依赖抽象。",
+  "zone": "QnA"
+}
+
+### 板块帖子列表
+GET {{host}}/api/boards/{{boardId}}/posts?zone=QnA&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### 帖子详情（含评论）
+GET {{host}}/api/posts/{{postId}}
+Authorization: Bearer {{token}}
+
+### 评论
+POST {{host}}/api/posts/{{postId}}/comments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "content": "可以结合依赖注入来理解。"
 }

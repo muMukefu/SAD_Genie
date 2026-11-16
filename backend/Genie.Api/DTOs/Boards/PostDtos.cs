@@ -1,0 +1,52 @@
+using System.ComponentModel.DataAnnotations;
+using Genie.Api.Enums;
+
+namespace Genie.Api.DTOs.Boards;
+
+public record PostResponse(
+    Guid Id,
+    Guid BoardId,
+    string Title,
+    string Content,
+    PostZone Zone,
+    int? TeachingWeek,
+    int ReplyCount,
+    string AuthorNickname,
+    DateTime CreatedAt);
+
+public record PostsPageResponse(
+    IReadOnlyList<PostResponse> Items,
+    int Total,
+    int Page,
+    int PageSize);
+
+public record PostDetailResponse(
+    PostResponse Post,
+    IReadOnlyList<CommentResponse> Comments);
+
+public record CommentResponse(
+    Guid Id,
+    string? AuthorNickname,
+    bool IsAI,
+    string Content,
+    DateTime CreatedAt);
+
+public class CreatePostRequest
+{
+    [Required, MaxLength(100)]
+    public string Title { get; set; } = string.Empty;
+
+    [Required, MaxLength(2000)]
+    public string Content { get; set; } = string.Empty;
+
+    public PostZone Zone { get; set; } = PostZone.QnA;
+
+    [Range(1, 30)]
+    public int? TeachingWeek { get; set; }
+}
+
+public class CreateCommentRequest
+{
+    [Required, MaxLength(2000)]
+    public string Content { get; set; } = string.Empty;
+}

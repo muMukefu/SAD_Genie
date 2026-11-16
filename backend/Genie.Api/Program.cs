@@ -39,6 +39,12 @@ builder.Services.AddScoped<IReminderSweepService, ReminderSweepService>();
 builder.Services.AddScoped<IHomeService, HomeService>();
 builder.Services.AddScoped<IGenieIntentClassifier, RuleBasedGenieIntentClassifier>();
 builder.Services.AddScoped<IGenieQueryService, GenieQueryService>();
+builder.Services.AddScoped<ICourseMatcher, CourseMatcher>();
+builder.Services.AddScoped<IConceptRetriever, KeywordConceptRetriever>();
+builder.Services.AddScoped<IConfidenceCalculator, WeightedConfidenceCalculator>();
+builder.Services.AddScoped<IAnswerGenerator, ExtractiveAnswerGenerator>();
+builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
+builder.Services.AddScoped<IBoardService, BoardService>();
 
 // 提醒遗漏校验后台任务（默认每 5 分钟）
 builder.Services.AddHostedService<ReminderSweepJob>();
