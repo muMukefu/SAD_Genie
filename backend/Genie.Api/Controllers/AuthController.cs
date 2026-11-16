@@ -31,8 +31,9 @@ public class AuthController : ControllerBase
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
     {
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         // 检查邮箱是否已注册
-        var exists = await _db.Users.AnyAsync(u => u.Email == request.Email);
+        var exists = await _db.Users.AnyAsync(u => u.Email == normalizedEmail);
         if (exists)
         {
             return BadRequest(new { message = "该邮箱已注册" });
@@ -41,7 +42,7 @@ public class AuthController : ControllerBase
         // 创建用户
         var user = new User
         {
-            Email = request.Email,
+            Email = normalizedEmail,
             PasswordHash = _passwordHasher.Hash(request.Password),
             Nickname = request.Nickname
         };
@@ -67,7 +68,8 @@ public class AuthController : ControllerBase
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
         if (user == null)
         {
             return Unauthorized(new { message = "邮箱或密码错误" });

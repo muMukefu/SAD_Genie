@@ -1,12 +1,27 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Genie.Api.Data;
+using Genie.Api.Middleware;
 using Genie.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Windows 非管理员环境下默认 EventLog Provider 可能导致请求失败，统一使用控制台/调试日志。
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
+
+var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, ".keys");
+Directory.CreateDirectory(dataProtectionKeysPath);
+builder.Services.AddDataProtection()
+    .SetApplicationName("Genie.Api")
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
 // 注册数据库上下文（SQLite）
 builder.Services.AddDbContext<GenieDbContext>(options =>
@@ -15,12 +30,17 @@ builder.Services.AddDbContext<GenieDbContext>(options =>
 // 注册业务服务
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<ICourseService, CourseService>();
+builder.Services.AddScoped<ICampusEventService, CampusEventService>();
+builder.Services.AddScoped<IReminderPlanner, ReminderPlanner>();
+builder.Services.AddScoped<IReminderService, ReminderService>();
 
 // 配置 JWT 认证
 var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key 未配置");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -32,9 +52,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
         };
     });
+builder.Services.AddAuthorization();
 
 // 控制器
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? Array.Empty<string>();
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+    {
+        if (allowedOrigins.Length > 0)
+            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod();
+    });
+});
+builder.Services.AddHealthChecks();
 
 // 添加 Swagger/OpenAPI 服务（.NET 8 用 Swashbuckle）
 builder.Services.AddEndpointsApiExplorer();
@@ -77,6 +112,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseCors();
 
 // 认证 & 授权（顺序：Authentication 必须在 Authorization 之前）
 app.UseAuthentication();
@@ -84,5 +121,6 @@ app.UseAuthorization();
 
 // 映射控制器路由
 app.MapControllers();
+app.MapHealthChecks("/health");
 
 app.Run();

@@ -4,15 +4,15 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace Genie.Api.Models;
 
 /// <summary>
-/// 课程板块（课程确认时自动生成，与 Course 1:1）
+/// 共享课程板块（与 CourseOffering 1:1）
 /// </summary>
 public class CourseBoard
 {
     [Key]
     public Guid Id { get; set; }
 
-    [ForeignKey(nameof(Course))]
-    public Guid CourseId { get; set; }
+    [ForeignKey(nameof(CourseOffering))]
+    public Guid CourseOfferingId { get; set; }
 
     /// <summary>
     /// 板块名（默认取课程名）
@@ -21,9 +21,9 @@ public class CourseBoard
     [MaxLength(100)]
     public string Name { get; set; } = string.Empty;
 
-    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     // 导航属性
-    public Course Course { get; set; } = null!;
+    public CourseOffering CourseOffering { get; set; } = null!;
     public ICollection<Post> Posts { get; set; } = new List<Post>();
 }

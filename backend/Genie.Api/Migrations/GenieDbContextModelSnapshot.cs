@@ -17,6 +17,84 @@ namespace Genie.Api.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.13");
 
+            modelBuilder.Entity("Genie.Api.Models.CampusEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CourseOfferingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("DueTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("EndTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("LastVerifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Scope")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("StartTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseOfferingId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("EventType", "StartTime", "DueTime");
+
+                    b.ToTable("CampusEvents");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.Comment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -61,17 +139,88 @@ namespace Genie.Api.Migrations
                     b.ToTable("Comments");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.Course", b =>
+            modelBuilder.Entity("Genie.Api.Models.CourseBoard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseOfferingId")
+                        .IsUnique();
+
+                    b.ToTable("CourseBoards");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.CourseOffering", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AcademicYear")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Semester")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Teacher")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code", "AcademicYear", "Semester");
+
+                    b.ToTable("CourseOfferings");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.CourseSchedule", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Classroom")
-                        .HasMaxLength(50)
+                        .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("CreatedAt")
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustomWeeks")
+                        .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
                     b.Property<int>("DayOfWeek")
@@ -80,104 +229,72 @@ namespace Genie.Api.Migrations
                     b.Property<int>("EndPeriod")
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("IsConflicted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Source")
+                    b.Property<int>("EndWeek")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("StartPeriod")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("StartWeek")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WeekPattern")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseOfferingId");
+
+                    b.ToTable("CourseSchedules");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.Enrollment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Teacher")
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
                     b.Property<Guid>("UserId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("WeekRange")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("CourseOfferingId");
 
-                    b.ToTable("Courses");
-                });
-
-            modelBuilder.Entity("Genie.Api.Models.CourseBoard", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CourseId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CourseId")
+                    b.HasIndex("UserId", "CourseOfferingId")
                         .IsUnique();
 
-                    b.ToTable("CourseBoards");
+                    b.ToTable("Enrollments");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.DDL", b =>
+            modelBuilder.Entity("Genie.Api.Models.EventSubscription", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("CourseId")
+                    b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("CreatedAt")
+                    b.Property<Guid>("EventId")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("DueTime")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsCompleted")
+                    b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("ReminderAdvance")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
+                    b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("UserId")
@@ -185,11 +302,12 @@ namespace Genie.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CourseId");
-
                     b.HasIndex("UserId");
 
-                    b.ToTable("DDLs");
+                    b.HasIndex("EventId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("EventSubscriptions");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.ImportHistory", b =>
@@ -275,31 +393,35 @@ namespace Genie.Api.Migrations
                     b.ToTable("Posts");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.ReminderLog", b =>
+            modelBuilder.Entity("Genie.Api.Models.ReminderDelivery", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime?>("ActualTime")
+                    b.Property<DateTimeOffset?>("ActualTime")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("CourseId")
+                    b.Property<int>("Channel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("CreatedAt")
+                    b.Property<Guid>("EventId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("DDLId")
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("ScheduledTime")
+                    b.Property<Guid?>("ReminderRuleId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ScheduledTime")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Status")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Type")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid>("UserId")
@@ -307,13 +429,46 @@ namespace Genie.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CourseId");
-
-                    b.HasIndex("DDLId");
+                    b.HasIndex("ReminderRuleId");
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("ReminderLogs");
+                    b.HasIndex("EventId", "UserId", "ScheduledTime", "Channel")
+                        .IsUnique();
+
+                    b.ToTable("ReminderDeliveries");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.ReminderRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("OffsetMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("RespectQuietHours")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "EventType", "OffsetMinutes", "Channel")
+                        .IsUnique();
+
+                    b.ToTable("ReminderRules");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.User", b =>
@@ -325,7 +480,7 @@ namespace Genie.Api.Migrations
                     b.Property<bool>("AIDisabled")
                         .HasColumnType("INTEGER");
 
-                    b.Property<DateTime>("CreatedAt")
+                    b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Email")
@@ -334,6 +489,9 @@ namespace Genie.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("IdentityStatus")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Nickname")
@@ -345,7 +503,11 @@ namespace Genie.Api.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("UpdatedAt")
+                    b.Property<string>("StudentId")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -353,7 +515,36 @@ namespace Genie.Api.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasFilter("StudentId IS NOT NULL");
+
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.CampusEvent", b =>
+                {
+                    b.HasOne("Genie.Api.Models.CourseOffering", "CourseOffering")
+                        .WithMany("Events")
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Genie.Api.Models.User", "CreatedBy")
+                        .WithMany("CreatedEvents")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.User", "Owner")
+                        .WithMany("OwnedEvents")
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("Owner");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.Comment", b =>
@@ -374,43 +565,62 @@ namespace Genie.Api.Migrations
                     b.Navigation("Post");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.Course", b =>
+            modelBuilder.Entity("Genie.Api.Models.CourseBoard", b =>
                 {
+                    b.HasOne("Genie.Api.Models.CourseOffering", "CourseOffering")
+                        .WithOne("CourseBoard")
+                        .HasForeignKey("Genie.Api.Models.CourseBoard", "CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.CourseSchedule", b =>
+                {
+                    b.HasOne("Genie.Api.Models.CourseOffering", "CourseOffering")
+                        .WithMany("Schedules")
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.Enrollment", b =>
+                {
+                    b.HasOne("Genie.Api.Models.CourseOffering", "CourseOffering")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Genie.Api.Models.User", "User")
-                        .WithMany("Courses")
+                        .WithMany("Enrollments")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("CourseOffering");
 
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.CourseBoard", b =>
+            modelBuilder.Entity("Genie.Api.Models.EventSubscription", b =>
                 {
-                    b.HasOne("Genie.Api.Models.Course", "Course")
-                        .WithOne("CourseBoard")
-                        .HasForeignKey("Genie.Api.Models.CourseBoard", "CourseId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Course");
-                });
-
-            modelBuilder.Entity("Genie.Api.Models.DDL", b =>
-                {
-                    b.HasOne("Genie.Api.Models.Course", "Course")
-                        .WithMany("DDLs")
-                        .HasForeignKey("CourseId")
+                    b.HasOne("Genie.Api.Models.CampusEvent", "Event")
+                        .WithMany("Subscriptions")
+                        .HasForeignKey("EventId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("Genie.Api.Models.User", "User")
-                        .WithMany()
+                        .WithMany("EventSubscriptions")
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Course");
+                    b.Navigation("Event");
 
                     b.Navigation("User");
                 });
@@ -445,38 +655,48 @@ namespace Genie.Api.Migrations
                     b.Navigation("Board");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.ReminderLog", b =>
+            modelBuilder.Entity("Genie.Api.Models.ReminderDelivery", b =>
                 {
-                    b.HasOne("Genie.Api.Models.Course", "Course")
-                        .WithMany("ReminderLogs")
-                        .HasForeignKey("CourseId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                    b.HasOne("Genie.Api.Models.CampusEvent", "Event")
+                        .WithMany("ReminderDeliveries")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.HasOne("Genie.Api.Models.DDL", "DDL")
-                        .WithMany("ReminderLogs")
-                        .HasForeignKey("DDLId")
+                    b.HasOne("Genie.Api.Models.ReminderRule", "ReminderRule")
+                        .WithMany()
+                        .HasForeignKey("ReminderRuleId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Genie.Api.Models.User", "User")
-                        .WithMany("ReminderLogs")
+                        .WithMany("ReminderDeliveries")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Course");
+                    b.Navigation("Event");
 
-                    b.Navigation("DDL");
+                    b.Navigation("ReminderRule");
 
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.Course", b =>
+            modelBuilder.Entity("Genie.Api.Models.ReminderRule", b =>
                 {
-                    b.Navigation("CourseBoard");
+                    b.HasOne("Genie.Api.Models.User", "User")
+                        .WithMany("ReminderRules")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
-                    b.Navigation("DDLs");
+                    b.Navigation("User");
+                });
 
-                    b.Navigation("ReminderLogs");
+            modelBuilder.Entity("Genie.Api.Models.CampusEvent", b =>
+                {
+                    b.Navigation("ReminderDeliveries");
+
+                    b.Navigation("Subscriptions");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.CourseBoard", b =>
@@ -484,9 +704,15 @@ namespace Genie.Api.Migrations
                     b.Navigation("Posts");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.DDL", b =>
+            modelBuilder.Entity("Genie.Api.Models.CourseOffering", b =>
                 {
-                    b.Navigation("ReminderLogs");
+                    b.Navigation("CourseBoard");
+
+                    b.Navigation("Enrollments");
+
+                    b.Navigation("Events");
+
+                    b.Navigation("Schedules");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.Post", b =>
@@ -498,13 +724,21 @@ namespace Genie.Api.Migrations
                 {
                     b.Navigation("Comments");
 
-                    b.Navigation("Courses");
+                    b.Navigation("CreatedEvents");
+
+                    b.Navigation("Enrollments");
+
+                    b.Navigation("EventSubscriptions");
 
                     b.Navigation("ImportHistories");
 
+                    b.Navigation("OwnedEvents");
+
                     b.Navigation("Posts");
 
-                    b.Navigation("ReminderLogs");
+                    b.Navigation("ReminderDeliveries");
+
+                    b.Navigation("ReminderRules");
                 });
 #pragma warning restore 612, 618
         }
