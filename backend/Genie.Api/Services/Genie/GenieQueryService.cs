@@ -24,11 +24,16 @@ public partial class GenieQueryService : IGenieQueryService
 {
     private readonly GenieDbContext _db;
     private readonly IGenieIntentClassifier _classifier;
+    private readonly ICourseMatcher _courseMatcher;
+    private readonly IConceptQaService _conceptQaService;
 
-    public GenieQueryService(GenieDbContext db, IGenieIntentClassifier classifier)
+    public GenieQueryService(GenieDbContext db, IGenieIntentClassifier classifier,
+        ICourseMatcher courseMatcher, IConceptQaService conceptQaService)
     {
         _db = db;
         _classifier = classifier;
+        _courseMatcher = courseMatcher;
+        _conceptQaService = conceptQaService;
     }
 
     public async Task<GenieQueryResponse> QueryAsync(Guid userId, string question, int tzOffsetMinutes,
@@ -40,7 +45,7 @@ public partial class GenieQueryService : IGenieQueryService
         stopwatch.Stop();
 
         var responseTimeMs = (int)stopwatch.ElapsedMilliseconds;
-        var wasSuccessful = result.AnswerType == GenieAnswerType.Structured;
+        var wasSuccessful = result.AnswerType == GenieAnswerType.Structured || result.WasAnswered;
         var log = new QueryLog
         {
             UserId = userId,
@@ -48,6 +53,8 @@ public partial class GenieQueryService : IGenieQueryService
             Intent = intent,
             AnswerType = result.AnswerType,
             WasSuccessful = wasSuccessful,
+            Confidence = result.Confidence,
+            UsedModel = result.UsedModel,
             ResponseTimeMs = responseTimeMs,
             References = result.Sources.Count > 0
                 ? string.Join("、", result.Sources.Select(source => source.Label).Distinct())
@@ -57,7 +64,7 @@ public partial class GenieQueryService : IGenieQueryService
         await _db.SaveChangesAsync(cancellationToken);
 
         return new GenieQueryResponse(log.Id, result.AnswerType, intent, result.Answer, result.EventId,
-            result.Sources, result.Sources.Any(source => !source.Verified), responseTimeMs);
+            result.Sources, result.Sources.Any(source => !source.Verified), result.Confidence, responseTimeMs);
     }
 
     public async Task<bool> RecordFeedbackAsync(Guid userId, Guid logId, bool liked, CancellationToken cancellationToken)
@@ -83,9 +90,7 @@ public partial class GenieQueryService : IGenieQueryService
             GenieIntent.LectureQuery => await AnswerLectureAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.LocationQuery => await AnswerLocationAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ScheduleChangeQuery => await AnswerScheduleChangeAsync(userId, question, tzOffsetMinutes, cancellationToken),
-            GenieIntent.ConceptQuery => QueryResult.Of(
-                GenieAnswerType.Concept,
-                "这个问题属于概念性问题。当前版本 Genie 已开放课程安排、考试、DDL、讲座和教室地点等事实查询；概念问答通道即将上线，建议先在对应课程板块提问，同学或助教会回复你。"),
+            GenieIntent.ConceptQuery => await AnswerConceptAsync(userId, question, cancellationToken),
             _ => QueryResult.Of(
                 GenieAnswerType.Refused,
                 "抱歉，我暂时只擅长回答课程安排、考试、DDL、讲座和教室地点等问题。你可以试试：\n· 我下节课是什么？\n· 数据库考试什么时候？\n· 这周有什么DDL？\n· 最近有哪些讲座？\n· 明天有没有调课？")
@@ -108,11 +113,19 @@ public partial class GenieQueryService : IGenieQueryService
 
     // ---------------------------------------------------------------- 意图处理
 
+    private async Task<QueryResult> AnswerConceptAsync(Guid userId, string question,
+        CancellationToken cancellationToken)
+    {
+        var result = await _conceptQaService.AnswerAsync(userId, question, cancellationToken);
+        return QueryResult.Concept(result.Answer, result.Sources, result.WasAnswered,
+            result.Confidence, result.UsedModel);
+    }
+
     private async Task<QueryResult> AnswerExamAsync(Guid userId, string question, int tzOffsetMinutes,
         CancellationToken cancellationToken)
     {
         var range = ParseTimeRange(question, tzOffsetMinutes);
-        var courses = await MatchCoursesAsync(userId, question, cancellationToken);
+        var courses = await _courseMatcher.MatchAsync(userId, question, cancellationToken);
 
         var query = VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
             .Where(item => item.EventType == CampusEventType.Exam && item.Status == CampusEventStatus.Published);
@@ -245,7 +258,7 @@ public partial class GenieQueryService : IGenieQueryService
     private async Task<QueryResult> AnswerLocationAsync(Guid userId, string question, int tzOffsetMinutes,
         CancellationToken cancellationToken)
     {
-        var courses = await MatchCoursesAsync(userId, question, cancellationToken);
+        var courses = await _courseMatcher.MatchAsync(userId, question, cancellationToken);
         if (courses.Count == 0)
         {
             return QueryResult.Of(GenieAnswerType.Structured,
@@ -416,41 +429,6 @@ public partial class GenieQueryService : IGenieQueryService
                     && enrollment.Status == EnrollmentStatus.Active)));
     }
 
-    /// <summary>
-    /// 从问题中匹配用户已加入的课程：完整名称、课程代码，或课程名前缀
-    /// （如"数据库考试"命中《数据库系统》，"系统分析"命中《系统分析与设计》）。
-    /// 可能命中多门课程时全部返回，由各处理器分别列出。
-    /// </summary>
-    private async Task<IReadOnlyList<(Guid Id, string Name)>> MatchCoursesAsync(Guid userId, string question,
-        CancellationToken cancellationToken)
-    {
-        var enrolled = await _db.Enrollments.AsNoTracking()
-            .Where(enrollment => enrollment.UserId == userId && enrollment.Status == EnrollmentStatus.Active)
-            .Select(enrollment => new { enrollment.CourseOffering.Id, enrollment.CourseOffering.Name, enrollment.CourseOffering.Code })
-            .ToListAsync(cancellationToken);
-
-        return enrolled
-            .Where(course => CourseMatches(question, course.Name, course.Code))
-            .OrderByDescending(course => course.Name.Length)
-            .Select(course => (course.Id, course.Name))
-            .ToList();
-    }
-
-    private static bool CourseMatches(string question, string name, string? code)
-    {
-        if (name.Length >= 2 && question.Contains(name, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (code is { Length: >= 2 } courseCode && question.Contains(courseCode, StringComparison.OrdinalIgnoreCase))
-            return true;
-        // 名称前缀匹配（至少 2 个字符，避免单字误命中）
-        for (var length = name.Length - 1; length >= 2; length--)
-        {
-            if (question.Contains(name[..length], StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
     private static IReadOnlyList<GenieAnswerSource> BuildSources(IEnumerable<CampusEvent> events)
     {
         return events
@@ -551,18 +529,30 @@ public partial class GenieQueryService : IGenieQueryService
         public string Answer { get; set; }
         public Guid? EventId { get; }
         public IReadOnlyList<GenieAnswerSource> Sources { get; }
+        public bool WasAnswered { get; }
+        public double? Confidence { get; }
+        public bool UsedModel { get; }
 
         public QueryResult(GenieAnswerType answerType, string answer, Guid? eventId,
-            IReadOnlyList<GenieAnswerSource> sources)
+            IReadOnlyList<GenieAnswerSource> sources, bool wasAnswered = false,
+            double? confidence = null, bool usedModel = false)
         {
             AnswerType = answerType;
             Answer = answer;
             EventId = eventId;
             Sources = sources;
+            WasAnswered = wasAnswered;
+            Confidence = confidence;
+            UsedModel = usedModel;
         }
 
         public static QueryResult Of(GenieAnswerType answerType, string answer,
             Guid? eventId = null, IReadOnlyList<GenieAnswerSource>? sources = null)
-            => new(answerType, answer, eventId, sources ?? Array.Empty<GenieAnswerSource>());
+            => new(answerType, answer, eventId, sources ?? Array.Empty<GenieAnswerSource>(),
+                wasAnswered: answerType == GenieAnswerType.Structured);
+
+        public static QueryResult Concept(string answer, IReadOnlyList<GenieAnswerSource> sources,
+            bool wasAnswered, double confidence, bool usedModel)
+            => new(GenieAnswerType.Concept, answer, null, sources, wasAnswered, confidence, usedModel);
     }
 }

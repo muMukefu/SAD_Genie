@@ -3,7 +3,7 @@ using Genie.Api.Enums;
 namespace Genie.Api.DTOs.Genie;
 
 /// <summary>
-/// 结构化检索回答：事实全部来自数据库，附来源与最后确认时间。
+/// Genie 回答：结构化检索的事实全部来自数据库，概念问答附引用与置信度。
 /// </summary>
 public record GenieQueryResponse(
     Guid LogId,
@@ -13,6 +13,7 @@ public record GenieQueryResponse(
     Guid? EventId,
     IReadOnlyList<GenieAnswerSource> Sources,
     bool HasUnverifiedSource,
+    double? Confidence,
     int ResponseTimeMs);
 
 /// <summary>

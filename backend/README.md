@@ -8,7 +8,25 @@
 - `ReminderRule + ReminderDelivery`：提醒规则与投递记录；
 - `ReminderSweepJob`：每 5 分钟后台遗漏校验（幂等）；
 - `Genie 结构化检索`：安排/DDL/地点类问题走数据库 + 固定模板，附来源与最后确认时间；
+- `Genie 概念问答`：RAG + 加权置信度，板块 QnA 帖子为语料，不足阈值拒答；
+- `共享课程板块`：发帖/评论（QnA 帖子即 Genie 检索语料）；
 - Controller / Service / Data 三层结构。
+
+## 概念问答（通道二）
+
+`POST /api/genie/query` 中的概念问题走 RAG 管线：
+
+匹配课程 → 检索板块 QnA 帖子（2-gram 关键词评分 + 新鲜度衰减）→ 加权置信度
+（CourseMatch / RetrievalRelevance / SourceCoverage / SourceFreshness / SourceAgreement，
+权重在 `appsettings.json` 的 `Genie:ConceptWeights`，自动归一化，随评测校准）→
+达阈值（`Genie:ConceptThreshold`，默认 0.7）生成带引用回答，否则明确拒答并推荐提问对象。
+
+- 回答生成可插拔（`IAnswerGenerator`）：当前为 L1 抽取式（选取帖子中最相关句子 + 引用，
+  不调用大模型）；接入 API Key 后可替换为 LLM 生成（`UsedModel` 会记录在 QueryLog）；
+- 检索可插拔（`IConceptRetriever`）：SQLite 阶段用关键词评分，切换 PostgreSQL 后可换 pgvector；
+- 回答明确标注"来自同学分享、属建议性回答"，界面展示引用与置信度；
+- 拒答时记录实际置信度（QueryLog.Confidence），用于阈值校准；
+- 板块内容属于未确认来源，响应 `hasUnverifiedSource=true` 提示。
 
 ## Genie 结构化检索（通道一）
 
@@ -66,15 +84,18 @@ dotnet test
 
 `Genie.Api.Tests` 覆盖提醒闭环验收场景：默认三条提醒、改期重建、删除清理、
 完成后不再提醒、扫描幂等与遗漏补齐、讲座退订撤销、课程事件覆盖全体选课学生、
-后加入补发、调课立即提醒、自定义规则重建；以及 Genie 结构化检索：考试查询、
+后加入补发、调课立即提醒、自定义规则重建；Genie 结构化检索：考试查询、
 无数据说明、课程名部分匹配、DDL 排序、下一节课、调课、取消排除、过期标注、
-讲座、未确认来源提示、概念/未知拒答、反馈埋点、混合问题、英文意图路由。
+讲座、未确认来源提示、概念/未知拒答、反馈埋点、混合问题、英文意图路由；
+概念问答：充分语料带引用回答、无/单条/无关语料拒答、课程匹配度影响、阈值配置、
+置信度因子与权重归一化、新鲜度衰减；板块：发帖/列表/评论/删除与权限校验。
 
 ## 当前边界
 
 - 目前使用 SQLite，面向开发和小规模内测；DateTimeOffset 范围比较与排序在内存完成，切换 PostgreSQL 后可下推；
 - 后端负责生成提醒计划与遗漏校验，实际手机本地通知由后续 Capacitor 前端注册；
-- Genie 概念问答（RAG + 置信度）尚未接入，当前概念问题引导到课程板块；
+- 概念问答的检索为关键词评分（无向量检索），回答生成为抽取式（未接大模型 API）；
+- 课程资料（课件/教材）检索未接入，当前语料为板块 QnA 帖子；
 - 课表 ICS/URP 导入和讲座数据适配器尚未接入；
 - 注册暂不限制校园邮箱，模型已预留 `StudentId` 和 `IdentityStatus`；
 - 首页"下一节课"仅给出节次，节次→时间映射由前端节次表完成，周次奇偶校验待配置学期开始周后支持。

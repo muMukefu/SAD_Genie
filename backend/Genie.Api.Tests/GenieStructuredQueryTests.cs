@@ -21,10 +21,10 @@ public class GenieStructuredQueryTests
     private static (GenieDbContext Db, GenieQueryService Genie, User User, CourseOffering Course)
         CreateUserWithCourse(string courseName)
     {
-        var db = TestDb.Create();
+        var (db, genie, _) = GenieTestFactory.Create();
         var user = TestDb.CreateUserAsync(db, $"u-{Guid.NewGuid():N}@test.com").GetAwaiter().GetResult();
         var course = TestDb.CreateCourseAsync(db, user.Id, courseName).GetAwaiter().GetResult();
-        return (db, new GenieQueryService(db, new RuleBasedGenieIntentClassifier()), user, course);
+        return (db, genie, user, course);
     }
 
     /// <summary>服务端"今天"按北京时间计算，测试保持一致，避免跨日边界不稳定。</summary>

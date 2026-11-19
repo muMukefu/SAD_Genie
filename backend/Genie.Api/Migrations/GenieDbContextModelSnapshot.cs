@@ -402,6 +402,9 @@ namespace Genie.Api.Migrations
                     b.Property<int>("AnswerType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("Confidence")
+                        .HasColumnType("REAL");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -418,6 +421,9 @@ namespace Genie.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ResponseTimeMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UsedModel")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool?>("UserFeedback")
