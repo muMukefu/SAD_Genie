@@ -3,123 +3,154 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Data;
 
-/// <summary>
-/// 数据库上下文
-/// </summary>
 public class GenieDbContext : DbContext
 {
-    public GenieDbContext(DbContextOptions<GenieDbContext> options) : base(options)
-    {
-    }
+    public GenieDbContext(DbContextOptions<GenieDbContext> options) : base(options) { }
 
     public DbSet<User> Users => Set<User>();
-    public DbSet<Course> Courses => Set<Course>();
-    public DbSet<DDL> DDLs => Set<DDL>();
+    public DbSet<CourseOffering> CourseOfferings => Set<CourseOffering>();
+    public DbSet<Enrollment> Enrollments => Set<Enrollment>();
+    public DbSet<CourseSchedule> CourseSchedules => Set<CourseSchedule>();
+    public DbSet<CampusEvent> CampusEvents => Set<CampusEvent>();
+    public DbSet<EventSubscription> EventSubscriptions => Set<EventSubscription>();
+    public DbSet<ReminderRule> ReminderRules => Set<ReminderRule>();
+    public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
     public DbSet<CourseBoard> CourseBoards => Set<CourseBoard>();
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<Comment> Comments => Set<Comment>();
-    public DbSet<ReminderLog> ReminderLogs => Set<ReminderLog>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // ===== User =====
-        modelBuilder.Entity<User>(e =>
+        modelBuilder.Entity<User>(entity =>
         {
-            e.HasIndex(u => u.Email).IsUnique();  // 邮箱唯一
+            entity.HasIndex(user => user.Email).IsUnique();
+            entity.HasIndex(user => user.StudentId).IsUnique().HasFilter("StudentId IS NOT NULL");
         });
 
-        // ===== Course =====
-        modelBuilder.Entity<Course>(e =>
+        modelBuilder.Entity<CourseOffering>(entity =>
         {
-            e.HasOne(c => c.User)
-             .WithMany(u => u.Courses)
-             .HasForeignKey(c => c.UserId)
-             .OnDelete(DeleteBehavior.Cascade);
-
-            // 一个课程对应一个板块（1:1）
-            e.HasOne(c => c.CourseBoard)
-             .WithOne(cb => cb.Course)
-             .HasForeignKey<CourseBoard>(cb => cb.CourseId)
-             .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(course => new { course.Code, course.AcademicYear, course.Semester });
+            entity.HasOne(course => course.CourseBoard)
+                .WithOne(board => board.CourseOffering)
+                .HasForeignKey<CourseBoard>(board => board.CourseOfferingId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // ===== CourseBoard =====
-        modelBuilder.Entity<CourseBoard>(e =>
+        modelBuilder.Entity<Enrollment>(entity =>
         {
-            e.HasIndex(cb => cb.CourseId).IsUnique();  // CourseId 唯一
+            entity.HasIndex(enrollment => new { enrollment.UserId, enrollment.CourseOfferingId }).IsUnique();
+            entity.HasOne(enrollment => enrollment.User)
+                .WithMany(user => user.Enrollments)
+                .HasForeignKey(enrollment => enrollment.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(enrollment => enrollment.CourseOffering)
+                .WithMany(course => course.Enrollments)
+                .HasForeignKey(enrollment => enrollment.CourseOfferingId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // ===== DDL =====
-        modelBuilder.Entity<DDL>(e =>
+        modelBuilder.Entity<CourseSchedule>(entity =>
         {
-            e.HasOne(d => d.Course)
-             .WithMany(c => c.DDLs)
-             .HasForeignKey(d => d.CourseId)
-             .OnDelete(DeleteBehavior.Cascade);
-
-            e.HasOne(d => d.User)
-             .WithMany()
-             .HasForeignKey(d => d.UserId)
-             .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(schedule => schedule.CourseOffering)
+                .WithMany(course => course.Schedules)
+                .HasForeignKey(schedule => schedule.CourseOfferingId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // ===== Post =====
-        modelBuilder.Entity<Post>(e =>
+        modelBuilder.Entity<CampusEvent>(entity =>
         {
-            e.HasOne(p => p.Board)
-             .WithMany(b => b.Posts)
-             .HasForeignKey(p => p.BoardId)
-             .OnDelete(DeleteBehavior.Cascade);
-
-            e.HasOne(p => p.Author)
-             .WithMany(u => u.Posts)
-             .HasForeignKey(p => p.AuthorId)
-             .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(campusEvent => new { campusEvent.EventType, campusEvent.StartTime, campusEvent.DueTime });
+            entity.HasIndex(campusEvent => campusEvent.CourseOfferingId);
+            entity.HasIndex(campusEvent => campusEvent.OwnerUserId);
+            entity.HasOne(campusEvent => campusEvent.CourseOffering)
+                .WithMany(course => course.Events)
+                .HasForeignKey(campusEvent => campusEvent.CourseOfferingId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(campusEvent => campusEvent.Owner)
+                .WithMany(user => user.OwnedEvents)
+                .HasForeignKey(campusEvent => campusEvent.OwnerUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(campusEvent => campusEvent.CreatedBy)
+                .WithMany(user => user.CreatedEvents)
+                .HasForeignKey(campusEvent => campusEvent.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
-        // ===== Comment =====
-        modelBuilder.Entity<Comment>(e =>
+        modelBuilder.Entity<EventSubscription>(entity =>
         {
-            e.HasOne(c => c.Post)
-             .WithMany(p => p.Comments)
-             .HasForeignKey(c => c.PostId)
-             .OnDelete(DeleteBehavior.Cascade);
-
-            e.HasOne(c => c.Author)
-             .WithMany(u => u.Comments)
-             .HasForeignKey(c => c.AuthorId)
-             .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(subscription => new { subscription.EventId, subscription.UserId }).IsUnique();
+            entity.HasOne(subscription => subscription.Event)
+                .WithMany(campusEvent => campusEvent.Subscriptions)
+                .HasForeignKey(subscription => subscription.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(subscription => subscription.User)
+                .WithMany(user => user.EventSubscriptions)
+                .HasForeignKey(subscription => subscription.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // ===== ReminderLog =====
-        modelBuilder.Entity<ReminderLog>(e =>
+        modelBuilder.Entity<ReminderRule>(entity =>
         {
-            e.HasOne(r => r.User)
-             .WithMany(u => u.ReminderLogs)
-             .HasForeignKey(r => r.UserId)
-             .OnDelete(DeleteBehavior.Cascade);
-
-            e.HasOne(r => r.Course)
-             .WithMany(c => c.ReminderLogs)
-             .HasForeignKey(r => r.CourseId)
-             .OnDelete(DeleteBehavior.SetNull);
-
-            e.HasOne(r => r.DDL)
-             .WithMany(d => d.ReminderLogs)
-             .HasForeignKey(r => r.DDLId)
-             .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(rule => new { rule.UserId, rule.EventType, rule.OffsetMinutes, rule.Channel }).IsUnique();
+            entity.HasOne(rule => rule.User)
+                .WithMany(user => user.ReminderRules)
+                .HasForeignKey(rule => rule.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // ===== ImportHistory =====
-        modelBuilder.Entity<ImportHistory>(e =>
+        modelBuilder.Entity<ReminderDelivery>(entity =>
         {
-            e.HasOne(i => i.User)
-             .WithMany(u => u.ImportHistories)
-             .HasForeignKey(i => i.UserId)
-             .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(delivery => new { delivery.EventId, delivery.UserId, delivery.ScheduledTime, delivery.Channel }).IsUnique();
+            entity.HasOne(delivery => delivery.Event)
+                .WithMany(campusEvent => campusEvent.ReminderDeliveries)
+                .HasForeignKey(delivery => delivery.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(delivery => delivery.User)
+                .WithMany(user => user.ReminderDeliveries)
+                .HasForeignKey(delivery => delivery.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(delivery => delivery.ReminderRule)
+                .WithMany()
+                .HasForeignKey(delivery => delivery.ReminderRuleId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
-        base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<CourseBoard>(entity =>
+        {
+            entity.HasIndex(board => board.CourseOfferingId).IsUnique();
+        });
+
+        modelBuilder.Entity<Post>(entity =>
+        {
+            entity.HasOne(post => post.Board)
+                .WithMany(board => board.Posts)
+                .HasForeignKey(post => post.BoardId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(post => post.Author)
+                .WithMany(user => user.Posts)
+                .HasForeignKey(post => post.AuthorId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Comment>(entity =>
+        {
+            entity.HasOne(comment => comment.Post)
+                .WithMany(post => post.Comments)
+                .HasForeignKey(comment => comment.PostId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(comment => comment.Author)
+                .WithMany(user => user.Comments)
+                .HasForeignKey(comment => comment.AuthorId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ImportHistory>(entity =>
+        {
+            entity.HasOne(history => history.User)
+                .WithMany(user => user.ImportHistories)
+                .HasForeignKey(history => history.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

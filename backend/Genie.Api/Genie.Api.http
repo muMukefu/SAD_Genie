@@ -1,6 +1,61 @@
-@Genie.Api_HostAddress = http://localhost:5220
+@host = http://localhost:5220
+@token = paste-jwt-here
+@courseId = paste-course-id-here
+@deliveryId = paste-reminder-delivery-id-here
 
-GET {{Genie.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+GET {{host}}/health
 
-###
+### 注册（当前不限制邮箱域名）
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "student@example.com",
+  "password": "Test123!",
+  "nickname": "测试用户"
+}
+
+### 我的课程
+GET {{host}}/api/courses
+Authorization: Bearer {{token}}
+
+### 创建共享课程并自动加入
+POST {{host}}/api/courses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "系统分析与设计",
+  "code": "SAD001",
+  "teacher": "教师",
+  "academicYear": "2026-2027",
+  "semester": "1"
+}
+
+### 创建课程考试事件
+POST {{host}}/api/events
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventType": "Exam",
+  "scope": "Course",
+  "title": "期末考试",
+  "startTime": "2026-12-20T14:00:00+08:00",
+  "location": "A302",
+  "priority": 3,
+  "courseOfferingId": "{{courseId}}",
+  "sourceType": "Manual"
+}
+
+### 查询考试事件
+GET {{host}}/api/events?eventType=Exam
+Authorization: Bearer {{token}}
+
+### 查询客户端待注册的本地提醒
+GET {{host}}/api/reminders/pending
+Authorization: Bearer {{token}}
+
+### 确认提醒已触发
+POST {{host}}/api/reminders/{{deliveryId}}/triggered
+Authorization: Bearer {{token}}

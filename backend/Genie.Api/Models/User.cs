@@ -12,7 +12,7 @@ public class User
     public Guid Id { get; set; }
 
     /// <summary>
-    /// 校园邮箱（唯一）
+    /// 登录邮箱（唯一）。当前阶段不限制邮箱域名。
     /// </summary>
     [Required]
     [MaxLength(100)]
@@ -37,17 +37,29 @@ public class User
     public bool EmailConfirmed { get; set; } = false;
 
     /// <summary>
+    /// 可选学号，后续校园身份认证时使用。
+    /// </summary>
+    [MaxLength(50)]
+    public string? StudentId { get; set; }
+
+    public IdentityStatus IdentityStatus { get; set; } = IdentityStatus.Unverified;
+
+    /// <summary>
     /// 是否关闭 AI 兜底（NFR-AI4）
     /// </summary>
     public bool AIDisabled { get; set; } = false;
 
-    public DateTime CreatedAt { get; set; } = DateTime.Now;
-    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     // 导航属性
-    public ICollection<Course> Courses { get; set; } = new List<Course>();
+    public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
+    public ICollection<CampusEvent> OwnedEvents { get; set; } = new List<CampusEvent>();
+    public ICollection<CampusEvent> CreatedEvents { get; set; } = new List<CampusEvent>();
+    public ICollection<EventSubscription> EventSubscriptions { get; set; } = new List<EventSubscription>();
+    public ICollection<ReminderRule> ReminderRules { get; set; } = new List<ReminderRule>();
+    public ICollection<ReminderDelivery> ReminderDeliveries { get; set; } = new List<ReminderDelivery>();
     public ICollection<Post> Posts { get; set; } = new List<Post>();
     public ICollection<Comment> Comments { get; set; } = new List<Comment>();
-    public ICollection<ReminderLog> ReminderLogs { get; set; } = new List<ReminderLog>();
     public ICollection<ImportHistory> ImportHistories { get; set; } = new List<ImportHistory>();
 }

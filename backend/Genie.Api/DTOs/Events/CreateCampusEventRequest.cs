@@ -1,0 +1,50 @@
+using System.ComponentModel.DataAnnotations;
+using Genie.Api.Enums;
+
+namespace Genie.Api.DTOs.Events;
+
+public class CreateCampusEventRequest : IValidatableObject
+{
+    public CampusEventType EventType { get; set; }
+    public EventScope Scope { get; set; }
+
+    [Required, MaxLength(200)]
+    public string Title { get; set; } = string.Empty;
+
+    [MaxLength(4000)]
+    public string? Description { get; set; }
+
+    public DateTimeOffset? StartTime { get; set; }
+    public DateTimeOffset? EndTime { get; set; }
+    public DateTimeOffset? DueTime { get; set; }
+
+    [MaxLength(200)]
+    public string? Location { get; set; }
+
+    [Range(0, 3)]
+    public int Priority { get; set; } = 1;
+
+    public Guid? CourseOfferingId { get; set; }
+    public EventSourceType SourceType { get; set; } = EventSourceType.Manual;
+
+    [MaxLength(500)]
+    public string? SourceUrl { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (StartTime is null && DueTime is null)
+        {
+            yield return new ValidationResult("开始时间和截止时间至少填写一个", new[] { nameof(StartTime), nameof(DueTime) });
+        }
+
+        if (EndTime is not null && StartTime is not null && EndTime < StartTime)
+        {
+            yield return new ValidationResult("结束时间不能早于开始时间", new[] { nameof(EndTime) });
+        }
+
+        if (Scope == EventScope.Course && CourseOfferingId is null)
+        {
+            yield return new ValidationResult("课程事件必须关联课程", new[] { nameof(CourseOfferingId) });
+        }
+    }
+}

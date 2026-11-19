@@ -49,6 +49,7 @@ pnpm-debug.log*
 *.db-shm
 *.db-wal
 appsettings.Development.json
+.keys/
 
 # =========================
 # 操作系统
