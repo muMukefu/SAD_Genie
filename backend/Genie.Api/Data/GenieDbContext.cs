@@ -19,6 +19,7 @@ public class GenieDbContext : DbContext
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();
+    public DbSet<QueryLog> QueryLogs => Set<QueryLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -150,6 +151,15 @@ public class GenieDbContext : DbContext
             entity.HasOne(history => history.User)
                 .WithMany(user => user.ImportHistories)
                 .HasForeignKey(history => history.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<QueryLog>(entity =>
+        {
+            entity.HasIndex(log => new { log.UserId, log.CreatedAt });
+            entity.HasOne(log => log.User)
+                .WithMany(user => user.QueryLogs)
+                .HasForeignKey(log => log.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

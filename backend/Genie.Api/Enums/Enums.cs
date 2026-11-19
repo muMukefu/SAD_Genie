@@ -151,3 +151,28 @@ public enum ReminderDeliveryStatus
     Failed = 3,
     Cancelled = 4
 }
+
+/// <summary>
+/// Genie 问题意图（通道一：结构化检索的首批意图）。
+/// </summary>
+public enum GenieIntent
+{
+    NextClass = 0,
+    UpcomingDDL = 1,
+    ExamQuery = 2,
+    LectureQuery = 3,
+    LocationQuery = 4,
+    ScheduleChangeQuery = 5,
+    ConceptQuery = 6,
+    Unknown = 7
+}
+
+/// <summary>
+/// Genie 回答类型。
+/// </summary>
+public enum GenieAnswerType
+{
+    Structured = 0,  // 数据库检索 + 固定模板
+    Concept = 1,     // 概念问答（RAG 通道，后续步骤）
+    Refused = 2      // 无法回答/拒答
+}

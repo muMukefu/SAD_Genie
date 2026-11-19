@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Genie.Api.Data;
 using Genie.Api.Middleware;
 using Genie.Api.Services;
+using Genie.Api.Services.Genie;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,8 @@ builder.Services.AddScoped<IReminderPlanner, ReminderPlanner>();
 builder.Services.AddScoped<IReminderService, ReminderService>();
 builder.Services.AddScoped<IReminderSweepService, ReminderSweepService>();
 builder.Services.AddScoped<IHomeService, HomeService>();
+builder.Services.AddScoped<IGenieIntentClassifier, RuleBasedGenieIntentClassifier>();
+builder.Services.AddScoped<IGenieQueryService, GenieQueryService>();
 
 // 提醒遗漏校验后台任务（默认每 5 分钟）
 builder.Services.AddHostedService<ReminderSweepJob>();
