@@ -21,9 +21,13 @@ public class EventsController : ControllerBase
         [FromQuery] CampusEventType? eventType,
         [FromQuery] DateTimeOffset? from,
         [FromQuery] DateTimeOffset? to,
+        [FromQuery] Guid? courseId,
+        [FromQuery] EventScope? scope,
+        [FromQuery] CampusEventStatus? status,
         CancellationToken cancellationToken)
     {
-        return Ok(await _eventService.GetVisibleAsync(User.GetUserId(), eventType, from, to, cancellationToken));
+        return Ok(await _eventService.GetVisibleAsync(User.GetUserId(), eventType, from, to,
+            courseId, scope, status, cancellationToken));
     }
 
     [HttpGet("{eventId:guid}")]
@@ -55,6 +59,16 @@ public class EventsController : ControllerBase
         return await _eventService.DeleteAsync(User.GetUserId(), eventId, cancellationToken)
             ? NoContent()
             : NotFound();
+    }
+
+    /// <summary>
+    /// 标记事件完成：撤销全部待触发提醒，已完成的作业/考试不再提醒。
+    /// </summary>
+    [HttpPost("{eventId:guid}/complete")]
+    public async Task<ActionResult<CampusEventResponse>> Complete(Guid eventId, CancellationToken cancellationToken)
+    {
+        var campusEvent = await _eventService.CompleteAsync(User.GetUserId(), eventId, cancellationToken);
+        return campusEvent is null ? NotFound() : Ok(campusEvent);
     }
 
     [HttpPost("{eventId:guid}/subscribe")]

@@ -1,6 +1,7 @@
 @host = http://localhost:5220
 @token = paste-jwt-here
 @courseId = paste-course-id-here
+@eventId = paste-event-id-here
 @deliveryId = paste-reminder-delivery-id-here
 
 GET {{host}}/health
@@ -52,10 +53,75 @@ Content-Type: application/json
 GET {{host}}/api/events?eventType=Exam
 Authorization: Bearer {{token}}
 
-### 查询客户端待注册的本地提醒
+### 查询客户端待注册的本地提醒（含已到点需立即触发的）
 GET {{host}}/api/reminders/pending
 Authorization: Bearer {{token}}
 
 ### 确认提醒已触发
 POST {{host}}/api/reminders/{{deliveryId}}/triggered
+Authorization: Bearer {{token}}
+
+### 稍后提醒（推迟 15 分钟）
+POST {{host}}/api/reminders/{{deliveryId}}/snooze
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "snoozeMinutes": 15
+}
+
+### 我的提醒规则
+GET {{host}}/api/reminders/rules
+Authorization: Bearer {{token}}
+
+### 整体替换考试提醒规则（提前 30 分钟 + 3 天）
+PUT {{host}}/api/reminders/rules
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventType": "Exam",
+  "rules": [
+    { "offsetMinutes": 30, "channel": "LocalNotification" },
+    { "offsetMinutes": 4320, "channel": "LocalNotification" }
+  ]
+}
+
+### 提醒日志（已触发/失败，按时间倒序）
+GET {{host}}/api/reminders/logs
+Authorization: Bearer {{token}}
+
+### 标记事件完成（撤销全部待触发提醒）
+POST {{host}}/api/events/{{eventId}}/complete
+Authorization: Bearer {{token}}
+
+### 首页时间线（下一节课 + 今天需要关注 + 即将发生）
+GET {{host}}/api/home/timeline?tzOffsetMinutes=480
+Authorization: Bearer {{token}}
+
+### 课程内事件
+GET {{host}}/api/courses/{{courseId}}/events
+Authorization: Bearer {{token}}
+
+### 创建校园讲座（创建者自动订阅；其他用户需 subscribe）
+POST {{host}}/api/events
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "eventType": "Lecture",
+  "scope": "Campus",
+  "title": "AI 前沿讲座",
+  "startTime": "2026-12-05T18:30:00+08:00",
+  "location": "嘉定校区图书馆报告厅",
+  "priority": 1,
+  "sourceType": "Manual"
+}
+
+### 订阅讲座
+POST {{host}}/api/events/{{eventId}}/subscribe
+Authorization: Bearer {{token}}
+
+### 取消订阅讲座
+DELETE {{host}}/api/events/{{eventId}}/subscribe
 Authorization: Bearer {{token}}
