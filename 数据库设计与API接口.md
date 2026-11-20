@@ -1,515 +1,377 @@
-# 数据库设计与 API 接口清单
+# 济你太美 Genie — 数据库设计与 API 接口清单
 
-> 项目：济你太美 Genie
-> 版本：v1.0（2026-10-22）
-> 对应 SRS：System Analysis & Design Assignment_1-SRS Submission v1.0
+> **版本**：v1.1（2026-11-20）
+> **对齐基准**：[`docs/Assignment2_Design.md`](docs/Assignment2_Design.md) v1.3 + 后端当前代码实现（`backend/Genie.Api`，.NET 8 + EF Core + SQLite，运行时将切 PostgreSQL）
+> **变更说明**：v1.0 对应 SRS 的 DDL/Course 旧模型已全面更新为 design v1.3 的 Todo/CourseOffering 模型；本清单以**当前已实现代码**为准，并标注 design 要求但尚未实现的接口，供组员分工。
+>
+> **实现状态图例**：
+> - ✅ **已实现** — 代码已完成，前端可直接对接
+> - ◐ **部分实现** — 有接口但未覆盖全部 design 能力
+> - ✗ **未实现** — design 要求但代码尚未完成，列入分工候选
+
+---
+
+## 通用约定
+
+- **Base URL**：`/api`（本地开发 `http://localhost:5080/api`）
+- **认证**：除 `/api/auth/*` 外，所有接口需在请求头携带 `Authorization: Bearer <JWT>`。Swagger UI 已配置 Authorize 按钮。
+- **响应格式**：成功直接返回数据对象（ASP.NET Core 序列化）；失败返回 RFC 7807 `ProblemDetails`（含 `status` / `title` / `detail`）。**无**统一 `{code,message,data}` 包裹。
+- **枚举**：配置了 `JsonStringEnumConverter`，所有枚举字段以**字符串**形式收发（如 `"type": "Exam"`、`"priority": "High"`），不要传数字。
+- **时间**：所有时间字段为 `DateTimeOffset`（ISO 8601，带时区），如 `2026-11-20T10:00:00+08:00`。
+- **分页**：列表接口返回 `{ items, total, page, pageSize }` 结构（论坛帖子），其余列表直接返回数组。
 
 ---
 
 ## 一、数据库 ER 设计
 
-### 实体关系总览
+> 当前共 13 个实体（表）。与旧版 v1.0 的主要差异：`DDL` → `Todo`，`Course` → `CourseOffering`，新增 `CourseSchedule` / `Enrollment` / `EventSubscription` / `ReminderRule` / `ReminderDelivery` / `QueryLog`，`Comment` 新增 `IsAIAnswer` / `Confidence` / `ReviewStatus`。
 
-```
-User (1) ──< (N) Course
-User (1) ──< (N) ImportHistory
-User (1) ──< (N) Post
-User (1) ──< (N) Comment
-User (1) ──< (N) ReminderLog
+### 1.1 用户与课程
 
-Course (1) ──< (N) DDL
-Course (1) ──1 (1) CourseBoard      # 课程确认时自动生成板块
-Course (1) ──< (N) ReminderLog
+#### User（用户）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| Email | string | 登录邮箱（唯一） |
+| Nickname | string | 昵称 |
+| AvatarUrl | string? | 头像 |
+| PasswordHash | string | BCrypt 哈希 |
+| IdentityStatus | enum | Unverified / InviteVerified / CampusVerified |
+| CreatedAt | DateTimeOffset | 注册时间 |
 
-DDL (1) ──< (N) ReminderLog
+#### CourseOffering（课程开课，原 Course）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| Name | string | 课程名 |
+| Code | string? | 课程代码 |
+| Teacher | string? | 授课教师 |
+| AcademicYear | string | 学年，如 `2026-2027` |
+| Semester | string | 学期，如 `1` / `2` |
+| Status | enum | Pending / Confirmed（BR1：Pending 不触发提醒、不生板块） |
+| Source | enum | Manual / ICS（BR2：Manual 优先） |
+| BoardId | Guid | 关联课程看板 |
+| OwnerUserId | Guid? | 创建者 |
 
-CourseBoard (1) ──< (N) Post
-Post (1) ──< (N) Comment             # Comment 同时承载人工评论和 AI 回答
-```
+#### CourseSchedule（课表，固定重复日程，与 Todo 分离）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| CourseOfferingId | Guid | 外键 |
+| DayOfWeek | int | 星期几（1-7） |
+| StartPeriod / EndPeriod | int | 节次（1-20） |
+| StartWeek / EndWeek | int | 周次（1-30） |
+| WeekPattern | enum | Every / Odd / Even / Custom |
+| CustomWeeks | string? | Custom 时逗号分隔的周次 |
+| Classroom | string? | 教室 |
 
-### 1. User（用户）
+#### Enrollment（选课关系）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| UserId | Guid | 外键 |
+| CourseOfferingId | Guid | 外键 |
+| Status | enum | Pending / Active / Archived |
+| Source | enum | Manual / ICS / Urp |
+| CreatedAt | DateTimeOffset | 选课时间 |
 
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| Email | string | 校园邮箱 | Unique, 必填 |
-| PasswordHash | string | 加盐哈希密码 | 必填（NFR-S1） |
-| Nickname | string | 昵称 | 必填 |
-| EmailConfirmed | bool | 邮箱是否验证 | 默认 false |
-| AIDisabled | bool | 是否关闭 AI 兜底 | 默认 false（NFR-AI4） |
-| CreatedAt | DateTime | 注册时间 | |
-| UpdatedAt | DateTime | 更新时间 | |
+### 1.2 待办与看板
 
-### 2. Course（课程）
+#### Todo（待办事项，原 DDL / CampusEvent，design §3.1/R12）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| Type | enum | Assignment / Exam / Lecture / Defense / Custom |
+| Scope | enum | Personal / Course / Campus |
+| Title | string | 标题 |
+| Description | string? | 描述 |
+| StartTime / EndTime | DateTimeOffset? | 起止时间（讲座等） |
+| DueTime | DateTimeOffset? | 截止时间（作业/考试/答辩） |
+| Location | string? | 地点 |
+| Priority | enum | Low / Medium / High |
+| Status | enum | Draft / Published / Completed / Cancelled |
+| CourseOfferingId | Guid? | 关联课程（CourseScope 时必填） |
+| SourceType | enum | Manual / SchoolSystem / CourseStaff / Community / Imported |
+| SourceUrl | string? | 来源链接 |
+| LastVerifiedAt | DateTimeOffset? | 最近核验时间 |
+| CreatedByUserId | Guid | 创建者 |
 
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| UserId | Guid | 所属用户 | FK → User |
-| Name | string | 课程名 | 必填 |
-| Teacher | string? | 教师 | 可空 |
-| WeekRange | string | 周次范围 | 如 "1-16" 或 "1-8,10-16" |
-| DayOfWeek | int | 星期 | 1-7 |
-| StartPeriod | int | 开始节次 | 必填 |
-| EndPeriod | int | 结束节次 | 必填 |
-| Classroom | string? | 教室 | 可空 |
-| Status | enum | 确认状态 | Pending / Confirmed（BR1） |
-| IsConflicted | bool | 是否冲突标记 | 默认 false |
-| Source | enum | 数据来源 | Manual / ICS（BR2） |
-| CreatedAt | DateTime | | |
-| UpdatedAt | DateTime | | |
+#### EventSubscription（待办订阅）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| EventId (TodoId) | Guid | 外键 |
+| UserId | Guid | 订阅者 |
+| Status | enum | Active / Cancelled |
 
-**业务规则**：
-- BR1：Status=Pending 的课程不触发提醒、不生成板块、不出现在首页/周视图
-- BR2：手动数据（Source=Manual）始终优先于导入数据
+#### CourseBoard（课程看板）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| CourseOfferingId | Guid | 关联课程 |
+| Name | string | 看板名 |
 
-### 3. DDL（作业截止）
+#### Post（帖子）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| BoardId | Guid | 外键 |
+| AuthorId | Guid | 作者 |
+| Title / Content | string | 标题/正文 |
+| Zone | enum | QnA（Genie 唯一可作用分区） / Casual |
+| TeachingWeek | int? | 教学周（1-30） |
+| CreatedAt | DateTime | 发布时间 |
 
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| CourseId | Guid | 所属课程 | FK → Course |
-| UserId | Guid | 所属用户 | FK → User |
-| Title | string | 作业标题 | 必填 |
-| DueTime | DateTime | 截止时间 | 必填 |
-| ReminderAdvance | string | 提醒提前量 | 默认 "24h,6h,1h" |
-| IsCompleted | bool | 是否完成/归档 | 默认 false |
-| Source | enum | 来源 | Manual / Canvas（迭代二） |
-| CreatedAt | DateTime | | |
-| UpdatedAt | DateTime | | |
+#### Comment（评论 / AI 回答，R11）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| PostId | Guid | 外键 |
+| AuthorId | Guid? | 作者（AI 回答为 null） |
+| Content | string | 内容 |
+| IsAIAnswer | bool | 是否 AI 生成（原 IsAI） |
+| Confidence | double? | 置信度 0-1（AI 回答） |
+| ReviewStatus | enum | None / Pending / Passed / Rejected（BR10 分级隐藏依据） |
+| NegativeCount | int | 负反馈计数 |
+| CreatedAt | DateTime | 时间 |
 
-### 4. CourseBoard（课程板块）
+### 1.3 提醒与 Genie
 
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| CourseId | Guid | 对应课程 | FK → Course, Unique（1:1） |
-| Name | string | 板块名 | 默认取课程名 |
-| CreatedAt | DateTime | 课程确认时自动生成 | |
+#### ReminderRule（提醒规则）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| UserId | Guid | 外键 |
+| Type | enum | Todo 类型（Assignment / Exam / Defense / Lecture / Custom） |
+| OffsetMinutes | int | 提前分钟数 |
+| Channel | enum | LocalNotification / Push / InApp |
+| Enabled | bool | 是否启用 |
+| RespectQuietHours | bool | 是否遵守免打扰 |
 
-### 5. Post（帖子）
+#### ReminderDelivery（提醒投递记录）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| EventId (TodoId) | Guid? | 关联待办 |
+| UserId | Guid | 接收者 |
+| Channel | enum | 投递渠道 |
+| ScheduledTime | DateTimeOffset | 计划触发时间 |
+| Status | enum | Pending / Scheduled / Triggered / Failed / Cancelled |
+| ReminderRuleId | Guid? | 关联规则（系统默认规则为 null） |
 
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| BoardId | Guid | 所属板块 | FK → CourseBoard |
-| AuthorId | Guid | 作者 | FK → User |
-| Title | string | 标题 | 必填 |
-| Content | string | 正文（纯文本） | ≤2000 字 |
-| Zone | enum | 分区 | Q&A（学习问答）/ Casual（闲聊分享） |
-| TeachingWeek | int? | 教学周 | Q&A 分区自动附加（Genie 上下文） |
-| ReplyCount | int | 回复数（冗余） | 默认 0 |
-| HasHumanReply | bool | 是否有人工回复 | Genie 触发条件 |
-| CreatedAt | DateTime | | |
-| UpdatedAt | DateTime | | |
+#### ImportHistory（ICS 导入历史，BR11 可追溯）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| UserId | Guid | 外键 |
+| Source | string | ICS 来源（链接/文件名） |
+| Status | enum | Success / Failed / Partial |
+| Detail | string? | 失败原因 |
+| ImportedCount | int | 成功导入数 |
+| CreatedAt | DateTime | 时间 |
 
-### 6. Comment（评论 / AI 回答）
-
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| PostId | Guid | 所属帖子 | FK → Post |
-| AuthorId | Guid? | 作者（AI 回答时为 null） | FK → User, 可空 |
-| Content | string | 内容 | 必填 |
-| IsAI | bool | 是否 AI 生成 | 默认 false |
-| AISources | string? | 引用来源（JSON 数组） | AI 回答必填（NFR-AI1） |
-| AILevel | enum? | L1 规则 / L2 大模型 | AI 回答时填写 |
-| NegativeCount | int | 负反馈计数 | 默认 0（UC16） |
-| IsHidden | bool | 是否被隐藏 | 2 次负反馈后置 true |
-| CreatedAt | DateTime | | |
-
-**设计说明**：Comment 表同时承载人工评论和 AI 回答，用 `IsAI` 字段区分。AI 回答的 `AuthorId` 为 null。
-
-### 7. ReminderLog（提醒日志）
-
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| UserId | Guid | 所属用户 | FK → User |
-| CourseId | Guid? | 关联课程 | FK → Course, 可空 |
-| DDLId | Guid? | 关联 DDL | FK → DDL, 可空 |
-| Type | enum | 提醒类型 | Class / DDL |
-| ScheduledTime | DateTime | 计划触发时间 | |
-| ActualTime | DateTime? | 实际触发时间 | |
-| Status | enum | 状态 | Pending / Triggered / Failed |
-| CreatedAt | DateTime | | |
-
-**业务规则**：BR5 提醒日志用于排查"漏提醒"投诉。
-
-### 8. ImportHistory（导入历史）
-
-| 字段 | 类型 | 说明 | 约束 |
-|------|------|------|------|
-| Id | Guid | 主键 | PK |
-| UserId | Guid | 所属用户 | FK → User |
-| Source | string | ICS 链接或文件名 | |
-| Status | enum | 结果 | Success / Failed / Partial |
-| Detail | string? | 失败原因 | |
-| ImportedCount | int | 导入课程数 | |
-| CreatedAt | DateTime | | |
+#### QueryLog（Genie 查询日志，评测埋点）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| UserId | Guid | 外键 |
+| Question | string | 用户问题 |
+| Intent | enum | Genie 意图 |
+| AnswerType | enum | Structured / Concept / Refused |
+| WasSuccessful | bool | 是否按预期处理 |
+| Confidence | double? | 概念问答置信度（结构化为 null） |
+| UsedModel | bool | 是否调用大模型（当前 L1 规则抽取为 false） |
+| ResponseTimeMs | int | 耗时 |
+| References | string? | 引用来源标签（逗号分隔） |
+| UserFeedback | bool? | 用户反馈：点赞/点踩（null 未反馈） |
+| CreatedAt | DateTimeOffset | 时间 |
 
 ---
 
 ## 二、枚举定义
 
-```csharp
-// 课程确认状态
-enum CourseStatus { Pending, Confirmed }
-
-// 课程数据来源
-enum CourseSource { Manual, ICS }
-
-// 帖子分区
-enum PostZone { QnA, Casual }
-
-// AI 回答级别
-enum AILevel { L1_Rule, L2_Model }
-
-// 提醒类型
-enum ReminderType { Class, DDL }
-
-// 提醒状态
-enum ReminderStatus { Pending, Triggered, Failed }
-
-// 导入结果
-enum ImportStatus { Success, Failed, Partial }
-```
+| 枚举 | 取值 | 说明 |
+|---|---|---|
+| **TodoType** | Assignment / Exam / Lecture / Defense / Custom | 待办类型（design §3.1，已移除 ClassChange / PersonalTask） |
+| **TodoPriority** | Low / Medium / High | 待办优先级 |
+| **TodoStatus** | Draft / Published / Completed / Cancelled | 待办状态 |
+| **EventScope** | Personal / Course / Campus | 待办可见范围 |
+| **EventSourceType** | Manual / SchoolSystem / CourseStaff / Community / Imported | 待办来源 |
+| **ReviewStatus** | None / Pending / Passed / Rejected | AI 回答复核状态 |
+| **ReminderType** | Class / Todo | 提醒类型（原 DDL 已改为 Todo） |
+| **ReminderChannel** | LocalNotification / Push / InApp | 提醒渠道 |
+| **ReminderDeliveryStatus** | Pending / Scheduled / Triggered / Failed / Cancelled | 投递状态 |
+| **PostZone** | QnA / Casual | 帖子分区 |
+| **WeekPattern** | Every / Odd / Even / Custom | 课表周模式 |
+| **CourseStatus** | Pending / Confirmed | 课程确认状态 |
+| **CourseSource** | Manual / ICS | 课程来源 |
+| **EnrollmentStatus** | Pending / Active / Archived | 选课状态 |
+| **EnrollmentSource** | Manual / ICS / Urp | 选课来源 |
+| **ImportStatus** | Success / Failed / Partial | 导入结果 |
+| **IdentityStatus** | Unverified / InviteVerified / CampusVerified | 身份状态 |
+| **GenieIntent** | NextClass / UpcomingDDL / ExamQuery / LectureQuery / LocationQuery / ScheduleChangeQuery / ConceptQuery / Unknown | Genie 意图 |
+| **GenieAnswerType** | Structured / Concept / Refused | 回答类型 |
 
 ---
 
 ## 三、API 接口清单
 
-### 通用约定
+### 3.1 认证 `/api/auth`
 
-- Base URL：`/api`
-- 认证：除注册/登录外，所有接口需在 Header 携带 `Authorization: Bearer {jwt}`
-- 响应格式：统一为 `{ code, message, data }`
-- 时间格式：ISO 8601（`2026-10-22T14:30:00Z`）
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| POST | `/api/auth/register` | 注册（邮箱+密码；当前跳过邮箱验证码，假实现） | ✅ |
+| POST | `/api/auth/login` | 登录，返回 JWT | ✅ |
+| POST | `/api/auth/send-code` | 发送邮箱验证码 | ✗ 未实现（当前跳过验证码） |
+| POST | `/api/auth/verify-email` | 邮箱验证 | ✗ 未实现 |
+| POST | `/api/auth/logout` | 登出（JWT 无状态，前端丢弃即可） | ✗ 未实现 |
+
+### 3.2 课程 `/api/courses`
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| GET | `/api/courses?search=` | 课程列表（支持关键字搜索） | ✅ |
+| POST | `/api/courses` | 新增课程（创建者自动选课+生成看板） | ✅ |
+| PUT | `/api/courses/{id}` | 更新课程 | ✗ 未实现 |
+| DELETE | `/api/courses/{id}` | 删除课程 | ✗ 未实现 |
+| POST | `/api/courses/{id}/confirm` | 确认课程（BR1：确认后才触发提醒/生板块） | ✗ 未实现 |
+| POST | `/api/courses/{id}/enroll` | 选课 | ✅ |
+| GET | `/api/courses/{id}/events?type=` | 某课程的待办列表（可按 TodoType 过滤） | ✅ |
+| GET | `/api/courses/{id}/schedule` | 课表（CourseSchedule） | ✗ 未实现 |
+| POST | `/api/courses/import/ics` | 导入 ICS 课表（生成 CourseSchedule + CourseOffering） | ✗ 未实现 |
+| POST | `/api/courses/week/{week}/import` | 按周导入课表 | ✗ 未实现 |
+| GET | `/api/courses/import/history` | 导入历史（ImportHistory） | ✗ 未实现 |
+
+### 3.3 待办 `/api/events`（原 `/api/ddls`，Todo）
+
+> 路径为 `/api/events`，实体为 `Todo`。`type` / `priority` 为枚举字符串。
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| GET | `/api/events?scope=&type=&courseId=&mine=` | 待办列表（可按范围/类型/课程过滤，`mine=true` 只看自己创建/订阅的） | ✅ |
+| GET | `/api/events/{id}` | 待办详情 | ✅ |
+| POST | `/api/events` | 新增待办（Course 范围自动通知选课学生） | ✅ |
+| PUT | `/api/events/{id}` | 更新待办 | ✅ |
+| DELETE | `/api/events/{id}` | 删除待办 | ✅ |
+| POST | `/api/events/{id}/complete` | 标记完成（TodoStatus→Completed） | ✅ |
+| POST | `/api/events/{id}/subscribe` | 订阅待办（收提醒） | ✅ |
+| DELETE | `/api/events/{id}/subscribe` | 取消订阅 | ✅ |
+
+**请求字段（POST/PUT）**：
+```json
+{
+  "type": "Assignment",
+  "scope": "Course",
+  "title": "第三章作业",
+  "description": "P12 第 3 题",
+  "dueTime": "2026-11-25T23:59:00+08:00",
+  "location": "线上提交",
+  "priority": "High",
+  "courseOfferingId": "guid"
+}
+```
+
+### 3.4 首页 `/api/home`
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| GET | `/api/home/timeline` | 首页时间线（今日课程 + 近期待办 + 下一节课） | ✅ |
+
+**响应结构**：
+```json
+{
+  "today": [ { "id": "...", "type": "Lecture", "title": "...", "startTime": "...", "location": "...", "courseName": "..." } ],
+  "upcoming": [ { "id": "...", "type": "Assignment", "title": "...", "dueTime": "...", "priority": "High", "courseName": "..." } ],
+  "nextClass": { "id": "...", "title": "...", "startTime": "...", "location": "..." }
+}
+```
+
+### 3.5 提醒 `/api/reminders`
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| GET | `/api/reminders/pending` | 当前用户待发送的提醒投递列表 | ✅ |
+| POST | `/api/reminders/{id}/triggered` | 标记某条提醒已触发 | ✅ |
+| POST | `/api/reminders/{id}/snooze?minutes=` | 稍后提醒（顺延 N 分钟，默认 10） | ✅ |
+| GET | `/api/reminders/rules` | 用户的提醒规则列表 | ✅ |
+| PUT | `/api/reminders/rules` | 批量更新提醒规则 | ✅ |
+| GET | `/api/reminders/logs` | 提醒投递日志（ReminderDelivery 历史） | ✅ |
+| GET | `/api/reminders/settings` | 免打扰时段等提醒设置 | ✗ 未实现 |
+
+> 提醒生成由后端 Hangfire 定时任务 `reminder-sweep` 驱动（默认每 5 分钟扫描），前端无需主动调用生成接口。
+
+### 3.6 论坛 `/api/boards` & `/api/posts`
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| GET | `/api/boards/{boardId}/posts?page=&pageSize=&zone=` | 课程看板帖子列表（分页） | ✅ |
+| POST | `/api/boards/{boardId}/posts` | 发帖（zone=QnA 时 Genie 可作用） | ✅ |
+| GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
+| POST | `/api/posts/{id}/comments` | 发表评论 | ✅ |
+| DELETE | `/api/posts/{id}` | 删帖（仅作者或管理员） | ✅ |
+| GET | `/api/boards` | 我加入的看板列表 | ✗ 未实现 |
+| GET | `/api/posts?boardId=&search=` | 搜索帖子 | ✗ 未实现 |
+| POST | `/api/posts/{id}/like` | 点赞 / 收藏 | ✗ 未实现 |
+| DELETE | `/api/posts/comments/{id}` | 删除评论 | ✗ 未实现 |
+
+### 3.7 Genie `/api/genie`
+
+> 当前为**同步查询**接口（`POST /api/genie/query`）。design 要求的**异步后台 Agent 触发**尚未实现（见第四章）。
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| POST | `/api/genie/query` | Genie 问答（结构化检索 + 概念问答 L1 规则抽取） | ✅ |
+| POST | `/api/genie/query/{logId}/feedback` | 对查询结果反馈（点赞/点踩，写入 QueryLog） | ✅ |
+| POST | `/api/genie/trigger/{postId}` | 触发 AI 回答某帖子（异步后台 Agent，design §2.4 F3） | ✗ 未实现 |
+| POST | `/api/genie/trigger/{logId}/feedback` | 异步触发的反馈（与同步 feedback 语义相同，当前用同步接口替代） | ◐ 已由 `/query/{logId}/feedback` 覆盖 |
+| POST | `/api/genie/comments/{id}/feedback` | 对 AI 评论点踩/举报（BR10 负反馈入口，R11） | ✗ 未实现（显示端分级隐藏已就绪，缺写入端） |
+| GET | `/api/genie/stats` | 检索覆盖率 / AI 回答成功率统计（评测） | ✗ 未实现 |
+
+**POST `/api/genie/query` 请求**：
+```json
+{ "question": "这周有什么作业？" }
+```
+**响应**：
+```json
+{
+  "logId": "guid",
+  "answerType": "Structured",
+  "intent": "UpcomingDDL",
+  "answer": "共 2 项待办：...",
+  "eventId": null,
+  "sources": [ { "label": "...", "sourceUrl": "...", "lastVerifiedAt": "...", "verified": true } ],
+  "hasUnverifiedSource": false,
+  "confidence": null,
+  "responseTimeMs": 35
+}
+```
+> `confidence` 仅概念问答（Concept）有值；置信度公式为 5 项加权，详见 design §2.4。阈值默认 0.7（`Genie:ConceptThreshold`）。
 
 ---
 
-### 认证模块 `/api/auth`
+## 四、design 要求但未实现的接口（分工候选）
 
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| **POST** | **`/api/auth/register`** | **注册（邮箱+密码+昵称）** | **M0** |
-| **POST** | **`/api/auth/login`** | **登录，返回 JWT** | **M0** |
-| POST | `/api/auth/send-code` | 发送邮箱验证码 | Should |
-| POST | `/api/auth/verify-email` | 验证邮箱 | Should |
-| POST | `/api/auth/logout` | 登出（失效 token） | Should |
+> 以下为 design v1.3 明确要求、但后端尚未实现的能力，可分配给组员。优先级参考 design §2.5 与第五章。
 
-#### POST /api/auth/register
-
-```json
-// Request
-{
-  "email": "student@tongji.edu.cn",
-  "password": "string",
-  "nickname": "string"
-}
-// Response 201
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "userId": "guid",
-    "token": "jwt_string"
-  }
-}
-```
-
-#### POST /api/auth/login
-
-```json
-// Request
-{
-  "email": "student@tongji.edu.cn",
-  "password": "string"
-}
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "userId": "guid",
-    "token": "jwt_string",
-    "nickname": "string"
-  }
-}
-```
+| 编号 | 能力 | 关联接口 | design 依据 | 优先级 |
+|---|---|---|---|---|
+| C1 | **Genie 异步后台 Agent 触发** | `POST /api/genie/trigger/{postId}` | §2.4 F3、UC1 | P0 |
+| C2 | 弹性触发间隔 T | （trigger 接口参数） | §2.4 | P1 |
+| C3 | GenieMemory 实体（多轮上下文） | （Genie 相关接口） | §3.1 | P2 |
+| C4 | ScheduleFetcher 一键抓取（URP 课表） | `POST /api/courses/import/ics` 等 | §3.4、UC4 | P1 |
+| C5 | pgvector 向量检索（当前关键词评分 TextScoring） | （Genie 内部） | §2.4 | P2 |
+| C6 | PostgreSQL 数据库切换（当前 SQLite） | 全局 | §5.3 | P0（上线前） |
+| C7 | 前端（完全空白） | 全部接口 | 全文档 | P0 |
+| C8 | BR10 负反馈入口 + 复核队列 API + stats | `/comments/{id}/feedback`、`/genie/stats` | R11、§2.4 | P1 |
+| C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
+| C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
 
 ---
 
-### 课表模块 `/api/courses`
+## 五、优先级说明
 
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| **GET** | **`/api/courses`** | **获取当前用户课程列表（含待确认）** | **M0** |
-| **POST** | **`/api/courses`** | **新增课程（状态=Pending）** | **M0** |
-| **PUT** | **`/api/courses/{id}`** | **编辑课程** | **M0** |
-| **DELETE** | **`/api/courses/{id}`** | **删除课程（BR3：二次确认）** | **M0** |
-| **POST** | **`/api/courses/{id}/confirm`** | **确认课程（Pending→Confirmed，触发板块生成）** | **M0** |
-| GET | `/api/courses/{id}` | 课程详情 | Should |
-| GET | `/api/courses/week/{week}` | 按教学周获取课表 | M1 |
-| POST | `/api/courses/import/ics` | 导入 ICS 课表（UC4） | M1 |
-| GET | `/api/courses/import/history` | 导入历史 | M1 |
+1. **P0（上线前必须）**：Genie 异步触发（C1）、PostgreSQL 切换（C6）、前端（C7）。
+2. **P1（核心体验）**：弹性触发间隔（C2）、课表抓取导入（C4）、负反馈入口与复核（C8）、课程 CRUD 补全（C9）。
+3. **P2（增强/打磨）**：多轮记忆（C3）、向量检索（C5）、邮箱验证码（C10）。
 
-#### POST /api/courses
-
-```json
-// Request
-{
-  "name": "系统分析与设计",
-  "teacher": "张老师",
-  "weekRange": "1-16",
-  "dayOfWeek": 3,
-  "startPeriod": 5,
-  "endPeriod": 6,
-  "classroom": "A101"
-}
-// Response 201
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "id": "guid",
-    "status": "Pending"
-  }
-}
-```
-
-#### POST /api/courses/{id}/confirm
-
-```json
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "id": "guid",
-    "status": "Confirmed",
-    "boardId": "guid"  // 自动生成的课程板块
-  }
-}
-```
-
-#### POST /api/courses/import/ics
-
-```json
-// Request
-{
-  "icsUrl": "https://...",      // 二选一
-  "icsFile": "base64_string"     // 二选一
-}
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "drafts": [
-      {
-        "name": "课程名",
-        "teacher": "教师",
-        "weekRange": "1-16",
-        "dayOfWeek": 1,
-        "startPeriod": 1,
-        "endPeriod": 2,
-        "classroom": "教室"
-      }
-    ]
-  }
-}
-```
-
----
-
-### DDL 模块 `/api/ddls`
-
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| **GET** | **`/api/ddls`** | **获取 DDL 列表（支持按课程/时间过滤）** | **M1** |
-| **POST** | **`/api/ddls`** | **新增 DDL** | **M1** |
-| PUT | `/api/ddls/{id}` | 编辑 DDL | M1 |
-| DELETE | `/api/ddls/{id}` | 删除 DDL | M1 |
-| PATCH | `/api/ddls/{id}/complete` | 标记完成/归档 | M1 |
-
-#### GET /api/ddls
-
-查询参数：
-- `courseId`（可选）：按课程过滤
-- `days`（可选）：未来 N 天内的 DDL，默认 7
-
-```json
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": [
-    {
-      "id": "guid",
-      "courseId": "guid",
-      "courseName": "系统分析与设计",
-      "title": "SRS 提交",
-      "dueTime": "2026-10-23T23:59:00Z",
-      "isCompleted": false,
-      "isOverdue": false
-    }
-  ]
-}
-```
-
----
-
-### 首页模块 `/api/home`
-
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| **GET** | **`/api/home/next-class`** | **下一节课（UC7）** | **M1** |
-| **GET** | **`/api/home/upcoming-ddls`** | **未来 7 天 DDL** | **M1** |
-
-#### GET /api/home/next-class
-
-```json
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "courseName": "系统分析与设计",
-    "classroom": "A101",
-    "startTime": "2026-10-23T10:00:00Z",
-    "countdownMinutes": 120
-  }
-}
-```
-
----
-
-### 提醒模块 `/api/reminders`
-
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| GET | `/api/reminders/logs` | 提醒日志（BR5 排查漏报） | M2 |
-| POST | `/api/reminders/scan` | 手动触发一次提醒扫描（调试用） | M2 |
-| GET | `/api/reminders/settings` | 获取提醒设置（课前提前量等） | M2 |
-| PUT | `/api/reminders/settings` | 更新提醒设置 | M2 |
-
----
-
-### 论坛模块 `/api/boards` & `/api/posts`
-
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| **GET** | **`/api/boards`** | **获取当前用户课程板块列表** | **M2** |
-| **GET** | **`/api/boards/{boardId}/posts`** | **板块帖子列表（按分区分）** | **M2** |
-| **POST** | **`/api/posts`** | **发帖（UC10，含敏感词校验）** | **M2** |
-| **GET** | **`/api/posts/{id}`** | **帖子详情+评论** | **M2** |
-| **POST** | **`/api/posts/{id}/comments`** | **评论帖子（UC11）** | **M2** |
-| DELETE | `/api/posts/{id}` | 删除帖子（本人） | M2 |
-| DELETE | `/api/posts/comments/{id}` | 删除评论 | M2 |
-| GET | `/api/posts/search` | 关键词搜索 | Could |
-| POST | `/api/posts/{id}/like` | 点赞 | Could |
-
-#### POST /api/posts
-
-```json
-// Request
-{
-  "boardId": "guid",
-  "zone": "QnA",
-  "title": "关于 ER 图的疑问",
-  "content": "请问外键一定要建索引吗？"
-}
-// Response 201
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "id": "guid",
-    "zone": "QnA",
-    "teachingWeek": 8
-  }
-}
-```
-
-#### GET /api/posts/{id}
-
-```json
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "id": "guid",
-    "boardId": "guid",
-    "author": { "id": "guid", "nickname": "同学A" },
-    "title": "关于 ER 图的疑问",
-    "content": "请问外键一定要建索引吗？",
-    "zone": "QnA",
-    "teachingWeek": 8,
-    "createdAt": "2026-10-22T10:00:00Z",
-    "comments": [
-      {
-        "id": "guid",
-        "author": { "id": "guid", "nickname": "同学B" },
-        "content": "不一定，但建议建...",
-        "isAI": false,
-        "createdAt": "2026-10-22T10:05:00Z"
-      },
-      {
-        "id": "guid",
-        "author": null,
-        "content": "根据数据库设计理论...",
-        "isAI": true,
-        "aiSources": ["来源1", "来源2"],
-        "aiLevel": "L2_Model",
-        "negativeCount": 0,
-        "isHidden": false,
-        "createdAt": "2026-10-22T10:35:00Z"
-      }
-    ]
-  }
-}
-```
-
----
-
-### Genie AI 模块 `/api/genie`
-
-| 方法 | 路径 | 说明 | 优先级 |
-|------|------|------|--------|
-| POST | `/api/genie/trigger/{postId}` | 手动触发 AI 回答（调试） | M3 |
-| POST | `/api/genie/comments/{id}/feedback` | 对 AI 回答点赞/点踩（UC16） | M3 |
-| GET | `/api/genie/stats` | AI 回答统计（成本/准确率监控） | M3 |
-
-#### POST /api/genie/comments/{id}/feedback
-
-```json
-// Request
-{
-  "type": "up" | "down"
-}
-// Response 200
-{
-  "code": 0,
-  "message": "ok",
-  "data": {
-    "commentId": "guid",
-    "negativeCount": 2,
-    "isHidden": true   // 负反馈达 2 次后自动隐藏
-  }
-}
-```
-
----
-
-## 四、优先级说明
-
-| 标记 | 含义 | 对应迭代 |
-|------|------|----------|
-| **M0** | 迭代 0 必须实现 | W7-W8 |
-| **M1** | 迭代 1 必须实现 | W9-W10 |
-| **M2** | 迭代 2 必须实现 | W11-W12 |
-| **M3** | 迭代 3 必须实现 | W13-W14 |
-| Should | MVP 内尽力 | 视进度 |
-| Could | 时间允许才做 | 视进度 |
+> 已实现接口可直接供前端对接；未实现接口按上表分工推进。后端每完成一个未实现接口，更新本清单对应状态为 ✅。

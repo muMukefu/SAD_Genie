@@ -11,7 +11,7 @@ public class GenieDbContext : DbContext
     public DbSet<CourseOffering> CourseOfferings => Set<CourseOffering>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<CourseSchedule> CourseSchedules => Set<CourseSchedule>();
-    public DbSet<CampusEvent> CampusEvents => Set<CampusEvent>();
+    public DbSet<Todo> Todos => Set<Todo>();
     public DbSet<EventSubscription> EventSubscriptions => Set<EventSubscription>();
     public DbSet<ReminderRule> ReminderRules => Set<ReminderRule>();
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
@@ -59,9 +59,9 @@ public class GenieDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<CampusEvent>(entity =>
+        modelBuilder.Entity<Todo>(entity =>
         {
-            entity.HasIndex(campusEvent => new { campusEvent.EventType, campusEvent.StartTime, campusEvent.DueTime });
+            entity.HasIndex(campusEvent => new { campusEvent.Type, campusEvent.StartTime, campusEvent.DueTime });
             entity.HasIndex(campusEvent => campusEvent.CourseOfferingId);
             entity.HasIndex(campusEvent => campusEvent.OwnerUserId);
             entity.HasOne(campusEvent => campusEvent.CourseOffering)
@@ -93,7 +93,7 @@ public class GenieDbContext : DbContext
 
         modelBuilder.Entity<ReminderRule>(entity =>
         {
-            entity.HasIndex(rule => new { rule.UserId, rule.EventType, rule.OffsetMinutes, rule.Channel }).IsUnique();
+            entity.HasIndex(rule => new { rule.UserId, rule.Type, rule.OffsetMinutes, rule.Channel }).IsUnique();
             entity.HasOne(rule => rule.User)
                 .WithMany(user => user.ReminderRules)
                 .HasForeignKey(rule => rule.UserId)

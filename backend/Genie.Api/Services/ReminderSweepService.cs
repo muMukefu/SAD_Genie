@@ -30,9 +30,9 @@ public class ReminderSweepService : IReminderSweepService
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
         // 1) 已完成/已取消事件：撤销全部待触发提醒。
-        var staleEventIds = await _db.CampusEvents
-            .Where(campusEvent => campusEvent.Status == CampusEventStatus.Completed
-                || campusEvent.Status == CampusEventStatus.Cancelled)
+        var staleEventIds = await _db.Todos
+            .Where(campusEvent => campusEvent.Status == TodoStatus.Completed
+                || campusEvent.Status == TodoStatus.Cancelled)
             .Select(campusEvent => campusEvent.Id)
             .ToListAsync(cancellationToken);
 
@@ -71,8 +71,8 @@ public class ReminderSweepService : IReminderSweepService
         }
 
         // 3) 遗漏：生效事件（未过期）的收件人缺少任何活跃投递 → 重建计划。
-        var publishedEvents = await _db.CampusEvents
-            .Where(campusEvent => campusEvent.Status == CampusEventStatus.Published
+        var publishedEvents = await _db.Todos
+            .Where(campusEvent => campusEvent.Status == TodoStatus.Published
                 && (campusEvent.StartTime != null || campusEvent.DueTime != null))
             .ToListAsync(cancellationToken);
 

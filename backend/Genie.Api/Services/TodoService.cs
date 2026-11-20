@@ -7,38 +7,38 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Services;
 
-public interface ICampusEventService
+public interface ITodoService
 {
-    Task<IReadOnlyList<CampusEventResponse>> GetVisibleAsync(Guid userId, CampusEventType? type,
+    Task<IReadOnlyList<TodoResponse>> GetVisibleAsync(Guid userId, TodoType? type,
         DateTimeOffset? from, DateTimeOffset? to, Guid? courseId, EventScope? scope,
-        CampusEventStatus? status, CancellationToken cancellationToken);
-    Task<CampusEventResponse?> GetAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
-    Task<CampusEventResponse> CreateAsync(Guid userId, CreateCampusEventRequest request, CancellationToken cancellationToken);
-    Task<CampusEventResponse?> UpdateAsync(Guid userId, Guid eventId, UpdateCampusEventRequest request, CancellationToken cancellationToken);
-    Task<CampusEventResponse?> CompleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
+        TodoStatus? status, CancellationToken cancellationToken);
+    Task<TodoResponse?> GetAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
+    Task<TodoResponse> CreateAsync(Guid userId, CreateTodoRequest request, CancellationToken cancellationToken);
+    Task<TodoResponse?> UpdateAsync(Guid userId, Guid eventId, UpdateTodoRequest request, CancellationToken cancellationToken);
+    Task<TodoResponse?> CompleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<bool> SubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
     Task<bool> UnsubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken);
 }
 
-public class CampusEventService : ICampusEventService
+public class TodoService : ITodoService
 {
     private readonly GenieDbContext _db;
     private readonly IReminderPlanner _reminderPlanner;
 
-    public CampusEventService(GenieDbContext db, IReminderPlanner reminderPlanner)
+    public TodoService(GenieDbContext db, IReminderPlanner reminderPlanner)
     {
         _db = db;
         _reminderPlanner = reminderPlanner;
     }
 
-    public async Task<IReadOnlyList<CampusEventResponse>> GetVisibleAsync(Guid userId, CampusEventType? type,
+    public async Task<IReadOnlyList<TodoResponse>> GetVisibleAsync(Guid userId, TodoType? type,
         DateTimeOffset? from, DateTimeOffset? to, Guid? courseId, EventScope? scope,
-        CampusEventStatus? status, CancellationToken cancellationToken)
+        TodoStatus? status, CancellationToken cancellationToken)
     {
         var query = VisibleQuery(userId).AsNoTracking();
         if (type is not null)
-            query = query.Where(campusEvent => campusEvent.EventType == type);
+            query = query.Where(campusEvent => campusEvent.Type == type);
         if (courseId is not null)
             query = query.Where(campusEvent => campusEvent.CourseOfferingId == courseId);
 
@@ -54,20 +54,20 @@ public class CampusEventService : ICampusEventService
             .ToList();
     }
 
-    public async Task<CampusEventResponse?> GetAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
+    public async Task<TodoResponse?> GetAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
     {
         return await Project(VisibleQuery(userId).AsNoTracking().Where(campusEvent => campusEvent.Id == eventId), userId)
             .SingleOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<CampusEventResponse> CreateAsync(Guid userId, CreateCampusEventRequest request,
+    public async Task<TodoResponse> CreateAsync(Guid userId, CreateTodoRequest request,
         CancellationToken cancellationToken)
     {
         await EnsureCourseAccessAsync(userId, request.Scope, request.CourseOfferingId, cancellationToken);
 
-        var campusEvent = new CampusEvent
+        var campusEvent = new Todo
         {
-            EventType = request.EventType,
+            Type = request.Type,
             Scope = request.Scope,
             Title = request.Title.Trim(),
             Description = request.Description?.Trim(),
@@ -84,7 +84,7 @@ public class CampusEventService : ICampusEventService
             LastVerifiedAt = request.SourceType == EventSourceType.Manual ? DateTimeOffset.UtcNow : null
         };
 
-        _db.CampusEvents.Add(campusEvent);
+        _db.Todos.Add(campusEvent);
         await _db.SaveChangesAsync(cancellationToken);
 
         // 讲座（校园范围）由创建者默认订阅；课程事件面向全体选课学生、个人事件只属于本人，均无需订阅。
@@ -107,10 +107,10 @@ public class CampusEventService : ICampusEventService
         return (await GetAsync(userId, campusEvent.Id, cancellationToken))!;
     }
 
-    public async Task<CampusEventResponse?> UpdateAsync(Guid userId, Guid eventId, UpdateCampusEventRequest request,
+    public async Task<TodoResponse?> UpdateAsync(Guid userId, Guid eventId, UpdateTodoRequest request,
         CancellationToken cancellationToken)
     {
-        var campusEvent = await _db.CampusEvents.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
+        var campusEvent = await _db.Todos.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
         if (campusEvent is null || campusEvent.CreatedByUserId != userId)
             return null;
 
@@ -120,7 +120,7 @@ public class CampusEventService : ICampusEventService
         foreach (var recipientId in previousRecipientIds)
             await _reminderPlanner.CancelAsync(campusEvent.Id, recipientId, cancellationToken);
 
-        campusEvent.EventType = request.EventType;
+        campusEvent.Type = request.Type;
         campusEvent.Scope = request.Scope;
         campusEvent.Title = request.Title.Trim();
         campusEvent.Description = request.Description?.Trim();
@@ -148,15 +148,15 @@ public class CampusEventService : ICampusEventService
     /// <summary>
     /// 标记事件完成：仅创建者或事件所有者可操作；完成后撤销全部待触发提醒。
     /// </summary>
-    public async Task<CampusEventResponse?> CompleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
+    public async Task<TodoResponse?> CompleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
     {
-        var campusEvent = await _db.CampusEvents.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
+        var campusEvent = await _db.Todos.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
         if (campusEvent is null || (campusEvent.CreatedByUserId != userId && campusEvent.OwnerUserId != userId))
             return null;
 
-        if (campusEvent.Status != CampusEventStatus.Completed)
+        if (campusEvent.Status != TodoStatus.Completed)
         {
-            campusEvent.Status = CampusEventStatus.Completed;
+            campusEvent.Status = TodoStatus.Completed;
             campusEvent.UpdatedAt = DateTimeOffset.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
 
@@ -173,10 +173,10 @@ public class CampusEventService : ICampusEventService
 
     public async Task<bool> DeleteAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
     {
-        var campusEvent = await _db.CampusEvents.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
+        var campusEvent = await _db.Todos.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
         if (campusEvent is null || campusEvent.CreatedByUserId != userId)
             return false;
-        _db.CampusEvents.Remove(campusEvent);
+        _db.Todos.Remove(campusEvent);
         await _db.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -214,7 +214,7 @@ public class CampusEventService : ICampusEventService
 
     public async Task<bool> UnsubscribeAsync(Guid userId, Guid eventId, CancellationToken cancellationToken)
     {
-        var campusEvent = await _db.CampusEvents.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
+        var campusEvent = await _db.Todos.SingleOrDefaultAsync(item => item.Id == eventId, cancellationToken);
         if (campusEvent is null || campusEvent.Scope != EventScope.Campus)
             throw new DomainException("仅校园讲座支持取消订阅");
 
@@ -229,9 +229,9 @@ public class CampusEventService : ICampusEventService
         return true;
     }
 
-    private IQueryable<CampusEvent> VisibleQuery(Guid userId)
+    private IQueryable<Todo> VisibleQuery(Guid userId)
     {
-        return _db.CampusEvents.Where(campusEvent =>
+        return _db.Todos.Where(campusEvent =>
             campusEvent.Scope == EventScope.Campus
             || campusEvent.OwnerUserId == userId
             || (campusEvent.CourseOfferingId != null
@@ -240,11 +240,11 @@ public class CampusEventService : ICampusEventService
                     && enrollment.Status == EnrollmentStatus.Active)));
     }
 
-    private IQueryable<CampusEventResponse> Project(IQueryable<CampusEvent> query, Guid userId)
+    private IQueryable<TodoResponse> Project(IQueryable<Todo> query, Guid userId)
     {
-        return query.Select(campusEvent => new CampusEventResponse(
+        return query.Select(campusEvent => new TodoResponse(
             campusEvent.Id,
-            campusEvent.EventType,
+            campusEvent.Type,
             campusEvent.Scope,
             campusEvent.Title,
             campusEvent.Description,

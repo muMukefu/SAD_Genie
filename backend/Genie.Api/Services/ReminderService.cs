@@ -43,7 +43,7 @@ public class ReminderService : IReminderService
                 delivery.Id,
                 delivery.EventId,
                 delivery.Event.Title,
-                delivery.Event.EventType,
+                delivery.Event.Type,
                 delivery.Channel,
                 delivery.ScheduledTime,
                 delivery.Status))
@@ -71,12 +71,12 @@ public class ReminderService : IReminderService
         var rules = await _db.ReminderRules
             .AsNoTracking()
             .Where(rule => rule.UserId == userId)
-            .OrderBy(rule => rule.EventType)
+            .OrderBy(rule => rule.Type)
             .ThenBy(rule => rule.OffsetMinutes)
             .ToListAsync(cancellationToken);
 
         return rules.Select(rule => new ReminderRuleResponse(
-            rule.Id, rule.EventType, rule.OffsetMinutes, rule.Channel, rule.Enabled, rule.RespectQuietHours)).ToList();
+            rule.Id, rule.Type, rule.OffsetMinutes, rule.Channel, rule.Enabled, rule.RespectQuietHours)).ToList();
     }
 
     /// <summary>
@@ -86,7 +86,7 @@ public class ReminderService : IReminderService
         UpsertReminderRulesRequest request, CancellationToken cancellationToken)
     {
         var existing = await _db.ReminderRules
-            .Where(rule => rule.UserId == userId && rule.EventType == request.EventType)
+            .Where(rule => rule.UserId == userId && rule.Type == request.Type)
             .ToListAsync(cancellationToken);
         _db.ReminderRules.RemoveRange(existing);
 
@@ -95,7 +95,7 @@ public class ReminderService : IReminderService
             .Select(rule => new ReminderRule
             {
                 UserId = userId,
-                EventType = request.EventType,
+                Type = request.Type,
                 OffsetMinutes = rule.OffsetMinutes,
                 Channel = rule.Channel
             })
@@ -103,10 +103,10 @@ public class ReminderService : IReminderService
         _db.ReminderRules.AddRange(newRules);
         await _db.SaveChangesAsync(cancellationToken);
 
-        await RebuildAffectedEventsAsync(userId, request.EventType, cancellationToken);
+        await RebuildAffectedEventsAsync(userId, request.Type, cancellationToken);
 
         return newRules.Select(rule => new ReminderRuleResponse(
-            rule.Id, rule.EventType, rule.OffsetMinutes, rule.Channel, rule.Enabled, rule.RespectQuietHours)).ToList();
+            rule.Id, rule.Type, rule.OffsetMinutes, rule.Channel, rule.Enabled, rule.RespectQuietHours)).ToList();
     }
 
     public async Task<bool> SnoozeAsync(Guid userId, Guid deliveryId, int snoozeMinutes, CancellationToken cancellationToken)
@@ -147,7 +147,7 @@ public class ReminderService : IReminderService
                 delivery.Id,
                 delivery.EventId,
                 delivery.Event.Title,
-                delivery.Event.EventType,
+                delivery.Event.Type,
                 delivery.Channel,
                 delivery.ScheduledTime,
                 delivery.Status))
@@ -159,11 +159,11 @@ public class ReminderService : IReminderService
             .ToList();
     }
 
-    private async Task RebuildAffectedEventsAsync(Guid userId, CampusEventType eventType, CancellationToken cancellationToken)
+    private async Task RebuildAffectedEventsAsync(Guid userId, TodoType type, CancellationToken cancellationToken)
     {
-        var affectedEvents = await _db.CampusEvents
-            .Where(campusEvent => campusEvent.EventType == eventType
-                && campusEvent.Status == CampusEventStatus.Published
+        var affectedEvents = await _db.Todos
+            .Where(campusEvent => campusEvent.Type == type
+                && campusEvent.Status == TodoStatus.Published
                 && (campusEvent.OwnerUserId == userId
                     || (campusEvent.CourseOfferingId != null
                         && _db.Enrollments.Any(enrollment => enrollment.UserId == userId

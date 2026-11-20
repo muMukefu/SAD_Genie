@@ -14,9 +14,9 @@ public interface IHomeService
 public class HomeService : IHomeService
 {
     private readonly GenieDbContext _db;
-    private readonly ICampusEventService _eventService;
+    private readonly ITodoService _eventService;
 
-    public HomeService(GenieDbContext db, ICampusEventService eventService)
+    public HomeService(GenieDbContext db, ITodoService eventService)
     {
         _db = db;
         _eventService = eventService;
@@ -32,7 +32,7 @@ public class HomeService : IHomeService
 
         var events = await _eventService.GetVisibleAsync(userId, null, null, null, null, null, null, cancellationToken);
         var activeEvents = events
-            .Where(item => item.Status == CampusEventStatus.Published)
+            .Where(item => item.Status == TodoStatus.Published)
             .ToList();
 
         // 今天需要关注：今天截止的作业、今天开始的考试/讲座、临时调课、已订阅讲座等。

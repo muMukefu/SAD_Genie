@@ -3,9 +3,9 @@ using Genie.Api.Enums;
 
 namespace Genie.Api.DTOs.Events;
 
-public class CreateCampusEventRequest : IValidatableObject
+public class CreateTodoRequest : IValidatableObject
 {
-    public CampusEventType EventType { get; set; }
+    public TodoType Type { get; set; }
     public EventScope Scope { get; set; }
 
     [Required, MaxLength(200)]
@@ -21,8 +21,7 @@ public class CreateCampusEventRequest : IValidatableObject
     [MaxLength(200)]
     public string? Location { get; set; }
 
-    [Range(0, 3)]
-    public int Priority { get; set; } = 1;
+    public TodoPriority Priority { get; set; } = TodoPriority.Medium;
 
     public Guid? CourseOfferingId { get; set; }
     public EventSourceType SourceType { get; set; } = EventSourceType.Manual;

@@ -6,7 +6,7 @@ public record ReminderDeliveryResponse(
     Guid Id,
     Guid EventId,
     string EventTitle,
-    CampusEventType EventType,
+    TodoType Type,
     ReminderChannel Channel,
     DateTimeOffset ScheduledTime,
     ReminderDeliveryStatus Status);

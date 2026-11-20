@@ -94,9 +94,9 @@ public class CourseService : ICourseService
         await _db.SaveChangesAsync(cancellationToken);
 
         // 加入课程后，为课程中已有的生效事件生成提醒计划（考试/作业/调课属于全体选课成员）。
-        var existingEvents = await _db.CampusEvents
+        var existingEvents = await _db.Todos
             .Where(campusEvent => campusEvent.CourseOfferingId == courseId
-                && campusEvent.Status == CampusEventStatus.Published)
+                && campusEvent.Status == TodoStatus.Published)
             .ToListAsync(cancellationToken);
         foreach (var campusEvent in existingEvents)
             await _reminderPlanner.RebuildAsync(campusEvent, userId, cancellationToken);

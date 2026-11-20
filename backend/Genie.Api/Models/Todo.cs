@@ -5,14 +5,16 @@ using Genie.Api.Enums;
 namespace Genie.Api.Models;
 
 /// <summary>
-/// 统一表示作业、考试、讲座、调课与个人任务。
+/// 待办事项（design §3.1/R12：原 DDL 升级为通用待办 Todo）。
+/// 统一表示作业、考试、答辩、讲座与自定义待办；与课表（固定重复日程）分离，为一次性事项。
 /// </summary>
-public class CampusEvent
+[Table("Todos")]
+public class Todo
 {
     [Key]
     public Guid Id { get; set; }
 
-    public CampusEventType EventType { get; set; }
+    public TodoType Type { get; set; }
     public EventScope Scope { get; set; }
 
     [Required, MaxLength(200)]
@@ -28,10 +30,9 @@ public class CampusEvent
     [MaxLength(200)]
     public string? Location { get; set; }
 
-    [Range(0, 3)]
-    public int Priority { get; set; } = 1;
+    public TodoPriority Priority { get; set; } = TodoPriority.Medium;
 
-    public CampusEventStatus Status { get; set; } = CampusEventStatus.Published;
+    public TodoStatus Status { get; set; } = TodoStatus.Published;
     public EventSourceType SourceType { get; set; } = EventSourceType.Manual;
 
     [MaxLength(500)]

@@ -12,7 +12,7 @@ public class ReminderRule
     [ForeignKey(nameof(User))]
     public Guid UserId { get; set; }
 
-    public CampusEventType EventType { get; set; }
+    public TodoType Type { get; set; }
 
     [Range(0, 525600)]
     public int OffsetMinutes { get; set; }

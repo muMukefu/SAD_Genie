@@ -54,8 +54,8 @@ public class User
 
     // 导航属性
     public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
-    public ICollection<CampusEvent> OwnedEvents { get; set; } = new List<CampusEvent>();
-    public ICollection<CampusEvent> CreatedEvents { get; set; } = new List<CampusEvent>();
+    public ICollection<Todo> OwnedEvents { get; set; } = new List<Todo>();
+    public ICollection<Todo> CreatedEvents { get; set; } = new List<Todo>();
     public ICollection<EventSubscription> EventSubscriptions { get; set; } = new List<EventSubscription>();
     public ICollection<ReminderRule> ReminderRules { get; set; } = new List<ReminderRule>();
     public ICollection<ReminderDelivery> ReminderDeliveries { get; set; } = new List<ReminderDelivery>();

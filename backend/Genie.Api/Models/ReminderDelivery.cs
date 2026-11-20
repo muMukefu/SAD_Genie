@@ -28,7 +28,7 @@ public class ReminderDelivery
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public CampusEvent Event { get; set; } = null!;
+    public Todo Event { get; set; } = null!;
     public User User { get; set; } = null!;
     public ReminderRule? ReminderRule { get; set; }
 }

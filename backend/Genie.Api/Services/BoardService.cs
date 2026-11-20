@@ -94,12 +94,22 @@ public class BoardService : IBoardService
             return null;
         await EnsureEnrolledAsync(userId, post.CourseOfferingId, cancellationToken);
 
+        // BR10 / R11：AI 回答按置信度分级隐藏（<0.7 需 1 次、0.7–0.85 需 2 次、≥0.85 需 3 次负反馈），
+        // 人工评论保持原有门槛（<2）。
         var comments = await _db.Comments.AsNoTracking()
-            .Where(comment => comment.PostId == postId && !comment.IsHidden && comment.NegativeCount < 2)
+            .Where(comment => comment.PostId == postId && !comment.IsHidden &&
+                (comment.IsAIAnswer
+                    ? comment.Confidence < 0.7
+                        ? comment.NegativeCount < 1
+                        : comment.Confidence < 0.85
+                            ? comment.NegativeCount < 2
+                            : comment.NegativeCount < 3
+                    : comment.NegativeCount < 2))
             .OrderBy(comment => comment.CreatedAt)
             .Select(comment => new CommentResponse(comment.Id,
                 comment.Author != null ? comment.Author.Nickname : null,
-                comment.IsAI, comment.Content, comment.CreatedAt))
+                comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus,
+                comment.Content, comment.CreatedAt))
             .ToListAsync(cancellationToken);
 
         return new PostDetailResponse(
@@ -130,7 +140,7 @@ public class BoardService : IBoardService
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
                 .SingleAsync(cancellationToken)),
-            false, comment.Content, comment.CreatedAt);
+            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt);
     }
 
     public async Task<bool> DeletePostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)

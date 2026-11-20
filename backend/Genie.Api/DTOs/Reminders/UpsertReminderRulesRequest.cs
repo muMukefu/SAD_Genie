@@ -9,7 +9,7 @@ namespace Genie.Api.DTOs.Reminders;
 /// </summary>
 public class UpsertReminderRulesRequest : IValidatableObject
 {
-    public CampusEventType EventType { get; set; }
+    public TodoType Type { get; set; }
 
     [Required, MinLength(1)]
     public List<ReminderRuleItem> Rules { get; set; } = new();

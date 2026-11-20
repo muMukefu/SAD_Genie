@@ -2,9 +2,9 @@ using Genie.Api.Enums;
 
 namespace Genie.Api.DTOs.Events;
 
-public record CampusEventResponse(
+public record TodoResponse(
     Guid Id,
-    CampusEventType EventType,
+    TodoType Type,
     EventScope Scope,
     string Title,
     string? Description,
@@ -12,8 +12,8 @@ public record CampusEventResponse(
     DateTimeOffset? EndTime,
     DateTimeOffset? DueTime,
     string? Location,
-    int Priority,
-    CampusEventStatus Status,
+    TodoPriority Priority,
+    TodoStatus Status,
     EventSourceType SourceType,
     string? SourceUrl,
     DateTimeOffset? LastVerifiedAt,

@@ -35,10 +35,10 @@ public class GenieStructuredQueryTests
         string title, DateTimeOffset start, string? location = null,
         EventSourceType sourceType = EventSourceType.Manual)
     {
-        var events = new CampusEventService(db, new ReminderPlanner(db));
-        var exam = await events.CreateAsync(userId, new CreateCampusEventRequest
+        var events = new TodoService(db, new ReminderPlanner(db));
+        var exam = await events.CreateAsync(userId, new CreateTodoRequest
         {
-            EventType = CampusEventType.Exam, Scope = EventScope.Course, Title = title,
+            Type = TodoType.Exam, Scope = EventScope.Course, Title = title,
             StartTime = start, Location = location, CourseOfferingId = course.Id,
             SourceType = sourceType
         }, CancellationToken.None);
@@ -101,15 +101,15 @@ public class GenieStructuredQueryTests
     public async Task UpcomingDdl_ListsSortedDueDates()
     {
         var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
-        var events = new CampusEventService(db, new ReminderPlanner(db));
-        await events.CreateAsync(user.Id, new CreateCampusEventRequest
+        var events = new TodoService(db, new ReminderPlanner(db));
+        await events.CreateAsync(user.Id, new CreateTodoRequest
         {
-            EventType = CampusEventType.Assignment, Scope = EventScope.Course, Title = "作业A",
+            Type = TodoType.Assignment, Scope = EventScope.Course, Title = "作业A",
             DueTime = DateTimeOffset.UtcNow.AddDays(5), CourseOfferingId = course.Id
         }, CancellationToken.None);
-        await events.CreateAsync(user.Id, new CreateCampusEventRequest
+        await events.CreateAsync(user.Id, new CreateTodoRequest
         {
-            EventType = CampusEventType.Assignment, Scope = EventScope.Course, Title = "作业B",
+            Type = TodoType.Assignment, Scope = EventScope.Course, Title = "作业B",
             DueTime = DateTimeOffset.UtcNow.AddDays(2), CourseOfferingId = course.Id
         }, CancellationToken.None);
 
@@ -145,48 +145,29 @@ public class GenieStructuredQueryTests
         Assert.Contains(response.Sources, source => source.Label == "课程表");
     }
 
-    // 6) 调课/教室变化查询
-    [Fact]
-    public async Task ScheduleChange_ListsChanges()
-    {
-        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
-        var events = new CampusEventService(db, new ReminderPlanner(db));
-        await events.CreateAsync(user.Id, new CreateCampusEventRequest
-        {
-            EventType = CampusEventType.ClassChange, Scope = EventScope.Course, Title = "周三课程改到周四",
-            StartTime = DateTimeOffset.UtcNow.AddHours(20), Location = "B201", CourseOfferingId = course.Id
-        }, CancellationToken.None);
-
-        var response = await genie.QueryAsync(user.Id, "明天有没有调课", TZ_CN, CancellationToken.None);
-
-        Assert.Equal(GenieIntent.ScheduleChangeQuery, response.Intent);
-        Assert.Contains("周三课程改到周四", response.Answer);
-        Assert.Contains("B201", response.Answer);
-    }
-
-    // 7) 已取消的考试不返回；地点未定时明确说明
+    // 6) 已取消的考试不返回；地点未定时明确说明
     [Fact]
     public async Task ExamQuery_CancelledExcludedAndMissingLocationStated()
     {
         var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
-        var events = new CampusEventService(db, new ReminderPlanner(db));
-        var cancelledExam = await events.CreateAsync(user.Id, new CreateCampusEventRequest
+        var events = new TodoService(db, new ReminderPlanner(db));
+        var cancelledExam = await events.CreateAsync(user.Id, new CreateTodoRequest
         {
-            EventType = CampusEventType.Exam, Scope = EventScope.Course, Title = "已取消的考试",
+            Type = TodoType.Exam, Scope = EventScope.Course, Title = "已取消的考试",
             StartTime = DateTimeOffset.UtcNow.AddDays(3), CourseOfferingId = course.Id
         }, CancellationToken.None);
-        await events.CreateAsync(user.Id, new CreateCampusEventRequest
+        await events.CreateAsync(user.Id, new CreateTodoRequest
         {
-            EventType = CampusEventType.Exam, Scope = EventScope.Course, Title = "期中考试",
+            Type = TodoType.Exam, Scope = EventScope.Course, Title = "期中考试",
             StartTime = DateTimeOffset.UtcNow.AddDays(7), CourseOfferingId = course.Id
         }, CancellationToken.None);
 
         // 取消第一场
-        await events.UpdateAsync(user.Id, cancelledExam.Id, new UpdateCampusEventRequest
+        await events.UpdateAsync(user.Id, cancelledExam.Id, new UpdateTodoRequest
         {
-            EventType = CampusEventType.Exam, Scope = EventScope.Course, Title = "已取消的考试",
+            Type = TodoType.Exam, Scope = EventScope.Course, Title = "已取消的考试",
             StartTime = DateTimeOffset.UtcNow.AddDays(3), CourseOfferingId = course.Id,
-            SourceType = EventSourceType.Manual, Status = CampusEventStatus.Cancelled
+            SourceType = EventSourceType.Manual, Status = TodoStatus.Cancelled
         }, CancellationToken.None);
 
         var response = await genie.QueryAsync(user.Id, "数据库考试什么时候", TZ_CN, CancellationToken.None);
@@ -213,10 +194,10 @@ public class GenieStructuredQueryTests
     public async Task LectureQuery_ListsUpcomingLectures()
     {
         var (db, genie, user, _) = CreateUserWithCourse("数据库系统");
-        var events = new CampusEventService(db, new ReminderPlanner(db));
-        await events.CreateAsync(user.Id, new CreateCampusEventRequest
+        var events = new TodoService(db, new ReminderPlanner(db));
+        await events.CreateAsync(user.Id, new CreateTodoRequest
         {
-            EventType = CampusEventType.Lecture, Scope = EventScope.Campus, Title = "AI 前沿讲座",
+            Type = TodoType.Lecture, Scope = EventScope.Campus, Title = "AI 前沿讲座",
             StartTime = DateTimeOffset.UtcNow.AddDays(2), Location = "图书馆报告厅",
             Description = "主讲人：张教授，介绍大模型在教育中的应用"
         }, CancellationToken.None);

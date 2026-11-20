@@ -16,7 +16,7 @@ public interface IGenieQueryService
 
 /// <summary>
 /// Genie 通道一：结构化检索。
-/// 意图识别（可插拔分类器）→ 查询 CampusEvent / CourseSchedule → 固定模板作答 →
+/// 意图识别（可插拔分类器）→ 查询 Todo / CourseSchedule → 固定模板作答 →
 /// 附来源与最后确认时间。事实一律来自数据库，不允许模型补全或猜测。
 /// 每次查询同步写入 QueryLog（评测埋点）。
 /// </summary>
@@ -128,7 +128,7 @@ public partial class GenieQueryService : IGenieQueryService
         var courses = await _courseMatcher.MatchAsync(userId, question, cancellationToken);
 
         var query = VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
-            .Where(item => item.EventType == CampusEventType.Exam && item.Status == CampusEventStatus.Published);
+            .Where(item => item.Type == TodoType.Exam && item.Status == TodoStatus.Published);
         if (courses.Count == 1)
         {
             query = query.Where(item => item.CourseOfferingId == courses[0].Id);
@@ -186,9 +186,9 @@ public partial class GenieQueryService : IGenieQueryService
         var to = range.To ?? now.AddDays(7);
 
         var items = await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
-            .Where(item => item.Status == CampusEventStatus.Published
+            .Where(item => item.Status == TodoStatus.Published
                 && item.DueTime != null
-                && (item.EventType == CampusEventType.Assignment || item.EventType == CampusEventType.PersonalTask))
+                && item.Type == TodoType.Assignment)
             .ToListAsync(cancellationToken);
 
         var due = items
@@ -201,9 +201,7 @@ public partial class GenieQueryService : IGenieQueryService
 
         var lines = due.Take(5).Select(item =>
         {
-            var courseName = item.EventType == CampusEventType.PersonalTask
-                ? "个人任务"
-                : item.CourseOffering?.Name ?? "（课程未关联）";
+            var courseName = item.CourseOffering?.Name ?? "（课程未关联）";
             return $"· 《{courseName}》{item.Title} 截止：{FormatTime(item.DueTime!.Value, tzOffsetMinutes)}";
         }).ToList();
 
@@ -222,7 +220,7 @@ public partial class GenieQueryService : IGenieQueryService
         var now = DateTimeOffset.UtcNow;
 
         var lectures = (await VisibleEvents(userId).AsNoTracking()
-            .Where(item => item.EventType == CampusEventType.Lecture && item.Status == CampusEventStatus.Published)
+            .Where(item => item.Type == TodoType.Lecture && item.Status == TodoStatus.Published)
             .ToListAsync(cancellationToken))
             .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor
                 && anchor >= now
@@ -269,8 +267,7 @@ public partial class GenieQueryService : IGenieQueryService
         var now = DateTimeOffset.UtcNow;
 
         var events = (await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
-            .Where(item => item.Status == CampusEventStatus.Published
-                && item.EventType != CampusEventType.PersonalTask
+            .Where(item => item.Status == TodoStatus.Published
                 && item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value))
             .ToListAsync(cancellationToken))
             .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor && anchor >= now)
@@ -321,35 +318,12 @@ public partial class GenieQueryService : IGenieQueryService
             BuildSources(events.Take(3)));
     }
 
-    private async Task<QueryResult> AnswerScheduleChangeAsync(Guid userId, string question, int tzOffsetMinutes,
+    private Task<QueryResult> AnswerScheduleChangeAsync(Guid userId, string question, int tzOffsetMinutes,
         CancellationToken cancellationToken)
     {
-        var now = DateTimeOffset.UtcNow;
-        var changes = (await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
-            .Where(item => item.EventType == CampusEventType.ClassChange && item.Status == CampusEventStatus.Published)
-            .ToListAsync(cancellationToken))
-            .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor && anchor >= now.AddDays(-1))
-            .OrderBy(item => item.DueTime ?? item.StartTime)
-            .ToList();
-
-        if (changes.Count == 0)
-        {
-            return QueryResult.Of(GenieAnswerType.Structured, "暂无调课、停课或教室变更信息。", null, Array.Empty<GenieAnswerSource>());
-        }
-
-        var lines = changes.Take(5).Select(item =>
-        {
-            var anchor = item.DueTime ?? item.StartTime;
-            var location = string.IsNullOrWhiteSpace(item.Location) ? "地点待定" : item.Location;
-            return $"· 《{item.CourseOffering?.Name ?? "（课程未关联）"}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{location}";
-        }).ToList();
-
-        var answer = $"共 {changes.Count} 条课程变更：\n" + string.Join("\n", lines);
-        if (changes.Count > 5)
-            answer += $"\n（共 {changes.Count} 条，仅列出最近的 5 条）";
-
-        return QueryResult.Of(GenieAnswerType.Structured, answer,
-            changes.Count == 1 ? changes[0].Id : null, BuildSources(changes.Take(5)));
+        // 调课类型（ClassChange）已随 Todo 模型对齐 design 移除，当前无调课数据源，直接提示。
+        return Task.FromResult(QueryResult.Of(GenieAnswerType.Structured,
+            "暂无调课、停课或教室变更信息。", null, Array.Empty<GenieAnswerSource>()));
     }
 
     private async Task<QueryResult> AnswerNextClassAsync(Guid userId, string question, int tzOffsetMinutes,
@@ -415,12 +389,12 @@ public partial class GenieQueryService : IGenieQueryService
     // ---------------------------------------------------------------- 工具方法
 
     /// <summary>
-    /// 用户可见事件（与 CampusEventService.VisibleQuery 同语义）：
+    /// 用户可见事件（与 TodoService.VisibleQuery 同语义）：
     /// 校园公开 / 本人所有 / 已加入课程的课程事件。
     /// </summary>
-    private IQueryable<CampusEvent> VisibleEvents(Guid userId)
+    private IQueryable<Todo> VisibleEvents(Guid userId)
     {
-        return _db.CampusEvents.Where(item =>
+        return _db.Todos.Where(item =>
             item.Scope == EventScope.Campus
             || item.OwnerUserId == userId
             || (item.CourseOfferingId != null
@@ -429,7 +403,7 @@ public partial class GenieQueryService : IGenieQueryService
                     && enrollment.Status == EnrollmentStatus.Active)));
     }
 
-    private static IReadOnlyList<GenieAnswerSource> BuildSources(IEnumerable<CampusEvent> events)
+    private static IReadOnlyList<GenieAnswerSource> BuildSources(IEnumerable<Todo> events)
     {
         return events
             .DistinctBy(item => item.Id)

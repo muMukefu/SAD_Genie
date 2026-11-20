@@ -51,16 +51,16 @@ public static class TestDb
         return course;
     }
 
-    public static CreateCampusEventRequest CourseEventRequest(CampusEventType type, string title,
+    public static CreateTodoRequest CourseEventRequest(TodoType type, string title,
         Guid courseId, DateTimeOffset? startTime = null, DateTimeOffset? dueTime = null) => new()
     {
-        EventType = type,
+        Type = type,
         Scope = EventScope.Course,
         Title = title,
         StartTime = startTime,
         DueTime = dueTime,
         CourseOfferingId = courseId,
-        Priority = 2
+        Priority = TodoPriority.High
     };
 
     public static async Task<List<ReminderDelivery>> ActiveDeliveriesAsync(GenieDbContext db, Guid eventId)

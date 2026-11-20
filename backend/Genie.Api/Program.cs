@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Hangfire;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,11 +29,20 @@ builder.Services.AddDataProtection()
 builder.Services.AddDbContext<GenieDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+// Hangfire：后台任务调度。
+// 开发期用内存存储（进程重启丢失，MVP 够用）；切 PostgreSQL 后换 .UsePostgreSqlStorage(...) 实现持久化。
+builder.Services.AddHangfire(config => config
+    .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+    .UseSimpleAssemblyNameTypeSerializer()
+    .UseRecommendedSerializerSettings()
+    .UseInMemoryStorage());
+builder.Services.AddHangfireServer();
+
 // 注册业务服务
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<ICourseService, CourseService>();
-builder.Services.AddScoped<ICampusEventService, CampusEventService>();
+builder.Services.AddScoped<ITodoService, TodoService>();
 builder.Services.AddScoped<IReminderPlanner, ReminderPlanner>();
 builder.Services.AddScoped<IReminderService, ReminderService>();
 builder.Services.AddScoped<IReminderSweepService, ReminderSweepService>();
@@ -46,8 +56,7 @@ builder.Services.AddScoped<IAnswerGenerator, ExtractiveAnswerGenerator>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
 
-// 提醒遗漏校验后台任务（默认每 5 分钟）
-builder.Services.AddHostedService<ReminderSweepJob>();
+// 提醒遗漏校验由 Hangfire 循环任务 reminder-sweep 调度，注册见下方 Build() 之后。
 
 // 配置 JWT 认证
 var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key 未配置");
@@ -123,6 +132,8 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+    // Hangfire 任务看板：/hangfire（生产环境需加鉴权，MVP 仅开发期开放）
+    app.UseHangfireDashboard("/hangfire");
 }
 
 app.UseHttpsRedirection();
@@ -136,5 +147,19 @@ app.UseAuthorization();
 // 映射控制器路由
 app.MapControllers();
 app.MapHealthChecks("/health");
+
+// 注册 Hangfire 定时任务：提醒遗漏校验（默认每 5 分钟，Reminder:SweepIntervalMinutes 可配置）。
+// 必须在 app.Build() 之后、通过 DI 获取 IRecurringJobManager 注册——
+// 不能用静态 RecurringJob.AddOrUpdate，否则会在 JobStorage 初始化前调用导致启动崩溃。
+// 用泛型重载 AddOrUpdate<T>，Hangfire 执行时会自动建 scope 解析 scoped 服务，不捕获任何局部变量。
+using (var scope = app.Services.CreateScope())
+{
+    var recurring = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
+    var sweepMinutes = builder.Configuration.GetValue("Reminder:SweepIntervalMinutes", 5);
+    var cron = $"*/{Math.Clamp(sweepMinutes, 1, 60)} * * * *";
+    recurring.AddOrUpdate<IReminderSweepService>("reminder-sweep",
+        service => service.SweepAsync(CancellationToken.None),
+        cron);
+}
 
 app.Run();

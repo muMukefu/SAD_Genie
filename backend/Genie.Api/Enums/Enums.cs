@@ -37,12 +37,12 @@ public enum AILevel
 }
 
 /// <summary>
-/// 提醒类型
+/// 提醒类型（design：课前提醒 + 待办提醒；原 DDL 已升级为通用待办 Todo，见 §3.1/R12）。
 /// </summary>
 public enum ReminderType
 {
     Class = 0,  // 上课提醒
-    DDL = 1     // DDL 截止提醒
+    Todo = 1    // 待办截止提醒（原 DDL）
 }
 
 /// <summary>
@@ -97,13 +97,27 @@ public enum WeekPattern
     Custom = 3
 }
 
-public enum CampusEventType
+/// <summary>
+/// 待办类型（design §3.1/R12：assignment/exam/defense/lecture/custom）。
+/// 已严格对齐 design，移除原 ClassChange（调课）与 PersonalTask（个人任务）。
+/// </summary>
+public enum TodoType
 {
     Assignment = 0,
     Exam = 1,
     Lecture = 2,
-    ClassChange = 3,
-    PersonalTask = 4
+    Defense = 3,
+    Custom = 4
+}
+
+/// <summary>
+/// 待办优先级（design §3.1：low/medium/high）。
+/// </summary>
+public enum TodoPriority
+{
+    Low = 0,
+    Medium = 1,
+    High = 2
 }
 
 public enum EventScope
@@ -113,7 +127,7 @@ public enum EventScope
     Campus = 2
 }
 
-public enum CampusEventStatus
+public enum TodoStatus
 {
     Draft = 0,
     Published = 1,
@@ -175,4 +189,15 @@ public enum GenieAnswerType
     Structured = 0,  // 数据库检索 + 固定模板
     Concept = 1,     // 概念问答（RAG 通道，后续步骤）
     Refused = 2      // 无法回答/拒答
+}
+
+/// <summary>
+/// AI 回答复核状态（R11：负反馈按置信度分级后进人工复核队列）。
+/// </summary>
+public enum ReviewStatus
+{
+    None = 0,      // 未进复核（人工评论 / 未被举报的 AI 回答）
+    Pending = 1,   // 待复核
+    Passed = 2,    // 复核通过（恢复可见并加权索引）
+    Rejected = 3   // 复核驳回（删除并记为负样本）
 }

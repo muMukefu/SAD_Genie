@@ -27,7 +27,9 @@ public record PostDetailResponse(
 public record CommentResponse(
     Guid Id,
     string? AuthorNickname,
-    bool IsAI,
+    bool IsAIAnswer,
+    double? Confidence,
+    ReviewStatus ReviewStatus,
     string Content,
     DateTime CreatedAt);
 

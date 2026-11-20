@@ -3,10 +3,10 @@
 当前基础版本已将个人课程/DDL模型升级为：
 
 - `CourseOffering + Enrollment`：共享课程与用户选课关系；
-- `CampusEvent`：统一承载作业、考试、讲座、调课和个人任务；
+- `Todo`：统一承载作业、考试、讲座、调课和个人任务；
 - `EventSubscription`：订阅仅用于校园讲座；课程事件面向全体选课学生；
 - `ReminderRule + ReminderDelivery`：提醒规则与投递记录；
-- `ReminderSweepJob`：每 5 分钟后台遗漏校验（幂等）；
+- `Hangfire 定时任务 reminder-sweep`：每 5 分钟后台遗漏校验（幂等）；
 - `Genie 结构化检索`：安排/DDL/地点类问题走数据库 + 固定模板，附来源与最后确认时间；
 - `Genie 概念问答`：RAG + 加权置信度，板块 QnA 帖子为语料，不足阈值拒答；
 - `共享课程板块`：发帖/评论（QnA 帖子即 Genie 检索语料）；
@@ -35,11 +35,11 @@
 | 意图 | 示例问题 | 数据来源 |
 | --- | --- | --- |
 | NextClass | 我下节课是什么 | CourseSchedule（节次，时间映射由前端节次表完成） |
-| UpcomingDDL | 这周有什么ddl | Assignment / PersonalTask 事件 |
+| UpcomingDDL | 这周有什么ddl | Assignment 待办（有截止时间） |
 | ExamQuery | 数据库考试什么时候 | Exam 事件 |
 | LectureQuery | 最近有哪些讲座 | Campus 范围 Lecture 事件 |
 | LocationQuery | 数据库在哪上课 | 事件地点 + 课表教室 |
-| ScheduleChangeQuery | 明天有没有调课 | ClassChange 事件 |
+| ScheduleChangeQuery | 明天有没有调课 | 调课类型已随 Todo 对齐 design 移除，当前返回"暂无" |
 | ConceptQuery | 什么是依赖倒置 | 概念问答通道（后续步骤，当前引导到课程板块） |
 | Unknown | 天气怎么样 | 拒答并给出可问范围 |
 

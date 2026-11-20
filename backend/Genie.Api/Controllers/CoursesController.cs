@@ -14,9 +14,9 @@ namespace Genie.Api.Controllers;
 public class CoursesController : ControllerBase
 {
     private readonly ICourseService _courseService;
-    private readonly ICampusEventService _eventService;
+    private readonly ITodoService _eventService;
 
-    public CoursesController(ICourseService courseService, ICampusEventService eventService)
+    public CoursesController(ICourseService courseService, ITodoService eventService)
     {
         _courseService = courseService;
         _eventService = eventService;
@@ -47,13 +47,13 @@ public class CoursesController : ControllerBase
     /// 课程内事件（考试/作业/调课），仅已加入课程的学生可见。
     /// </summary>
     [HttpGet("{courseId:guid}/events")]
-    public async Task<ActionResult<IReadOnlyList<CampusEventResponse>>> GetEvents(
-        Guid courseId, [FromQuery] CampusEventType? eventType, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<TodoResponse>>> GetEvents(
+        Guid courseId, [FromQuery] TodoType? type, CancellationToken cancellationToken)
     {
         if (!await _courseService.IsEnrolledAsync(User.GetUserId(), courseId, cancellationToken))
             return NotFound();
 
-        return Ok(await _eventService.GetVisibleAsync(User.GetUserId(), eventType, null, null,
+        return Ok(await _eventService.GetVisibleAsync(User.GetUserId(), type, null, null,
             courseId, null, null, cancellationToken));
     }
 }

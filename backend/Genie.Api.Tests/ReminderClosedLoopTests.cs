@@ -15,17 +15,17 @@ namespace Genie.Api.Tests;
 /// 4. 标记完成后不再提醒；
 /// 5. 重复扫描不会产生重复提醒；
 /// 6. 用户取消讲座订阅后撤销提醒；
-/// 另覆盖：课程事件面向全体选课学生、后加入课程补发提醒计划、调课立即提醒。
+/// 另覆盖：课程事件面向全体选课学生、后加入课程补发提醒计划。
 /// </summary>
 public class ReminderClosedLoopTests
 {
-    private static (GenieDbContext Db, CampusEventService Events, CourseService Courses, ReminderSweepService Sweep, ReminderService Reminders)
+    private static (GenieDbContext Db, TodoService Events, CourseService Courses, ReminderSweepService Sweep, ReminderService Reminders)
         CreateContext()
     {
         var db = TestDb.Create();
         var planner = new ReminderPlanner(db);
         return (db,
-            new CampusEventService(db, planner),
+            new TodoService(db, planner),
             new CourseService(db, planner),
             new ReminderSweepService(db, planner),
             new ReminderService(db, planner));
@@ -41,7 +41,7 @@ public class ReminderClosedLoopTests
         var start = DateTimeOffset.UtcNow.AddDays(10);
 
         var exam = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id, startTime: start),
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id, startTime: start),
             CancellationToken.None);
 
         var deliveries = await TestDb.ActiveDeliveriesAsync(db, exam.Id);
@@ -59,21 +59,21 @@ public class ReminderClosedLoopTests
         var user = await TestDb.CreateUserAsync(db, "a@test.com");
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
         var exam = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id,
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
                 startTime: DateTimeOffset.UtcNow.AddDays(10)),
             CancellationToken.None);
 
         var newStart = DateTimeOffset.UtcNow.AddDays(15);
-        await events.UpdateAsync(user.Id, exam.Id, new UpdateCampusEventRequest
+        await events.UpdateAsync(user.Id, exam.Id, new UpdateTodoRequest
         {
-            EventType = CampusEventType.Exam,
+            Type = TodoType.Exam,
             Scope = EventScope.Course,
             Title = "期末考试",
             StartTime = newStart,
             CourseOfferingId = course.Id,
-            Priority = 2,
+            Priority = TodoPriority.High,
             SourceType = EventSourceType.Manual,
-            Status = CampusEventStatus.Published
+            Status = TodoStatus.Published
         }, CancellationToken.None);
 
         var deliveries = await TestDb.ActiveDeliveriesAsync(db, exam.Id);
@@ -93,7 +93,7 @@ public class ReminderClosedLoopTests
         var user = await TestDb.CreateUserAsync(db, "a@test.com");
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
         var exam = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id,
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
                 startTime: DateTimeOffset.UtcNow.AddDays(10)),
             CancellationToken.None);
 
@@ -109,13 +109,13 @@ public class ReminderClosedLoopTests
         var user = await TestDb.CreateUserAsync(db, "a@test.com");
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
         var exam = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id,
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
                 startTime: DateTimeOffset.UtcNow.AddDays(10)),
             CancellationToken.None);
 
         var completed = await events.CompleteAsync(user.Id, exam.Id, CancellationToken.None);
         Assert.NotNull(completed);
-        Assert.Equal(CampusEventStatus.Completed, completed!.Status);
+        Assert.Equal(TodoStatus.Completed, completed!.Status);
         Assert.Empty(await TestDb.ActiveDeliveriesAsync(db, exam.Id));
     }
 
@@ -127,7 +127,7 @@ public class ReminderClosedLoopTests
         var user = await TestDb.CreateUserAsync(db, "a@test.com");
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
         var exam = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id,
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
                 startTime: DateTimeOffset.UtcNow.AddDays(10)),
             CancellationToken.None);
 
@@ -150,9 +150,9 @@ public class ReminderClosedLoopTests
         var (db, events, _, _, _) = CreateContext();
         var creator = await TestDb.CreateUserAsync(db, "staff@test.com");
         var student = await TestDb.CreateUserAsync(db, "b@test.com");
-        var lecture = await events.CreateAsync(creator.Id, new CreateCampusEventRequest
+        var lecture = await events.CreateAsync(creator.Id, new CreateTodoRequest
         {
-            EventType = CampusEventType.Lecture,
+            Type = TodoType.Lecture,
             Scope = EventScope.Campus,
             Title = "AI 讲座",
             StartTime = DateTimeOffset.UtcNow.AddDays(2)
@@ -184,7 +184,7 @@ public class ReminderClosedLoopTests
         Assert.True(await courses.EnrollAsync(studentB.Id, course.Id, CancellationToken.None));
 
         var exam = await events.CreateAsync(studentA.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id,
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
                 startTime: DateTimeOffset.UtcNow.AddDays(10)),
             CancellationToken.None);
 
@@ -201,7 +201,7 @@ public class ReminderClosedLoopTests
         var studentB = await TestDb.CreateUserAsync(db, "b@test.com");
         var course = await TestDb.CreateCourseAsync(db, studentA.Id, "数据库系统");
         var exam = await events.CreateAsync(studentA.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id,
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
                 startTime: DateTimeOffset.UtcNow.AddDays(10)),
             CancellationToken.None);
 
@@ -210,26 +210,7 @@ public class ReminderClosedLoopTests
         Assert.Equal(3, (await TestDb.ActiveDeliveriesAsync(db, exam.Id)).Count(d => d.UserId == studentB.Id));
     }
 
-    // 9) 调课/教室变化：发布即生成一条立即可触发的提醒，同时保留新上课时间点的提醒
-    [Fact]
-    public async Task ClassChange_CreatesImmediateDelivery()
-    {
-        var (db, events, _, _, _) = CreateContext();
-        var user = await TestDb.CreateUserAsync(db, "a@test.com");
-        var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
-        var newStart = DateTimeOffset.UtcNow.AddDays(1);
-
-        var change = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.ClassChange, "教室临时改为 A101", course.Id,
-                startTime: newStart),
-            CancellationToken.None);
-
-        var deliveries = await TestDb.ActiveDeliveriesAsync(db, change.Id);
-        Assert.Contains(deliveries, d => d.ScheduledTime < newStart); // 立即提醒
-        Assert.Contains(deliveries, d => d.ScheduledTime == newStart); // 新上课时间点
-    }
-
-    // 10) 用户自定义规则后，按自定义规则生成提醒；改回默认不残留旧规则
+    // 9) 用户自定义规则后，按自定义规则生成提醒；改回默认不残留旧规则
     [Fact]
     public async Task ReplaceRules_RegeneratesDeliveriesFromCustomRules()
     {
@@ -238,12 +219,12 @@ public class ReminderClosedLoopTests
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
         var start = DateTimeOffset.UtcNow.AddDays(10);
         var exam = await events.CreateAsync(user.Id,
-            TestDb.CourseEventRequest(CampusEventType.Exam, "期末考试", course.Id, startTime: start),
+            TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id, startTime: start),
             CancellationToken.None);
 
         var rules = await reminders.ReplaceRulesAsync(user.Id, new DTOs.Reminders.UpsertReminderRulesRequest
         {
-            EventType = CampusEventType.Exam,
+            Type = TodoType.Exam,
             Rules =
             {
                 new DTOs.Reminders.ReminderRuleItem { OffsetMinutes = 30 },

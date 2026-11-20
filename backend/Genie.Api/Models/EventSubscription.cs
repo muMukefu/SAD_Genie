@@ -19,6 +19,6 @@ public class EventSubscription
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public CampusEvent Event { get; set; } = null!;
+    public Todo Event { get; set; } = null!;
     public User User { get; set; } = null!;
 }

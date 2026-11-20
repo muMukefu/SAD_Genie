@@ -7,9 +7,9 @@ namespace Genie.Api.Services;
 
 public interface IReminderPlanner
 {
-    Task RebuildAsync(CampusEvent campusEvent, Guid userId, CancellationToken cancellationToken);
+    Task RebuildAsync(Todo campusEvent, Guid userId, CancellationToken cancellationToken);
     Task CancelAsync(Guid eventId, Guid userId, CancellationToken cancellationToken);
-    Task<IReadOnlyList<Guid>> GetRecipientIdsAsync(CampusEvent campusEvent, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Guid>> GetRecipientIdsAsync(Todo campusEvent, CancellationToken cancellationToken);
 }
 
 public class ReminderPlanner : IReminderPlanner
@@ -18,7 +18,7 @@ public class ReminderPlanner : IReminderPlanner
 
     public ReminderPlanner(GenieDbContext db) => _db = db;
 
-    public async Task RebuildAsync(CampusEvent campusEvent, Guid userId, CancellationToken cancellationToken)
+    public async Task RebuildAsync(Todo campusEvent, Guid userId, CancellationToken cancellationToken)
     {
         var oldDeliveries = await _db.ReminderDeliveries
             .Where(delivery => delivery.EventId == campusEvent.Id
@@ -29,7 +29,7 @@ public class ReminderPlanner : IReminderPlanner
         _db.ReminderDeliveries.RemoveRange(oldDeliveries);
         await _db.SaveChangesAsync(cancellationToken);
 
-        if (campusEvent.Status is CampusEventStatus.Cancelled or CampusEventStatus.Completed)
+        if (campusEvent.Status is TodoStatus.Cancelled or TodoStatus.Completed)
         {
             return;
         }
@@ -41,7 +41,7 @@ public class ReminderPlanner : IReminderPlanner
         }
 
         var configuredRules = await _db.ReminderRules
-            .Where(rule => rule.UserId == userId && rule.EventType == campusEvent.EventType && rule.Enabled)
+            .Where(rule => rule.UserId == userId && rule.Type == campusEvent.Type && rule.Enabled)
             .ToListAsync(cancellationToken);
 
         var plans = configuredRules.Count > 0
@@ -49,7 +49,7 @@ public class ReminderPlanner : IReminderPlanner
                 OffsetMinutes: rule.OffsetMinutes,
                 Channel: rule.Channel,
                 RuleId: (Guid?)rule.Id))
-            : DefaultOffsets(campusEvent.EventType)
+            : DefaultOffsets(campusEvent.Type)
                 .Select(offset => (
                     OffsetMinutes: offset,
                     Channel: ReminderChannel.LocalNotification,
@@ -82,32 +82,6 @@ public class ReminderPlanner : IReminderPlanner
             }
         }
 
-        // 调课/教室变化：发布即“立即提醒”，在锚点（新上课时间）之外再生成一条立刻可触发的投递记录。
-        if (campusEvent.EventType == CampusEventType.ClassChange)
-        {
-            // SQLite 无法翻译 DateTimeOffset 比较，先投影后在内存判断（MVP 数据量小）。
-            var immediateCandidates = await _db.ReminderDeliveries
-                .Where(delivery => delivery.EventId == campusEvent.Id
-                    && delivery.UserId == userId
-                    && delivery.Channel == ReminderChannel.LocalNotification
-                    && delivery.ReminderRuleId == null
-                    && (delivery.Status == ReminderDeliveryStatus.Pending
-                        || delivery.Status == ReminderDeliveryStatus.Scheduled))
-                .Select(delivery => delivery.ScheduledTime)
-                .ToListAsync(cancellationToken);
-
-            if (!immediateCandidates.Any(scheduledTime => scheduledTime < anchor.Value))
-            {
-                _db.ReminderDeliveries.Add(new ReminderDelivery
-                {
-                    EventId = campusEvent.Id,
-                    UserId = userId,
-                    Channel = ReminderChannel.LocalNotification,
-                    ScheduledTime = DateTimeOffset.UtcNow
-                });
-            }
-        }
-
         await _db.SaveChangesAsync(cancellationToken);
     }
 
@@ -117,7 +91,7 @@ public class ReminderPlanner : IReminderPlanner
     /// - Course：该课程全部活跃选课学生（考试/作业天然属于课程成员，无需订阅）；
     /// - Campus：主动订阅的用户（讲座需订阅才提醒）。
     /// </summary>
-    public async Task<IReadOnlyList<Guid>> GetRecipientIdsAsync(CampusEvent campusEvent, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Guid>> GetRecipientIdsAsync(Todo campusEvent, CancellationToken cancellationToken)
     {
         if (campusEvent.Scope == EventScope.Personal)
         {
@@ -154,13 +128,13 @@ public class ReminderPlanner : IReminderPlanner
         await _db.SaveChangesAsync(cancellationToken);
     }
 
-    private static IReadOnlyList<int> DefaultOffsets(CampusEventType eventType) => eventType switch
+    private static IReadOnlyList<int> DefaultOffsets(TodoType type) => type switch
     {
-        CampusEventType.Assignment => new[] { 1440, 360 },
-        CampusEventType.Exam => new[] { 10080, 1440, 120 },
-        CampusEventType.Lecture => new[] { 1440, 60 },
-        CampusEventType.ClassChange => new[] { 0 },
-        CampusEventType.PersonalTask => new[] { 60 },
+        TodoType.Assignment => new[] { 1440, 360 },
+        TodoType.Exam => new[] { 10080, 1440, 120 },
+        TodoType.Defense => new[] { 4320, 1440, 120 },
+        TodoType.Lecture => new[] { 1440, 60 },
+        TodoType.Custom => new[] { 1440 },
         _ => Array.Empty<int>()
     };
 }

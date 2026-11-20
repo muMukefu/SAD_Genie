@@ -6,8 +6,8 @@ namespace Genie.Api.DTOs.Home;
 /// 首页聚合：今天需要关注、即将发生、下一节课（按节次，时间映射由前端节次表完成）。
 /// </summary>
 public record HomeTimelineResponse(
-    IReadOnlyList<CampusEventResponse> Today,
-    IReadOnlyList<CampusEventResponse> Upcoming,
+    IReadOnlyList<TodoResponse> Today,
+    IReadOnlyList<TodoResponse> Upcoming,
     NextClassResponse? NextClass);
 
 public record NextClassResponse(

@@ -30,6 +30,6 @@ public class CourseOffering
 
     public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
     public ICollection<CourseSchedule> Schedules { get; set; } = new List<CourseSchedule>();
-    public ICollection<CampusEvent> Events { get; set; } = new List<CampusEvent>();
+    public ICollection<Todo> Events { get; set; } = new List<Todo>();
     public CourseBoard? CourseBoard { get; set; }
 }

@@ -42,18 +42,18 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "eventType": "Exam",
+  "type": "Exam",
   "scope": "Course",
   "title": "期末考试",
   "startTime": "2026-12-20T14:00:00+08:00",
   "location": "A302",
-  "priority": 3,
+  "priority": "High",
   "courseOfferingId": "{{courseId}}",
   "sourceType": "Manual"
 }
 
 ### 查询考试事件
-GET {{host}}/api/events?eventType=Exam
+GET {{host}}/api/events?type=Exam
 Authorization: Bearer {{token}}
 
 ### 查询客户端待注册的本地提醒（含已到点需立即触发的）
@@ -83,7 +83,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "eventType": "Exam",
+  "type": "Exam",
   "rules": [
     { "offsetMinutes": 30, "channel": "LocalNotification" },
     { "offsetMinutes": 4320, "channel": "LocalNotification" }
@@ -112,12 +112,12 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "eventType": "Lecture",
+  "type": "Lecture",
   "scope": "Campus",
   "title": "AI 前沿讲座",
   "startTime": "2026-12-05T18:30:00+08:00",
   "location": "嘉定校区图书馆报告厅",
-  "priority": 1,
+  "priority": "Medium",
   "sourceType": "Manual"
 }
 
