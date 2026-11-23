@@ -1,8 +1,8 @@
 # 济你太美 Genie — 数据库设计与 API 接口清单
 
-> **版本**：v1.1（2026-11-20）
+> **版本**：v1.2（2026-11-23）
 > **对齐基准**：[`docs/Assignment2_Design.md`](docs/Assignment2_Design.md) v1.3 + 后端当前代码实现（`backend/Genie.Api`，.NET 8 + EF Core + SQLite，运行时将切 PostgreSQL）
-> **变更说明**：v1.0 对应 SRS 的 DDL/Course 旧模型已全面更新为 design v1.3 的 Todo/CourseOffering 模型；本清单以**当前已实现代码**为准，并标注 design 要求但尚未实现的接口，供组员分工。
+> **变更说明**：v1.0 对应 SRS 的 DDL/Course 旧模型已全面更新为 design v1.3 的 Todo/CourseOffering 模型；v1.2 在开头补充「快速启动」章节（后端启动 / 测试命令）；本清单以**当前已实现代码**为准，并标注 design 要求但尚未实现的接口，供组员分工。
 >
 > **实现状态图例**：
 > - ✅ **已实现** — 代码已完成，前端可直接对接
@@ -11,9 +11,47 @@
 
 ---
 
+## 快速启动（后端）
+
+### 日常启动（数据库已存在）
+
+```powershell
+cd backend\Genie.Api
+dotnet run
+```
+
+默认监听 `http://localhost:5220`（见 `Properties/launchSettings.json`）。需换端口时加 `--urls`，例如 `dotnet run --urls "http://localhost:5080"`。
+
+### 首次启动 / 拉取新迁移后
+
+项目**不会自动建库**，需先应用迁移生成 `genie.db`：
+
+```powershell
+cd backend\Genie.Api
+dotnet tool restore                          # 恢复本地 dotnet-ef 工具（见 backend/dotnet-tools.json）
+dotnet tool run dotnet-ef database update    # 应用迁移，生成/更新 SQLite 库
+dotnet run
+```
+
+启动后：
+- **Swagger UI**（接口调试，带 Authorize 按钮）：`http://localhost:5220/swagger`
+- 健康检查：`http://localhost:5220/health`
+- 定时任务面板（仅开发环境）：`http://localhost:5220/hangfire`
+
+运行测试：
+
+```powershell
+cd backend
+dotnet test
+```
+
+> 数据库文件 `backend/Genie.Api/genie.db` 已被 `.gitignore` 忽略，不会随仓库提交；切换 PostgreSQL 后连接串在 `appsettings.json`。
+
+---
+
 ## 通用约定
 
-- **Base URL**：`/api`（本地开发 `http://localhost:5080/api`）
+- **Base URL**：`/api`（本地开发 `http://localhost:5220/api`）
 - **认证**：除 `/api/auth/*` 外，所有接口需在请求头携带 `Authorization: Bearer <JWT>`。Swagger UI 已配置 Authorize 按钮。
 - **响应格式**：成功直接返回数据对象（ASP.NET Core 序列化）；失败返回 RFC 7807 `ProblemDetails`（含 `status` / `title` / `detail`）。**无**统一 `{code,message,data}` 包裹。
 - **枚举**：配置了 `JsonStringEnumConverter`，所有枚举字段以**字符串**形式收发（如 `"type": "Exam"`、`"priority": "High"`），不要传数字。
@@ -248,7 +286,7 @@
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
-| GET | `/api/events?scope=&type=&courseId=&mine=` | 待办列表（可按范围/类型/课程过滤，`mine=true` 只看自己创建/订阅的） | ✅ |
+| GET | `/api/events?type=&from=&to=&courseId=&scope=&status=` | 待办列表（全部参数可选；`from`/`to` 为时间过滤） | ✅ |
 | GET | `/api/events/{id}` | 待办详情 | ✅ |
 | POST | `/api/events` | 新增待办（Course 范围自动通知选课学生） | ✅ |
 | PUT | `/api/events/{id}` | 更新待办 | ✅ |
@@ -292,7 +330,7 @@
 |---|---|---|---|
 | GET | `/api/reminders/pending` | 当前用户待发送的提醒投递列表 | ✅ |
 | POST | `/api/reminders/{id}/triggered` | 标记某条提醒已触发 | ✅ |
-| POST | `/api/reminders/{id}/snooze?minutes=` | 稍后提醒（顺延 N 分钟，默认 10） | ✅ |
+| POST | `/api/reminders/{id}/snooze` | 稍后提醒（body：`{ "snoozeMinutes": 10 }`，1～1440） | ✅ |
 | GET | `/api/reminders/rules` | 用户的提醒规则列表 | ✅ |
 | PUT | `/api/reminders/rules` | 批量更新提醒规则 | ✅ |
 | GET | `/api/reminders/logs` | 提醒投递日志（ReminderDelivery 历史） | ✅ |
@@ -320,7 +358,7 @@
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
-| POST | `/api/genie/query` | Genie 问答（结构化检索 + 概念问答 L1 规则抽取） | ✅ |
+| POST | `/api/genie/query?tzOffsetMinutes=480` | Genie 问答（结构化检索 + 概念问答 L1 规则抽取；`tzOffsetMinutes` 为客户端时区偏移，默认 480=+08:00） | ✅ |
 | POST | `/api/genie/query/{logId}/feedback` | 对查询结果反馈（点赞/点踩，写入 QueryLog） | ✅ |
 | POST | `/api/genie/trigger/{postId}` | 触发 AI 回答某帖子（异步后台 Agent，design §2.4 F3） | ✗ 未实现 |
 | POST | `/api/genie/trigger/{logId}/feedback` | 异步触发的反馈（与同步 feedback 语义相同，当前用同步接口替代） | ◐ 已由 `/query/{logId}/feedback` 覆盖 |
