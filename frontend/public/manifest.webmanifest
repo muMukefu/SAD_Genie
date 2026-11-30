@@ -1,0 +1,26 @@
+{
+  "name": "济你太美 Genie",
+  "short_name": "Genie",
+  "description": "以课表为主线的一站式校园学习生活应用：课程、待办、课程板块与 Genie 问答。",
+  "lang": "zh-CN",
+  "start_url": "/home",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f5fb",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

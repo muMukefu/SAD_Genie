@@ -1,0 +1,143 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
+import { boardsApi } from '../../api/boards';
+import { Badge, ZoneBadge } from '../../shared/components/Badges';
+import { Button } from '../../shared/components/Button';
+import { FormField, TextArea } from '../../shared/components/FormField';
+import { PageHeader } from '../../shared/components/PageHeader';
+import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
+import { formatDateTime } from '../../shared/lib/datetime';
+import { REVIEW_STATUS_LABELS, ZONE_LABELS } from '../../shared/lib/labels';
+import styles from './boards.module.css';
+
+export function PostDetailPage() {
+  const { postId = '' } = useParams();
+  const queryClient = useQueryClient();
+  const [content, setContent] = useState('');
+  const [commentError, setCommentError] = useState<unknown>(null);
+
+  const query = useQuery({
+    queryKey: ['post', postId],
+    queryFn: ({ signal }) => boardsApi.post(postId, signal),
+    enabled: Boolean(postId),
+  });
+
+  const mutation = useMutation({
+    mutationFn: (text: string) => boardsApi.comment(postId, text),
+    onSuccess: async () => {
+      setContent('');
+      setCommentError(null);
+      if (query.data) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['post', postId] }),
+          queryClient.invalidateQueries({ queryKey: ['boardPosts', query.data.post.boardId] }),
+        ]);
+      }
+    },
+    onError: (error) => setCommentError(error),
+  });
+
+  if (query.isPending) {
+    return (
+      <div className="page">
+        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回板块" />
+        <LoadingState label="正在加载帖子…" />
+      </div>
+    );
+  }
+
+  if (query.isError) {
+    return (
+      <div className="page">
+        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回板块" />
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      </div>
+    );
+  }
+
+  const { post, comments } = query.data;
+  const backTo = `/boards/${post.boardId}${post.zone === 'Casual' ? '?zone=Casual' : ''}`;
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (mutation.isPending) return;
+    const trimmed = content.trim();
+    if (!trimmed) {
+      setCommentError(new Error('请先填写评论内容'));
+      return;
+    }
+    if (trimmed.length > 2000) {
+      setCommentError(new Error('评论最多 2000 个字符'));
+      return;
+    }
+    setCommentError(null);
+    mutation.mutate(trimmed);
+  }
+
+  return (
+    <div className="page">
+      <PageHeader
+        title={post.title}
+        subtitle={`${ZONE_LABELS[post.zone]} · ${post.authorNickname}`}
+        backTo={backTo}
+        backLabel="返回板块"
+      />
+
+      <article className="card stack">
+        <div className="row">
+          <ZoneBadge zone={post.zone} />
+          {post.teachingWeek ? <Badge tone="neutral">第 {post.teachingWeek} 教学周</Badge> : null}
+          <span className="small muted">{formatDateTime(post.createdAt)}</span>
+          <span className="small muted">{post.replyCount} 条回复</span>
+        </div>
+        <p className={styles.postContent}>{post.content}</p>
+      </article>
+
+      <section className="stack">
+        <h2 className="section-title">评论（{comments.length}）</h2>
+        {comments.length === 0 ? (
+          <EmptyState title="还没有评论" description="成为第一个回复的同学。" />
+        ) : (
+          comments.map((comment) => (
+            <article key={comment.id} className={`${styles.comment} ${comment.isAIAnswer ? styles.commentAi : ''}`}>
+              <div className={styles.commentMeta}>
+                <span className="strong">{comment.authorNickname ?? (comment.isAIAnswer ? 'Genie' : '匿名同学')}</span>
+                {comment.isAIAnswer ? <Badge tone="primary">Genie 生成</Badge> : null}
+                {comment.isAIAnswer && comment.confidence != null ? (
+                  <span>置信度 {(comment.confidence * 100).toFixed(0)}%</span>
+                ) : null}
+                {comment.reviewStatus !== 'None' ? (
+                  <span>{REVIEW_STATUS_LABELS[comment.reviewStatus]}</span>
+                ) : null}
+                <span>{formatDateTime(comment.createdAt)}</span>
+              </div>
+              <p className={styles.commentBody}>{comment.content}</p>
+              {comment.isAIAnswer ? (
+                <p className="small muted">AI 回答仅供参考，来源为同学分享，请自行核实。</p>
+              ) : null}
+            </article>
+          ))
+        )}
+      </section>
+
+      <form className="card stack" onSubmit={handleSubmit} noValidate>
+        <FormField label="添加评论" htmlFor="post-comment" required hint="纯文本，最多 2000 字符">
+          <TextArea
+            id="post-comment"
+            maxLength={2000}
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            placeholder="分享你的思路或补充信息"
+          />
+        </FormField>
+        <InlineError error={commentError} />
+        <div className="row">
+          <Button type="submit" loading={mutation.isPending} disabled={!content.trim()}>
+            {mutation.isPending ? '提交中…' : '发表评论'}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

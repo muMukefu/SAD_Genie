@@ -1,0 +1,92 @@
+.boardCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.postCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.postTitle {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--color-text);
+}
+
+.postTitle:hover {
+  color: var(--color-primary-strong);
+}
+
+.postMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.postContent {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 15px;
+}
+
+.comment {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--color-surface);
+}
+
+.commentAi {
+  border-color: #d6bbfb;
+  background: var(--color-purple-weak);
+}
+
+.commentMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.commentBody {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.formCard {
+  max-width: 720px;
+}
+
+.loadMore {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) 0;
+}
+
+.zoneNote {
+  font-size: 13px;
+  color: var(--color-muted);
+}

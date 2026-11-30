@@ -1,0 +1,335 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { remindersApi } from '../../api/reminders';
+import type { ReminderChannel, ReminderDeliveryResponse, ReminderRuleResponse, TodoType } from '../../api/types';
+import { Badge, TodoTypeBadge } from '../../shared/components/Badges';
+import { Button, buttonClass } from '../../shared/components/Button';
+import { PageHeader } from '../../shared/components/PageHeader';
+import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
+import { Select, TextInput } from '../../shared/components/FormField';
+import { formatDateTime, formatOffsetMinutes } from '../../shared/lib/datetime';
+import {
+  REMINDER_CHANNEL_LABELS,
+  REMINDER_CHANNEL_OPTIONS,
+  REMINDER_STATUS_LABELS,
+  TODO_TYPE_LABELS,
+  TODO_TYPE_OPTIONS,
+} from '../../shared/lib/labels';
+import styles from './reminders.module.css';
+
+type Tab = 'pending' | 'rules' | 'logs';
+
+const SNOOZE_OPTIONS = [10, 30, 60, 1440];
+
+function deliveryStatusBadge(status: ReminderDeliveryResponse['status']) {
+  if (status === 'Triggered') return <Badge tone="success">{REMINDER_STATUS_LABELS[status]}</Badge>;
+  if (status === 'Failed') return <Badge tone="danger">{REMINDER_STATUS_LABELS[status]}</Badge>;
+  if (status === 'Cancelled') return <Badge tone="neutral">{REMINDER_STATUS_LABELS[status]}</Badge>;
+  return <Badge tone="primary">{REMINDER_STATUS_LABELS[status]}</Badge>;
+}
+
+function PendingTab() {
+  const queryClient = useQueryClient();
+  const [snoozeMinutes, setSnoozeMinutes] = useState<Record<string, number>>({});
+  const [actionError, setActionError] = useState<unknown>(null);
+
+  const query = useQuery({
+    queryKey: ['reminders', 'pending'],
+    queryFn: ({ signal }) => remindersApi.pending(signal),
+  });
+
+  const snooze = useMutation({
+    mutationFn: ({ id, minutes }: { id: string; minutes: number }) => remindersApi.snooze(id, minutes),
+    onSuccess: async () => {
+      setActionError(null);
+      await queryClient.invalidateQueries({ queryKey: ['reminders', 'pending'] });
+    },
+    onError: (error) => {
+      setActionError(error);
+      void queryClient.invalidateQueries({ queryKey: ['reminders', 'pending'] });
+    },
+  });
+
+  if (query.isPending) return <LoadingState label="正在加载待发送提醒…" />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+
+  const items = query.data
+    .filter((item) => item.status === 'Pending' || item.status === 'Scheduled')
+    .filter((item, index, list) => list.findIndex((entry) => entry.id === item.id) === index)
+    .sort((left, right) => left.scheduledTime.localeCompare(right.scheduledTime));
+
+  return (
+    <div className={styles.tabBody}>
+      <p className="small muted">
+        页面可见时每分钟同步一次。已到点（15 分钟内）的提醒会在页面内弹出并回传 triggered；更早未处理的记录保留在下方。
+      </p>
+      <InlineError error={actionError} />
+      {items.length === 0 ? (
+        <EmptyState title="没有待发送提醒" description="新建待办后，后端会按类型默认规则生成提醒计划。" />
+      ) : (
+        items.map((item) => (
+          <article key={item.id} className="card stack" style={{ gap: 8 }}>
+            <div className="row">
+              <TodoTypeBadge type={item.type} />
+              {deliveryStatusBadge(item.status)}
+              <span className="small muted">{REMINDER_CHANNEL_LABELS[item.channel]}</span>
+            </div>
+            <Link className="strong" to={`/todos/${item.eventId}`}>
+              {item.eventTitle}
+            </Link>
+            <span className="small muted">计划时间 {formatDateTime(item.scheduledTime)}</span>
+            <div className="row">
+              <label className="small muted" htmlFor={`snooze-${item.id}`}>
+                稍后提醒
+              </label>
+              <Select
+                id={`snooze-${item.id}`}
+                value={snoozeMinutes[item.id] ?? 10}
+                onChange={(event) =>
+                  setSnoozeMinutes((prev) => ({ ...prev, [item.id]: Number(event.target.value) }))
+                }
+                style={{ width: 140 }}
+              >
+                {SNOOZE_OPTIONS.map((minutes) => (
+                  <option key={minutes} value={minutes}>
+                    {formatOffsetMinutes(minutes)}后
+                  </option>
+                ))}
+              </Select>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={snooze.isPending && snooze.variables?.id === item.id}
+                onClick={() => snooze.mutate({ id: item.id, minutes: snoozeMinutes[item.id] ?? 10 })}
+              >
+                推迟
+              </Button>
+            </div>
+          </article>
+        ))
+      )}
+    </div>
+  );
+}
+
+function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRuleResponse[] }) {
+  const queryClient = useQueryClient();
+  const [offsets, setOffsets] = useState<number[]>(initial.map((rule) => rule.offsetMinutes));
+  const [channel, setChannel] = useState<ReminderChannel>(initial[0]?.channel ?? 'InApp');
+  const [draftOffset, setDraftOffset] = useState('30');
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      remindersApi.replaceRules(
+        type,
+        offsets.map((offsetMinutes) => ({ offsetMinutes, channel })),
+      ),
+    onSuccess: async () => {
+      setLocalError(null);
+      await queryClient.invalidateQueries({ queryKey: ['reminders', 'rules'] });
+      await queryClient.invalidateQueries({ queryKey: ['reminders', 'pending'] });
+    },
+  });
+
+  function addOffset() {
+    const value = Number(draftOffset);
+    if (!Number.isInteger(value) || value < 0 || value > 525600) {
+      setLocalError('提前量需为 0–525600 的整数（分钟）');
+      return;
+    }
+    if (offsets.includes(value)) {
+      setLocalError('该提前量已存在');
+      return;
+    }
+    setOffsets((prev) => [...prev, value].sort((a, b) => b - a));
+    setLocalError(null);
+    setDraftOffset('30');
+  }
+
+  function save() {
+    if (offsets.length === 0) {
+      setLocalError('至少保留一项规则');
+      return;
+    }
+    setLocalError(null);
+    mutation.mutate();
+  }
+
+  return (
+    <section className="card stack">
+      <div className="row-between">
+        <h2 className="section-title">{TODO_TYPE_LABELS[type]}</h2>
+        <span className="small muted">{offsets.length > 0 ? `${offsets.length} 条规则` : '使用后端默认规则'}</span>
+      </div>
+
+      {offsets.length === 0 ? (
+        <p className="small muted">未配置时由后端按类型默认规则生成提醒。</p>
+      ) : (
+        <div className="stack" style={{ gap: 8 }}>
+          {offsets.map((offset) => (
+            <div key={offset} className={styles.ruleRow}>
+              <span>截止前 {formatOffsetMinutes(offset)}（{offset} 分钟）</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setOffsets((prev) => prev.filter((value) => value !== offset))}
+              >
+                移除
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className={styles.ruleEditor}>
+        <div className="row">
+          <label className="small muted" htmlFor={`rule-offset-${type}`}>
+            新增提前量（分钟）
+          </label>
+          <TextInput
+            id={`rule-offset-${type}`}
+            type="number"
+            min={0}
+            max={525600}
+            value={draftOffset}
+            className={styles.offsetInput}
+            onChange={(event) => setDraftOffset(event.target.value)}
+          />
+          <Button size="sm" variant="secondary" onClick={addOffset}>
+            添加
+          </Button>
+        </div>
+        <div className="row">
+          <label className="small muted" htmlFor={`rule-channel-${type}`}>
+            提醒渠道
+          </label>
+          <Select
+            id={`rule-channel-${type}`}
+            value={channel}
+            onChange={(event) => setChannel(event.target.value as ReminderChannel)}
+            style={{ width: 180 }}
+          >
+            {REMINDER_CHANNEL_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      <InlineError error={localError ?? mutation.error} />
+      <div className="row">
+        <Button size="sm" loading={mutation.isPending} onClick={save}>
+          保存{TODO_TYPE_LABELS[type]}规则
+        </Button>
+        <span className="small muted">保存会整体替换该类型的规则并重建现有事件提醒。</span>
+      </div>
+    </section>
+  );
+}
+
+function RulesTab() {
+  const query = useQuery({
+    queryKey: ['reminders', 'rules'],
+    queryFn: ({ signal }) => remindersApi.rules(signal),
+  });
+
+  if (query.isPending) return <LoadingState label="正在加载提醒规则…" />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+
+  return (
+    <div className={styles.tabBody}>
+      <p className="small muted">按待办类型整体替换提醒规则；提前量为截止前分钟数。</p>
+      <div className={styles.rulesGrid}>
+        {TODO_TYPE_OPTIONS.map(([type]) => {
+          const initial = query.data.filter((rule) => rule.type === type);
+          return (
+            <RuleTypeEditor
+              key={`${type}-${initial.map((rule) => `${rule.offsetMinutes}-${rule.channel}`).join('|')}`}
+              type={type}
+              initial={initial}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function LogsTab() {
+  const query = useQuery({
+    queryKey: ['reminders', 'logs'],
+    queryFn: ({ signal }) => remindersApi.logs(100, signal),
+  });
+
+  if (query.isPending) return <LoadingState label="正在加载提醒历史…" />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+
+  return (
+    <div className={styles.tabBody}>
+      {query.data.length === 0 ? (
+        <EmptyState title="还没有提醒历史" description="提醒触发或失败后会记录在这里。" />
+      ) : (
+        <section className="card">
+          {query.data.map((item) => (
+            <div key={item.id} className={styles.logRow}>
+              <div className="row-between">
+                <Link to={`/todos/${item.eventId}`} className="strong">
+                  {item.eventTitle}
+                </Link>
+                {deliveryStatusBadge(item.status)}
+              </div>
+              <div className={styles.logMeta}>
+                <TodoTypeBadge type={item.type} />
+                <span>{REMINDER_CHANNEL_LABELS[item.channel]}</span>
+                <span>计划 {formatDateTime(item.scheduledTime)}</span>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function RemindersPage() {
+  const [tab, setTab] = useState<Tab>('pending');
+  const tabs: { key: Tab; label: string }[] = [
+    { key: 'pending', label: '待发送' },
+    { key: 'rules', label: '规则' },
+    { key: 'logs', label: '历史' },
+  ];
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="提醒"
+        subtitle="站内待提醒、按类型的提醒规则，以及已触发/失败历史。"
+        backTo="/me"
+        backLabel="返回我的"
+      />
+
+      <div className="row" role="tablist" aria-label="提醒分区">
+        {tabs.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.key}
+            className={buttonClass(tab === item.key ? 'primary' : 'secondary', 'sm')}
+            onClick={() => setTab(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'pending' ? <PendingTab /> : null}
+      {tab === 'rules' ? <RulesTab /> : null}
+      {tab === 'logs' ? <LogsTab /> : null}
+    </div>
+  );
+}
