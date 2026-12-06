@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Genie.Api.Enums;
 
 namespace Genie.Api.Models;
 
@@ -24,6 +25,11 @@ public class CourseOffering
 
     [Required, MaxLength(20)]
     public string Semester { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 确认状态（BR1）：Pending 不生成板块、不触发提醒；Confirmed 后激活。
+    /// </summary>
+    public CourseStatus Status { get; set; } = CourseStatus.Confirmed;
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;

@@ -120,6 +120,11 @@ namespace Genie.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("Teacher")
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");

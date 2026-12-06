@@ -269,13 +269,13 @@ dotnet test
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | GET | `/api/courses?search=` | 课程列表（支持关键字搜索） | ✅ |
-| POST | `/api/courses` | 新增课程（创建者自动选课+生成看板） | ✅ |
-| PUT | `/api/courses/{id}` | 更新课程 | ✗ 未实现 |
-| DELETE | `/api/courses/{id}` | 删除课程 | ✗ 未实现 |
-| POST | `/api/courses/{id}/confirm` | 确认课程（BR1：确认后才触发提醒/生板块） | ✗ 未实现 |
+| POST | `/api/courses` | 新增课程（创建者自动选课；BR1：初始为 `Pending` 待确认，确认后才生看板/提醒） | ✅ |
+| PUT | `/api/courses/{id}` | 更新课程（部分更新，null 字段不改；仅已选课可操作） | ✅ |
+| DELETE | `/api/courses/{id}` | 删除/退课：当前用户退课；若退课后无人选则级联清理课程本体 | ✅ |
+| POST | `/api/courses/{id}/confirm` | 确认课程（BR1：Pending→Confirmed，生成看板并补发提醒） | ✅ |
 | POST | `/api/courses/{id}/enroll` | 选课 | ✅ |
 | GET | `/api/courses/{id}/events?type=` | 某课程的待办列表（可按 TodoType 过滤） | ✅ |
-| GET | `/api/courses/{id}/schedule` | 课表（CourseSchedule） | ✗ 未实现 |
+| GET | `/api/courses/{id}/schedule` | 课表（CourseSchedule，仅已选课可见） | ✅ |
 | POST | `/api/courses/import/ics` | 导入 ICS 课表（生成 CourseSchedule + CourseOffering） | ✗ 未实现 |
 | POST | `/api/courses/week/{week}/import` | 按周导入课表 | ✗ 未实现 |
 | GET | `/api/courses/import/history` | 导入历史（ImportHistory） | ✗ 未实现 |

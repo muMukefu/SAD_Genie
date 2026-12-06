@@ -1,3 +1,5 @@
+using Genie.Api.Enums;
+
 namespace Genie.Api.DTOs.Courses;
 
 public record CourseResponse(
@@ -7,4 +9,5 @@ public record CourseResponse(
     string? Teacher,
     string AcademicYear,
     string Semester,
+    CourseStatus Status,
     Guid BoardId);
