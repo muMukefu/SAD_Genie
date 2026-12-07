@@ -96,4 +96,123 @@ public class CoursesController : ControllerBase
         var ok = await _courseService.DeleteAsync(User.GetUserId(), courseId, cancellationToken);
         return ok ? NoContent() : NotFound();
     }
+
+    /// <summary>
+    /// 一键抓取（design 功能①主路径）：学号 + IAM 密码登录同济教务系统抓课表，
+    /// 返回课程草稿预览（不入库）。密码仅内存使用，不落盘。确认入库请调用
+    /// POST import/ics/confirm 并在 body 传 Source = "urp"。
+    /// body 可选传 calendarId（从 import/fetch/terms 下拉选择），不传则默认当前学期。
+    /// 抓取失败可降级到 POST import/ics（.ics 文件上传兜底）。
+    /// </summary>
+    [HttpPost("import/fetch")]
+    public async Task<ActionResult<IcsImportPreviewResponse>> FetchFromUrp(
+        UrpFetchRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.StudentId) || string.IsNullOrWhiteSpace(request.Password))
+            return BadRequest(new ProblemDetails { Title = "学号和密码不能为空" });
+
+        try
+        {
+            var result = await _courseService.PreviewFromUrpAsync(
+                User.GetUserId(), request.StudentId.Trim(), request.Password,
+                null, request.TermName, cancellationToken);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails { Title = "登录失败", Detail = ex.Message });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return BadRequest(new ProblemDetails { Title = "抓取失败", Detail = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// 获取可选学期列表（供前端下拉选择）：用学号 + IAM 密码登录后拉取校历列表，
+    /// 返回 [{calendarId, name, year, term, isCurrent}]。密码仅内存使用，不落盘。
+    /// </summary>
+    [HttpPost("import/fetch/terms")]
+    public async Task<ActionResult<UrpTermListResponse>> FetchTerms(
+        UrpFetchRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.StudentId) || string.IsNullOrWhiteSpace(request.Password))
+            return BadRequest(new ProblemDetails { Title = "学号和密码不能为空" });
+
+        try
+        {
+            var terms = await _courseService.GetUrpTermsAsync(
+                User.GetUserId(), request.StudentId.Trim(), request.Password, cancellationToken);
+            return Ok(new UrpTermListResponse(terms));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails { Title = "登录失败", Detail = ex.Message });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return BadRequest(new ProblemDetails { Title = "获取学期列表失败", Detail = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// ICS 导入预览：上传 .ics 文件（form file）或粘贴文本（form text），
+    /// 解析为课程草稿返回，不入库。可选 query 覆盖学年学期/第 1 教学周周一。
+    /// </summary>
+    [HttpPost("import/ics")]
+    public async Task<ActionResult<IcsImportPreviewResponse>> PreviewImport(
+        [FromForm] IFormFile? file,
+        [FromForm] string? text,
+        [FromQuery] string? academicYear,
+        [FromQuery] string? semester,
+        [FromQuery] string? firstMonday,
+        CancellationToken cancellationToken)
+    {
+        string? icsText = null;
+        string source;
+        if (file is not null && file.Length > 0)
+        {
+            using var reader = new StreamReader(file.OpenReadStream());
+            icsText = await reader.ReadToEndAsync(cancellationToken);
+            source = file.FileName;
+        }
+        else if (!string.IsNullOrWhiteSpace(text))
+        {
+            icsText = text;
+            source = "text";
+        }
+        else
+        {
+            return BadRequest(new ProblemDetails { Title = "需上传 .ics 文件或提供 text 文本" });
+        }
+
+        DateOnly? fm = DateOnly.TryParse(firstMonday, out var parsedMonday) ? parsedMonday : null;
+
+        var result = await _courseService.PreviewIcsImportAsync(
+            User.GetUserId(), icsText, source, academicYear, semester, fm, cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// 确认导入：把预览并编辑后的课程草稿写入 DB（生成课程+板块+排课+选课+导入历史）。
+    /// </summary>
+    [HttpPost("import/ics/confirm")]
+    public async Task<ActionResult<IcsImportConfirmResponse>> ConfirmImport(
+        IcsImportConfirmRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Courses.Count == 0)
+            return BadRequest(new ProblemDetails { Title = "没有可导入的课程" });
+
+        var result = await _courseService.ConfirmIcsImportAsync(User.GetUserId(), request, cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// 当前用户的 ICS 导入历史（BR11 可追溯）。
+    /// </summary>
+    [HttpGet("import/history")]
+    public async Task<ActionResult<IReadOnlyList<ImportHistoryItemResponse>>> GetImportHistory(CancellationToken cancellationToken)
+    {
+        return Ok(await _courseService.GetImportHistoryAsync(User.GetUserId(), cancellationToken));
+    }
 }

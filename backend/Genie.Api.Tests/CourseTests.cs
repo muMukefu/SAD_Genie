@@ -3,6 +3,7 @@ using Genie.Api.DTOs.Courses;
 using Genie.Api.Enums;
 using Genie.Api.Models;
 using Genie.Api.Services;
+using Genie.Api.Services.Ics;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -17,7 +18,7 @@ public class CourseTests
     {
         var db = TestDb.Create();
         var user = await TestDb.CreateUserAsync(db, $"u-{Guid.NewGuid():N}@test.com");
-        var courses = new CourseService(db, new ReminderPlanner(db));
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
         return (db, courses, user);
     }
 
@@ -195,5 +196,103 @@ public class CourseTests
 
         Assert.False(ok);
         Assert.True(await db.CourseOfferings.AnyAsync(c => c.Id == course.Id));
+    }
+
+    private const string MiniIcsWithMonday =
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:同济课表 2026-2027学年度第1学期\r\n" +
+        "BEGIN:VEVENT\r\nUID:w1@tongji\r\nSUMMARY:第 1 教学周\r\nTRANSP:TRANSPARENT\r\nDTSTART;VALUE=DATE:20260914\r\nEND:VEVENT\r\n" +
+        "BEGIN:VEVENT\r\nUID:c1@tongji\r\nSUMMARY:新课\r\nDESCRIPTION:教师: 李老师\\n代码: C002 (计科)\r\n" +
+        "DTSTART;TZID=Asia/Shanghai:20260914T080000\r\nDTEND;TZID=Asia/Shanghai:20260914T093500\r\nEND:VEVENT\r\n" +
+        "END:VCALENDAR\r\n";
+
+    [Fact]
+    public async Task PreviewIcsImport_不入库_并标注与已有课冲突()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "preview@test.com");
+        var existing = await TestDb.CreateCourseAsync(db, user.Id, "已有课");
+        // 已有课占 周一 1-2 节
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = existing.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        });
+        await db.SaveChangesAsync();
+
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var preview = await courses.PreviewIcsImportAsync(
+            user.Id, MiniIcsWithMonday, "mini.ics", null, null, null, default);
+
+        Assert.Equal("2026-2027", preview.AcademicYear);
+        Assert.Equal("1", preview.Semester);
+        var draft = Assert.Single(preview.Courses);
+        Assert.Equal("新课", draft.Name);
+        Assert.Equal("李老师", draft.Teacher);
+        Assert.Equal("C002", draft.Code);
+        Assert.Equal(1, preview.ConflictsCount);
+        Assert.Contains(draft.Conflicts, c => c.Contains("已有课"));
+
+        // 预览不入库
+        Assert.Equal(1, await db.CourseOfferings.CountAsync());
+        Assert.Equal(0, await db.ImportHistories.CountAsync());
+    }
+
+    [Fact]
+    public async Task ConfirmIcsImport_写入课程板块排课选课与历史()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "confirm@test.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+
+        var draft = new IcsCourseDraft("导入课", "C001", "张老师", "2026-2027", "1",
+            new[] { new IcsScheduleDraft(1, 1, 2, 1, 16, WeekPattern.Every, null, "A101") },
+            Array.Empty<string>());
+        var resp = await courses.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Source = "x.ics", Courses = new() { draft } }, default);
+
+        Assert.Equal(1, resp.ImportedCount);
+        var course = await db.CourseOfferings.FirstAsync(c => c.Name == "导入课");
+        Assert.Equal(CourseStatus.Confirmed, course.Status);     // 导入即确认
+        Assert.NotNull(await db.CourseBoards.FirstOrDefaultAsync(b => b.CourseOfferingId == course.Id));
+        var schedule = Assert.Single(await db.CourseSchedules.Where(s => s.CourseOfferingId == course.Id).ToListAsync());
+        Assert.Equal(1, schedule.DayOfWeek);
+        Assert.True(await db.Enrollments.AnyAsync(e => e.UserId == user.Id && e.CourseOfferingId == course.Id
+            && e.Status == EnrollmentStatus.Active && e.Source == EnrollmentSource.ICS));
+        var history = Assert.Single(await db.ImportHistories.Where(h => h.UserId == user.Id).ToListAsync());
+        Assert.Equal(ImportStatus.Success, history.Status);
+        Assert.Equal(1, history.ImportedCount);
+    }
+
+    [Fact]
+    public async Task ConfirmIcsImport_同名课已存在_只加选课不重复建课()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "dup@test.com");
+        await TestDb.CreateCourseAsync(db, user.Id, "导入课");   // 已存在同名课
+
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var draft = new IcsCourseDraft("导入课", null, null, "2026-2027", "1",
+            Array.Empty<IcsScheduleDraft>(), Array.Empty<string>());
+        await courses.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Source = "x.ics", Courses = new() { draft } }, default);
+
+        Assert.Equal(1, await db.CourseOfferings.CountAsync(c => c.Name == "导入课"));
+    }
+
+    [Fact]
+    public async Task GetImportHistory_按时间倒序返回()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "hist@test.com");
+        db.ImportHistories.AddRange(
+            new ImportHistory { UserId = user.Id, Source = "a.ics", Status = ImportStatus.Success, ImportedCount = 3, CreatedAt = DateTime.Now.AddDays(-1) },
+            new ImportHistory { UserId = user.Id, Source = "b.ics", Status = ImportStatus.Success, ImportedCount = 1, CreatedAt = DateTime.Now });
+        await db.SaveChangesAsync();
+
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var list = await courses.GetImportHistoryAsync(user.Id, default);
+
+        Assert.Equal(2, list.Count);
+        Assert.Equal("b.ics", list[0].Source);   // 最新在前
     }
 }
