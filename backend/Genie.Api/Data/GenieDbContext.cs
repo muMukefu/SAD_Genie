@@ -1,3 +1,4 @@
+using Genie.Api.Enums;
 using Genie.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,6 +32,9 @@ public class GenieDbContext : DbContext
 
         modelBuilder.Entity<CourseOffering>(entity =>
         {
+            entity.Property(course => course.Status)
+                .HasDefaultValue(CourseStatus.Confirmed)
+                .HasSentinel((CourseStatus)(-1));
             entity.HasIndex(course => new { course.Code, course.AcademicYear, course.Semester });
             entity.HasOne(course => course.CourseBoard)
                 .WithOne(board => board.CourseOffering)
