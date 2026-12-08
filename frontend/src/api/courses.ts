@@ -10,6 +10,8 @@ import type {
   TodoResponse,
   UpdateCoursePayload,
   UrpTermOption,
+  WeekImportResponse,
+  WeekScheduleInput,
 } from './types';
 
 export const coursesApi = {
@@ -45,4 +47,7 @@ export const coursesApi = {
     api.post<IcsImportConfirmResponse>('/courses/import/ics/confirm', { source, courses }),
   importHistory: (signal?: AbortSignal) =>
     api.get<ImportHistoryItem[]>('/courses/import/history', undefined, signal),
+  /** 手动按周录入排课：week 为冲突校验基准周，schedules 追加到 courseId。 */
+  importByWeek: (courseId: string, week: number, schedules: WeekScheduleInput[], signal?: AbortSignal) =>
+    api.post<WeekImportResponse>(`/courses/week/${week}/import`, { courseId, schedules }, undefined, signal),
 };

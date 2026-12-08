@@ -208,6 +208,21 @@ public class CoursesController : ControllerBase
     }
 
     /// <summary>
+    /// 手动按周录入排课（UC3 手动维护课表的排课部分）：给已有课程追加一条或多条排课，
+    /// 支持周次区间 / 单双周 / 自定义周，弥补手动建课无法录入排课的缺口。
+    /// 路径 {week} 是当前查看的教学周（1-30），仅用作冲突校验基准——
+    /// 在该周与已有课表（含同批录入项）时段重叠将返回 400 拒绝。仅已选课成员可操作。
+    /// </summary>
+    [HttpPost("week/{week:int}/import")]
+    public async Task<ActionResult<WeekImportResponse>> ImportByWeek(
+        int week, WeekImportRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _courseService.ImportSchedulesAsync(
+            User.GetUserId(), week, request, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>
     /// 当前用户的 ICS 导入历史（BR11 可追溯）。
     /// </summary>
     [HttpGet("import/history")]

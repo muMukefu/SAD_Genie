@@ -280,7 +280,7 @@ dotnet test
 | POST | `/api/courses/import/fetch` | **一键抓取**（design 功能①主路径）：学号 + IAM 密码登录同济教务系统抓课表，返回草稿预览（不入库）。body 只需 `studentId`/`password`，可选 `termName`（从 `fetch/terms` 下拉选的学期名，后台自动匹配对应数字；不传默认当前学期）。**学期数字 ID（calendarId）对用户完全隐藏，不出现在请求契约里**。密码仅内存使用、会话内存缓存 24h、永不落盘。确认入库走 `import/ics/confirm`（传 `Source="urp"`）；抓取失败可降级到 `import/ics` 文件上传 | ✅ |
 | POST | `/api/courses/import/ics` | **预览**：解析 .ics 返回课程草稿（不入库），标注与已有课表的冲突。form 传 `file` 或 `text`，可选 query `academicYear`/`semester`/`firstMonday` | ✅ |
 | POST | `/api/courses/import/ics/confirm` | **确认导入**：把（编辑后勾选的）草稿写入 DB，生成课程+板块+排课+选课+导入历史（BR11） | ✅ |
-| POST | `/api/courses/week/{week}/import` | 按周导入课表 | ✗ 未实现（本轮不做，语义待与前端确认） |
+| POST | `/api/courses/week/{week}/import` | **手动按周录入排课**（UC3 手动维护的排课部分）：给已有课程追加一条或多条排课，支持周次区间/单双周/自定义周，弥补手动建课无法录入排课的缺口。`{week}` 为当前查看的教学周（1-30），**仅用作冲突校验基准**——在该周与已有课表（含同批录入项）时段重叠则 400 拒绝；课程不存在或未选课返回 404。仅已选课可操作。body：`{ "courseId": guid, "schedules": [{ "dayOfWeek":1, "startPeriod":1, "endPeriod":2, "startWeek":1, "endWeek":8, "weekPattern":"Odd", "customWeeks":"1,3,5", "classroom":"A101" }] }`（`weekPattern` 取 `Every/Odd/Even/Custom`，`Custom` 时 `customWeeks` 必填且须落在 `[startWeek,endWeek]` 内） | ✅ |
 | GET | `/api/courses/import/history` | 导入历史（ImportHistory，按时间倒序） | ✅ |
 
 ### 3.3 待办 `/api/events`（原 `/api/ddls`，Todo）
