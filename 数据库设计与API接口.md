@@ -269,16 +269,19 @@ dotnet test
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | GET | `/api/courses?search=` | 课程列表（支持关键字搜索） | ✅ |
-| POST | `/api/courses` | 新增课程（创建者自动选课+生成看板） | ✅ |
-| PUT | `/api/courses/{id}` | 更新课程 | ✗ 未实现 |
-| DELETE | `/api/courses/{id}` | 删除课程 | ✗ 未实现 |
-| POST | `/api/courses/{id}/confirm` | 确认课程（BR1：确认后才触发提醒/生板块） | ✗ 未实现 |
+| POST | `/api/courses` | 新增课程（创建者自动选课；BR1：初始为 `Pending` 待确认，确认后才生看板/提醒） | ✅ |
+| PUT | `/api/courses/{id}` | 更新课程（部分更新，null 字段不改；仅已选课可操作） | ✅ |
+| DELETE | `/api/courses/{id}` | 删除/退课：当前用户退课；若退课后无人选则级联清理课程本体 | ✅ |
+| POST | `/api/courses/{id}/confirm` | 确认课程（BR1：Pending→Confirmed，生成看板并补发提醒） | ✅ |
 | POST | `/api/courses/{id}/enroll` | 选课 | ✅ |
 | GET | `/api/courses/{id}/events?type=` | 某课程的待办列表（可按 TodoType 过滤） | ✅ |
-| GET | `/api/courses/{id}/schedule` | 课表（CourseSchedule） | ✗ 未实现 |
-| POST | `/api/courses/import/ics` | 导入 ICS 课表（生成 CourseSchedule + CourseOffering） | ✗ 未实现 |
-| POST | `/api/courses/week/{week}/import` | 按周导入课表 | ✗ 未实现 |
-| GET | `/api/courses/import/history` | 导入历史（ImportHistory） | ✗ 未实现 |
+| GET | `/api/courses/{id}/schedule` | 课表（CourseSchedule，仅已选课可见） | ✅ |
+| POST | `/api/courses/import/fetch/terms` | **获取可选学期列表**：学号 + IAM 密码登录后拉取校历列表，返回 `[{calendarId,name,year,term,isCurrent}]` 供前端下拉选择。密码仅内存使用、不落盘 | ✅ |
+| POST | `/api/courses/import/fetch` | **一键抓取**（design 功能①主路径）：学号 + IAM 密码登录同济教务系统抓课表，返回草稿预览（不入库）。body 只需 `studentId`/`password`，可选 `termName`（从 `fetch/terms` 下拉选的学期名，后台自动匹配对应数字；不传默认当前学期）。**学期数字 ID（calendarId）对用户完全隐藏，不出现在请求契约里**。密码仅内存使用、会话内存缓存 24h、永不落盘。确认入库走 `import/ics/confirm`（传 `Source="urp"`）；抓取失败可降级到 `import/ics` 文件上传 | ✅ |
+| POST | `/api/courses/import/ics` | **预览**：解析 .ics 返回课程草稿（不入库），标注与已有课表的冲突。form 传 `file` 或 `text`，可选 query `academicYear`/`semester`/`firstMonday` | ✅ |
+| POST | `/api/courses/import/ics/confirm` | **确认导入**：把（编辑后勾选的）草稿写入 DB，生成课程+板块+排课+选课+导入历史（BR11） | ✅ |
+| POST | `/api/courses/week/{week}/import` | 按周导入课表 | ✗ 未实现（本轮不做，语义待与前端确认） |
+| GET | `/api/courses/import/history` | 导入历史（ImportHistory，按时间倒序） | ✅ |
 
 ### 3.3 待办 `/api/events`（原 `/api/ddls`，Todo）
 

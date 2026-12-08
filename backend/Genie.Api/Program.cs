@@ -4,6 +4,8 @@ using Genie.Api.Data;
 using Genie.Api.Middleware;
 using Genie.Api.Services;
 using Genie.Api.Services.Genie;
+using Genie.Api.Services.Ics;
+using Genie.Api.Services.Fetch;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +57,13 @@ builder.Services.AddScoped<IConfidenceCalculator, WeightedConfidenceCalculator>(
 builder.Services.AddScoped<IAnswerGenerator, ExtractiveAnswerGenerator>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
+builder.Services.AddScoped<IIcsParser, IcsParser>();
+
+// 学号密码一键抓取同济教务课表（design 功能①主路径）：会话内存缓存 24h，密码不落盘
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<TongjiAuthClient>();
+builder.Services.AddSingleton<TongjiScheduleClient>();
+builder.Services.AddScoped<IScheduleFetcher, ScheduleFetcher>();
 
 // 提醒遗漏校验由 Hangfire 循环任务 reminder-sweep 调度，注册见下方 Build() 之后。
 

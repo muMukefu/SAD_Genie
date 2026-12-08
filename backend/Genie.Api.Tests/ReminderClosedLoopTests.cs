@@ -2,6 +2,7 @@ using Genie.Api.Data;
 using Genie.Api.DTOs.Events;
 using Genie.Api.Enums;
 using Genie.Api.Services;
+using Genie.Api.Services.Ics;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -26,7 +27,7 @@ public class ReminderClosedLoopTests
         var planner = new ReminderPlanner(db);
         return (db,
             new TodoService(db, planner),
-            new CourseService(db, planner),
+            new CourseService(db, planner, new IcsParser(), null!),
             new ReminderSweepService(db, planner),
             new ReminderService(db, planner));
     }
