@@ -29,9 +29,9 @@ export function CourseCreatePage() {
         academicYear: academicYear.trim(),
         semester,
       }),
-    onSuccess: async () => {
+    onSuccess: async (course) => {
       await queryClient.invalidateQueries({ queryKey: ['courses'] });
-      navigate('/courses', { replace: true });
+      navigate(`/courses/${course.id}`, { replace: true, state: { justCreated: true } });
     },
     onError: (err) => setError(err),
   });
@@ -46,8 +46,8 @@ export function CourseCreatePage() {
   return (
     <div className="page">
       <PageHeader
-        title="新建课程"
-        subtitle="创建后自动加入该课程并生成课程板块。"
+        title="手动新建课程"
+        subtitle="创建后为待确认状态，核对信息并确认后才会生成板块、触发提醒。"
         backTo="/courses"
         backLabel="返回课程列表"
       />
@@ -120,6 +120,8 @@ export function CourseCreatePage() {
             />
           </FormField>
         </div>
+
+        <p className="small muted">创建成功后进入课程详情，可核对信息并点击「确认课程」。</p>
 
         <div className="row">
           <Button type="submit" loading={mutation.isPending} disabled={!name.trim() || !academicYear.trim()}>

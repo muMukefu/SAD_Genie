@@ -7,10 +7,10 @@ describe('节次表', () => {
     expect(periodSlot(99)).toBeNull();
   });
 
-  it('连续节次展示起止时间', () => {
+  it('连续节次展示起止时间（同济节次表）', () => {
     expect(formatPeriodLabel(1, 2)).toBe('第 1–2 节');
     expect(formatPeriodLabel(3, 3)).toBe('第 3 节');
-    expect(formatPeriodTime(1, 2)).toBe('08:00–09:40');
+    expect(formatPeriodTime(1, 2)).toBe('08:00–09:35');
     expect(formatPeriodTime(1, 99)).toBe('时间待配置');
   });
 

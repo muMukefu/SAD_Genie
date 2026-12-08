@@ -2,10 +2,13 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { coursesApi } from '../../api/courses';
+import { Badge } from '../../shared/components/Badges';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../shared/components/States';
 import { TextInput } from '../../shared/components/FormField';
+import { COURSE_STATUS_LABELS } from '../../shared/lib/labels';
+import { hasUsableBoard } from '../../shared/lib/weeks';
 import styles from './courses.module.css';
 
 export function CourseListPage() {
@@ -26,14 +29,17 @@ export function CourseListPage() {
     <div className="page">
       <PageHeader
         title="我的课程"
-        subtitle="课程自动生成课程板块，可进入学习问答与闲聊分享。"
+        subtitle="手动建课需核对后确认；确认后自动生成板块并开放发帖。"
         actions={
           <>
-            <Link className={buttonClass('secondary', 'sm')} to="/boards">
-              课程板块
+            <Link className={buttonClass('secondary', 'sm')} to="/courses/timetable">
+              周课表
+            </Link>
+            <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
+              导入课表
             </Link>
             <Link className={buttonClass('primary', 'sm')} to="/courses/new">
-              新建课程
+              手动新建
             </Link>
           </>
         }
@@ -63,11 +69,16 @@ export function CourseListPage() {
       {query.isSuccess && query.data.length === 0 ? (
         <EmptyState
           title="还没有课程"
-          description="手动创建一门课，系统会自动选课并生成课程板块。"
+          description="手动创建一门课，或从教务/ICS 导入完整课表。"
           action={
-            <Link className={buttonClass('primary', 'sm')} to="/courses/new">
-              新建课程
-            </Link>
+            <div className="row">
+              <Link className={buttonClass('primary', 'sm')} to="/courses/new">
+                手动新建
+              </Link>
+              <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
+                导入课表
+              </Link>
+            </div>
           }
         />
       ) : null}
@@ -78,26 +89,38 @@ export function CourseListPage() {
 
       {courses.length > 0 ? (
         <div className="grid-2">
-          {courses.map((course) => (
-            <article key={course.id} className={`card ${styles.courseCard}`}>
-              <div className="row-between">
-                <h2 className={styles.courseName}>{course.name}</h2>
-                <span className="muted small">
-                  {course.academicYear} · {course.semester}
-                </span>
-              </div>
-              <div className={styles.meta}>
-                {course.code ? <span>课程代码 {course.code}</span> : null}
-                {course.teacher ? <span>教师 {course.teacher}</span> : null}
-                {!course.code && !course.teacher ? <span>未填写课程代码与教师</span> : null}
-              </div>
-              <div className="row">
-                <Link className={buttonClass('secondary', 'sm')} to={`/boards/${course.boardId}`}>
-                  进入课程板块
-                </Link>
-              </div>
-            </article>
-          ))}
+          {courses.map((course) => {
+            const boardReady = hasUsableBoard(course);
+            return (
+              <article key={course.id} className={`card ${styles.courseCard}`}>
+                <div className="row-between">
+                  <Link className={styles.courseName} to={`/courses/${course.id}`}>
+                    {course.name}
+                  </Link>
+                  <Badge tone={course.status === 'Confirmed' ? 'success' : 'defense'}>
+                    {COURSE_STATUS_LABELS[course.status]}
+                  </Badge>
+                </div>
+                <div className={styles.meta}>
+                  <span>{course.academicYear} · {course.semester}</span>
+                  {course.code ? <span>课程代码 {course.code}</span> : null}
+                  {course.teacher ? <span>教师 {course.teacher}</span> : null}
+                </div>
+                <div className="row">
+                  <Link className={buttonClass('secondary', 'sm')} to={`/courses/${course.id}`}>
+                    课程详情
+                  </Link>
+                  {boardReady ? (
+                    <Link className={buttonClass('ghost', 'sm')} to={`/boards/${course.boardId}`}>
+                      进入板块
+                    </Link>
+                  ) : (
+                    <span className="small muted">确认课程后开放板块</span>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : null}
     </div>

@@ -111,8 +111,10 @@ function hasProblemMessage(payload: unknown): boolean {
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, query, signal, skipAuthRedirect = false } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // FormData 交给浏览器生成 multipart Content-Type 与 boundary。
+  if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
 
   const token = readToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -122,7 +124,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     response = await fetch(buildUrl(path, query), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body),
       signal,
     });
   } catch (error) {
@@ -159,7 +161,10 @@ type QueryValues = Record<string, string | number | boolean | null | undefined>;
 
 export const api = {
   get: <T>(path: string, query?: QueryValues, signal?: AbortSignal) => request<T>(path, { query, signal }),
-  post: <T>(path: string, body?: unknown, query?: QueryValues) => request<T>(path, { method: 'POST', body, query }),
+  post: <T>(path: string, body?: unknown, query?: QueryValues, signal?: AbortSignal) =>
+    request<T>(path, { method: 'POST', body, query, signal }),
+  upload: <T>(path: string, formData: FormData, query?: QueryValues, signal?: AbortSignal) =>
+    request<T>(path, { method: 'POST', body: formData, query, signal }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };

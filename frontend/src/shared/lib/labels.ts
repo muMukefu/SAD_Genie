@@ -1,7 +1,9 @@
 import type {
+  CourseStatus,
   EventScope,
   GenieAnswerType,
   GenieIntent,
+  ImportStatus,
   PostZone,
   ReminderChannel,
   ReminderDeliveryStatus,
@@ -10,6 +12,17 @@ import type {
   TodoStatus,
   TodoType,
 } from '../../api/types';
+
+export const COURSE_STATUS_LABELS: Record<CourseStatus, string> = {
+  Pending: '待确认',
+  Confirmed: '已确认',
+};
+
+export const IMPORT_STATUS_LABELS: Record<ImportStatus, string> = {
+  Success: '成功',
+  Failed: '失败',
+  Partial: '部分成功',
+};
 
 export const TODO_TYPE_LABELS: Record<TodoType, string> = {
   Assignment: '作业',

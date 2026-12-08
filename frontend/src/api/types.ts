@@ -7,6 +7,9 @@ export type TodoStatus = 'Draft' | 'Published' | 'Completed' | 'Cancelled';
 export type EventSourceType = 'Manual' | 'SchoolSystem' | 'CourseStaff' | 'Community' | 'Imported';
 export type PostZone = 'QnA' | 'Casual';
 export type ReviewStatus = 'None' | 'Pending' | 'Passed' | 'Rejected';
+export type CourseStatus = 'Pending' | 'Confirmed';
+export type WeekPattern = 'Every' | 'Odd' | 'Even' | 'Custom';
+export type ImportStatus = 'Success' | 'Failed' | 'Partial';
 export type GenieAnswerType = 'Structured' | 'Concept' | 'Refused';
 export type GenieIntent =
   | 'NextClass'
@@ -34,7 +37,20 @@ export interface CourseResponse {
   teacher: string | null;
   academicYear: string;
   semester: string;
+  status: CourseStatus;
   boardId: string;
+}
+
+export interface CourseScheduleResponse {
+  id: string;
+  dayOfWeek: number;
+  startPeriod: number;
+  endPeriod: number;
+  startWeek: number;
+  endWeek: number;
+  weekPattern: WeekPattern;
+  customWeeks: string | null;
+  classroom: string | null;
 }
 
 export interface TodoResponse {
@@ -157,6 +173,66 @@ export interface CreateCoursePayload {
   teacher?: string | null;
   academicYear: string;
   semester: string;
+}
+
+export interface UpdateCoursePayload {
+  name?: string;
+  code?: string | null;
+  teacher?: string | null;
+  academicYear?: string;
+  semester?: string;
+}
+
+export interface IcsScheduleDraft {
+  dayOfWeek: number;
+  startPeriod: number;
+  endPeriod: number;
+  startWeek: number;
+  endWeek: number;
+  weekPattern: WeekPattern;
+  customWeeks: string | null;
+  classroom: string | null;
+}
+
+export interface IcsCourseDraft {
+  name: string;
+  code: string | null;
+  teacher: string | null;
+  academicYear: string;
+  semester: string;
+  schedules: IcsScheduleDraft[];
+  conflicts: string[];
+}
+
+export interface IcsImportPreviewResponse {
+  source: string;
+  academicYear: string;
+  semester: string;
+  firstWeekMonday: string | null;
+  courses: IcsCourseDraft[];
+  conflictsCount: number;
+}
+
+export interface IcsImportConfirmResponse {
+  importedCount: number;
+  courses: CourseResponse[];
+}
+
+export interface UrpTermOption {
+  calendarId: number;
+  name: string;
+  year: number;
+  term: number;
+  isCurrent: boolean;
+}
+
+export interface ImportHistoryItem {
+  id: string;
+  source: string;
+  status: ImportStatus;
+  detail: string | null;
+  importedCount: number;
+  createdAt: string;
 }
 
 export interface TodoPayload {

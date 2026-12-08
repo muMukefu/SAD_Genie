@@ -19,6 +19,8 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
    cd backend\Genie.Api
    dotnet tool restore
    $env:DOTNET_ROLL_FORWARD='Major'
+   # 可选：使用独立联调库，避免污染日常数据
+   $env:ConnectionStrings__DefaultConnection='Data Source=genie-frontend-dev.db'
    dotnet tool run dotnet-ef database update
    dotnet run --urls "http://localhost:5220"
    ```
@@ -59,7 +61,10 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 | --- | --- |
 | `/login`、`/register` | 登录、普通邮箱注册；成功后回首页或经校验的站内目标 |
 | `/home` | 今日课表参考（`nextClass`）、今天安排、未来 7 天作业、入口卡片 |
-| `/courses`、`/courses/new` | 我的课程（本地搜索）、手动创建课程 |
+| `/courses`、`/courses/new` | 我的课程（本地搜索、状态徽标）、手动创建（Pending） |
+| `/courses/:courseId` | 课程详情：确认、编辑、退课、排课与课程待办 |
+| `/courses/timetable` | 周课表：学期切换、选周、单双周/自定义周过滤、冲突并排 |
+| `/courses/import`、`/courses/import/history` | 教务/ICS 导入预览与确认、导入历史 |
 | `/todos`、`/todos/new`、`/todos/:id`、`/todos/:id/edit` | 待办列表（类型/状态筛选）、新建、详情、个人待办编辑 |
 | `/boards`、`/boards/:boardId`、`/boards/:boardId/new`、`/posts/:postId` | 课程板块入口、分区与分页、发帖、帖子详情与评论 |
 | `/genie` | Genie 同步查询、来源、置信度、赞/踩反馈 |
@@ -69,7 +74,10 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 
 ## 实现说明
 
-- **请求层**：统一 `fetch` 封装，自动附加 `Authorization: Bearer`；归一化 ProblemDetails、`{message}`、字段 `errors` 与空响应体；204 视为空响应。401 会清理会话与查询缓存。
+- **请求层**：统一 `fetch` 封装，自动附加 `Authorization: Bearer`；归一化 ProblemDetails、`{message}`、字段 `errors` 与空响应体；204 视为空响应。空体 401 会清理会话与查询缓存，带 `detail` 的业务 401（如论坛未选课）只提示不登出。FormData 由浏览器生成 multipart，不手动设置 Content-Type。
+- **课程管理**：手动建课为 Pending，不生成板块；确认后按接口返回的 `status`/`boardId` 刷新，只有 `Confirmed` 且 `boardId` 非全零 UUID 才显示板块与发帖入口。编辑只提交改动字段，教师/代码传空字符串=清空；退课二次确认，404 提示后刷新课程列表。
+- **周课表**：按课程列表生成学年学期选项，逐课程拉取排课并独立缓存/重试；先按 `[startWeek, endWeek]` 闭区间过滤，再应用 Every/Odd/Even/Custom；冲突课程用贪心泳道并排显示，移动端横向滚动。节次时间使用与后端 `TongjiPeriodTable` 一致的同济作息表（第 2 节 08:50–09:35）。
+- **课表导入**：教务凭据只存在页面内存，成功预览后清空密码；获取学期列表后用名称作为 `termName`。ICS 支持文件或文本、可选学年/学期/第一周周一（校验周一）。预览支持勾选、逐课程与逐排课编辑、顶层学年学期回填全部草稿；确认只提交勾选课程，提交中禁用按钮且不自动重试，网络结果不明确时提示先核对课程与历史。请求切换会中止上一轮预览。
 - **会话**：JWT 存于当前标签页 `sessionStorage`，按 `exp` 校验过期；退出清除会话与全部查询缓存。
 - **首页 7 天作业**：调用 `GET /api/events?type=Assignment&status=Published&from&to`，在前端按 `dueTime` 过滤 `[now, now+7d)` 半开区间、排除缺少 `dueTime` 的条目并升序排列。`nextClass` 仅按节次展示「今日课表参考」，节次→时间由 `src/shared/lib/periods.ts` 映射。
 - **时间**：表单把本地输入按 `+08:00` 序列化；首页与 Genie 显式传 `tzOffsetMinutes=480`。
@@ -83,11 +91,13 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - 将同源 `/api` 转发到后端并保留前缀；其余已实现前端深链回退到 `index.html`，同时透传 API 自身状态码。
 - PWA 安装需 HTTPS 或 `localhost`；首次加载后应用壳可离线打开，API 请求不缓存。
 
-## 验证记录（2026-11-30）
+## 验证记录（2026-12-08）
 
-- `npm ci`、`npm run lint`、`npm run typecheck`、`npm run test`（19 项，含业务 401 不登出、204 空响应、时间窗口与节次映射）、`npm run build` 全部通过。
-- 真实后端联调（经 Vite 代理 `http://localhost:5173/api`）24 项中 23 项通过：认证与 401、建课、待办增删改查/完成、7 天窗口边界、首页时间线、论坛发帖/分页/评论、Genie 查询与反馈、提醒 pending/snooze/规则替换/日志、课程事件隔离、业务 401「请先加入该课程」。
-- 浏览器验证通过：登录 → 首页展示「今日课表参考」与未来 7 天作业；待办列表 → 详情操作入口；课程板块 → 学习问答 → 帖子评论可见。
+- 前端 `npm run lint`、`npm run typecheck`、`npm run test`（24 项：JWT、时间、节次、周次过滤、课程板块判定、两类 401、204 空响应）、`npm run build` 全部通过。
+- 后端 `dotnet test`：72 项全部通过。
+- 课程与导入真接口联调（`genie-frontend-dev.db`）17/17 通过：Pending 建课无板块、确认生成板块且幂等、排课空数组、部分字段编辑、教师/代码清空、ICS multipart 预览（9 门课、含冲突）、只提交选中课程、导入后课表与草稿一致、历史记录、重复导入不重复建课、零课程/空凭据 400、退课 204、最后成员退出级联清理、未选课访问排课 404。
+- 浏览器验证通过：课程列表状态徽标 → 待确认课程详情确认 → 出现板块入口；周课表显示周一至周日网格、学期/选周控件与多个课程块；ICS 上传 `tongji_sample.ics` 后出现 9 门可勾选草稿与「确认导入已选 9 门」。
+- 教务真实抓取未联调：没有可用 IAM 测试账号，仅验证了空参数 400、UI 流程与失败切换 ICS 的入口；需要授权账号后补记真实学期列表与抓取结果。
 
 ### 受阻能力（后端缺陷，前端已按契约实现）
 
@@ -95,9 +105,9 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 | --- | --- | --- | --- |
 | 编辑已有提醒的待办 `PUT /api/events/{id}` | 返回 500 | `SQLite Error 19: UNIQUE constraint failed: ReminderDeliveries.EventId, UserId, ScheduledTime, Channel`（`ReminderPlanner` 先把旧投递置为 Cancelled，再插入同计划时间新记录） | 有待发送提醒的待办无法保存编辑；无提醒的待办编辑正常（已实测通过）。前端保留完整的编辑表单与整对象提交，待后端修复后无需改动 |
 
-### 尚未接入（按文档第 8 节留空）
+### 尚未接入（文档第 8 节留空项）
 
-- 课表：真实周课表、下一节课倒计时、ICS/教务导入、导入历史、课程确认/编辑/删除、公开课程搜索。
+- 课表：下一节课倒计时、公开课程搜索；首页仍只展示「今日课表参考」。
 - 论坛与账号：帖子搜索、点赞收藏、删除评论、AI 评论反馈、自动回帖、邮箱验证码；删帖入口因 DTO 缺少 `authorId`/`canDelete` 而隐藏。
 - 提醒：课前规则、单条提前量、免打扰、系统推送；页面关闭后无法保证准点提醒。
 - Genie：异步回帖倒计时、评论轮询、撤销反馈等未提供接口的能力。

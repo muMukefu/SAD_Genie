@@ -8,6 +8,10 @@ import { RegisterPage } from '../features/auth/RegisterPage';
 import { HomePage } from '../features/home/HomePage';
 import { CourseListPage } from '../features/courses/CourseListPage';
 import { CourseCreatePage } from '../features/courses/CourseCreatePage';
+import { CourseDetailPage } from '../features/courses/CourseDetailPage';
+import { TimetablePage } from '../features/courses/TimetablePage';
+import { ImportPage } from '../features/courses/ImportPage';
+import { ImportHistoryPage } from '../features/courses/ImportHistoryPage';
 import { TodoListPage } from '../features/todos/TodoListPage';
 import { TodoCreatePage } from '../features/todos/TodoCreatePage';
 import { TodoDetailPage } from '../features/todos/TodoDetailPage';
@@ -60,6 +64,10 @@ export function AppRoutes() {
         <Route path="/home" element={<HomePage />} />
         <Route path="/courses" element={<CourseListPage />} />
         <Route path="/courses/new" element={<CourseCreatePage />} />
+        <Route path="/courses/timetable" element={<TimetablePage />} />
+        <Route path="/courses/import" element={<ImportPage />} />
+        <Route path="/courses/import/history" element={<ImportHistoryPage />} />
+        <Route path="/courses/:courseId" element={<CourseDetailPage />} />
         <Route path="/todos" element={<TodoListPage />} />
         <Route path="/todos/new" element={<TodoCreatePage />} />
         <Route path="/todos/:id" element={<TodoDetailPage />} />
