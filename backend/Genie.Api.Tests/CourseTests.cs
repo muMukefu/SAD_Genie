@@ -1,3 +1,4 @@
+using Genie.Api.Common;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Courses;
 using Genie.Api.Enums;
@@ -294,5 +295,153 @@ public class CourseTests
 
         Assert.Equal(2, list.Count);
         Assert.Equal("b.ics", list[0].Source);   // 最新在前
+    }
+
+    private static WeekImportRequest NewWeekImport(Guid courseId, params WeekScheduleInput[] schedules) => new()
+    {
+        CourseId = courseId,
+        Schedules = schedules.ToList()
+    };
+
+    private static WeekScheduleInput Mon12Every(int startWeek = 1, int endWeek = 16) => new()
+    {
+        DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+        StartWeek = startWeek, EndWeek = endWeek, WeekPattern = WeekPattern.Every
+    };
+
+    [Fact]
+    public async Task ImportSchedules_追加排课_支持单双周与自定义周并规范化()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "手动课");
+
+        var resp = await courses.ImportSchedulesAsync(user.Id, 5, NewWeekImport(course.Id,
+            new WeekScheduleInput
+            {
+                DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+                StartWeek = 1, EndWeek = 8, WeekPattern = WeekPattern.Odd
+            },
+            new WeekScheduleInput
+            {
+                DayOfWeek = 3, StartPeriod = 5, EndPeriod = 6,
+                StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Custom,
+                CustomWeeks = "3, 1, 5, 1"   // 含重复与空白，应去重排序
+            }), CancellationToken.None);
+
+        Assert.NotNull(resp);
+        Assert.Equal(2, resp!.ImportedCount);
+        Assert.Equal(5, resp.Week);
+
+        var saved = await courses.GetScheduleAsync(user.Id, course.Id, CancellationToken.None);
+        Assert.Equal(2, saved!.Count);
+        var odd = saved.First(s => s.DayOfWeek == 1);
+        Assert.Equal(WeekPattern.Odd, odd.WeekPattern);
+        Assert.Equal(1, odd.StartWeek);
+        Assert.Equal(8, odd.EndWeek);
+        var custom = saved.First(s => s.DayOfWeek == 3);
+        Assert.Equal(WeekPattern.Custom, custom.WeekPattern);
+        Assert.Equal("1,3,5", custom.CustomWeeks);   // 去重 + 排序 + 限定区间内
+    }
+
+    [Fact]
+    public async Task ImportSchedules_基准周与已有课冲突_抛异常且不入库()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var existing = await TestDb.CreateCourseAsync(db, user.Id, "已有课");
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = existing.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        });
+        await db.SaveChangesAsync();
+        var target = await TestDb.CreateCourseAsync(db, user.Id, "新课");
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            courses.ImportSchedulesAsync(user.Id, 5, NewWeekImport(target.Id, Mon12Every()), CancellationToken.None));
+        Assert.Contains("冲突", ex.Message);
+        Assert.Contains("已有课", ex.Message);
+
+        // 冲突时不写入
+        Assert.Equal(0, await db.CourseSchedules.CountAsync(s => s.CourseOfferingId == target.Id));
+    }
+
+    [Fact]
+    public async Task ImportSchedules_新排课在基准周不生效_不冲突()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var existing = await TestDb.CreateCourseAsync(db, user.Id, "已有课");
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = existing.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 8, WeekPattern = WeekPattern.Every   // 第5周生效
+        });
+        await db.SaveChangesAsync();
+        var target = await TestDb.CreateCourseAsync(db, user.Id, "新课");
+
+        // 新排课 9-16 周，第5周不生效 → 不冲突
+        var resp = await courses.ImportSchedulesAsync(user.Id, 5,
+            NewWeekImport(target.Id, Mon12Every(9, 16)), CancellationToken.None);
+
+        Assert.NotNull(resp);
+        Assert.Equal(1, resp!.ImportedCount);
+    }
+
+    [Fact]
+    public async Task ImportSchedules_同批录入项互相冲突_抛异常()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "手动课");
+
+        // 周一 1-2 与周一 2-3 在第2节重叠，1-16 每周，第5周都生效
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            courses.ImportSchedulesAsync(user.Id, 5, NewWeekImport(course.Id,
+                Mon12Every(),
+                new WeekScheduleInput
+                {
+                    DayOfWeek = 1, StartPeriod = 2, EndPeriod = 3,
+                    StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+                }), CancellationToken.None));
+        Assert.Contains("同批", ex.Message);
+    }
+
+    [Fact]
+    public async Task ImportSchedules_自定义周超出区间_抛异常()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "手动课");
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            courses.ImportSchedulesAsync(user.Id, 5, NewWeekImport(course.Id,
+                new WeekScheduleInput
+                {
+                    DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+                    StartWeek = 1, EndWeek = 8, WeekPattern = WeekPattern.Custom,
+                    CustomWeeks = "1,20"   // 20 超出 1-8
+                }), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ImportSchedules_基准周越界_抛异常()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "手动课");
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            courses.ImportSchedulesAsync(user.Id, 0, NewWeekImport(course.Id, Mon12Every()), CancellationToken.None));
+        await Assert.ThrowsAsync<DomainException>(() =>
+            courses.ImportSchedulesAsync(user.Id, 31, NewWeekImport(course.Id, Mon12Every()), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ImportSchedules_未选课_返回Null()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var other = await TestDb.CreateUserAsync(db, $"other-{Guid.NewGuid():N}@test.com");
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "别人的课");
+
+        var result = await courses.ImportSchedulesAsync(other.Id, 5,
+            NewWeekImport(course.Id, Mon12Every()), CancellationToken.None);
+
+        Assert.Null(result);
     }
 }

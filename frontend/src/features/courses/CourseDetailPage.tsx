@@ -7,6 +7,7 @@ import type { CourseResponse, UpdateCoursePayload } from '../../api/types';
 import { Badge } from '../../shared/components/Badges';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
+import { ScheduleFormDialog } from './ScheduleFormDialog';
 import { FormField, TextInput } from '../../shared/components/FormField';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
@@ -139,6 +140,7 @@ export function CourseDetailPage() {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removeNotice, setRemoveNotice] = useState<string | null>(null);
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const justCreated = Boolean((location.state as { justCreated?: boolean } | null)?.justCreated);
 
   const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal) });
@@ -286,9 +288,14 @@ export function CourseDetailPage() {
       <section className="card stack">
         <div className="row-between">
           <h2 className="section-title">排课</h2>
-          <Link className="small" to="/courses/timetable">
-            在周课表中查看 →
-          </Link>
+          <div className="row" style={{ alignItems: 'center' }}>
+            <Button variant="secondary" size="sm" onClick={() => setScheduleDialogOpen(true)}>
+              添加排课
+            </Button>
+            <Link className="small" to="/courses/timetable">
+              在周课表中查看 →
+            </Link>
+          </div>
         </div>
         {course.status === 'Pending' ? (
           <p className="small muted">课程待确认，确认后板块与提醒才会生效；排课可先行核对。</p>
@@ -300,11 +307,16 @@ export function CourseDetailPage() {
         {schedule.isSuccess && schedule.data.length === 0 ? (
           <EmptyState
             title={course.status === 'Pending' ? '待确认，暂无排课' : '已确认，但暂无排课'}
-            description="可通过 ICS 或教务导入补充课表。"
+            description="可手动录入排课，或通过 ICS / 教务导入整份课表。"
             action={
-              <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
-                去导入课表
-              </Link>
+              <div className="row">
+                <Button variant="primary" size="sm" onClick={() => setScheduleDialogOpen(true)}>
+                  手动添加排课
+                </Button>
+                <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
+                  去导入课表
+                </Link>
+              </div>
             }
           />
         ) : null}
@@ -353,6 +365,17 @@ export function CourseDetailPage() {
         busy={remove.isPending}
         onConfirm={() => remove.mutate()}
         onCancel={() => setConfirmDelete(false)}
+      />
+
+      <ScheduleFormDialog
+        open={scheduleDialogOpen}
+        courseId={course.id}
+        courseName={course.name}
+        onSuccess={async () => {
+          setScheduleDialogOpen(false);
+          await queryClient.invalidateQueries({ queryKey: ['courseSchedule', courseId] });
+        }}
+        onClose={() => setScheduleDialogOpen(false)}
       />
     </div>
   );
