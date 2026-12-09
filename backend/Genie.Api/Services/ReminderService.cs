@@ -14,6 +14,8 @@ public interface IReminderService
     Task<IReadOnlyList<ReminderRuleResponse>> ReplaceRulesAsync(Guid userId, UpsertReminderRulesRequest request, CancellationToken cancellationToken);
     Task<bool> SnoozeAsync(Guid userId, Guid deliveryId, int snoozeMinutes, CancellationToken cancellationToken);
     Task<IReadOnlyList<ReminderDeliveryResponse>> GetLogsAsync(Guid userId, Guid? eventId, int limit, CancellationToken cancellationToken);
+    Task<ReminderSettingsResponse?> GetSettingsAsync(Guid userId, CancellationToken cancellationToken);
+    Task<ReminderSettingsResponse?> UpdateSettingsAsync(Guid userId, UpdateReminderSettingsRequest request, CancellationToken cancellationToken);
 }
 
 public class ReminderService : IReminderService
@@ -158,6 +160,57 @@ public class ReminderService : IReminderService
             .Take(limit)
             .ToList();
     }
+
+    /// <summary>
+    /// 免打扰设置：取当前用户配置（不存在用户时返回 null，由控制器转 404）。
+    /// </summary>
+    public async Task<ReminderSettingsResponse?> GetSettingsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await _db.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == userId, cancellationToken);
+
+        return user is null ? null : ToSettingsResponse(user);
+    }
+
+    /// <summary>
+    /// 更新免打扰设置；若时段相关字段发生变化，重建该用户的提醒计划以立即生效。
+    /// </summary>
+    public async Task<ReminderSettingsResponse?> UpdateSettingsAsync(Guid userId,
+        UpdateReminderSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var user = await _db.Users.SingleOrDefaultAsync(item => item.Id == userId, cancellationToken);
+        if (user is null)
+            return null;
+
+        var startMinute = request.QuietHoursStartHour * 60 + request.QuietHoursStartMinute;
+        var endMinute = request.QuietHoursEndHour * 60 + request.QuietHoursEndMinute;
+
+        var changed = user.QuietHoursEnabled != request.QuietHoursEnabled
+            || user.QuietHoursStartMinute != startMinute
+            || user.QuietHoursEndMinute != endMinute;
+
+        user.QuietHoursEnabled = request.QuietHoursEnabled;
+        user.QuietHoursStartMinute = startMinute;
+        user.QuietHoursEndMinute = endMinute;
+        user.UpdatedAt = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (changed)
+        {
+            foreach (var type in Enum.GetValues<TodoType>())
+                await RebuildAffectedEventsAsync(userId, type, cancellationToken);
+        }
+
+        return ToSettingsResponse(user);
+    }
+
+    private static ReminderSettingsResponse ToSettingsResponse(User user) => new(
+        user.QuietHoursEnabled,
+        user.QuietHoursStartMinute / 60,
+        user.QuietHoursStartMinute % 60,
+        user.QuietHoursEndMinute / 60,
+        user.QuietHoursEndMinute % 60);
 
     private async Task RebuildAffectedEventsAsync(Guid userId, TodoType type, CancellationToken cancellationToken)
     {

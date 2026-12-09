@@ -77,4 +77,25 @@ public class RemindersController : ControllerBase
         return Ok(await _reminderService.GetLogsAsync(User.GetUserId(), eventId, Math.Clamp(limit, 1, 500),
             cancellationToken));
     }
+
+    /// <summary>
+    /// 免打扰时段等提醒设置。
+    /// </summary>
+    [HttpGet("settings")]
+    public async Task<ActionResult<ReminderSettingsResponse>> GetSettings(CancellationToken cancellationToken)
+    {
+        var settings = await _reminderService.GetSettingsAsync(User.GetUserId(), cancellationToken);
+        return settings is null ? NotFound() : Ok(settings);
+    }
+
+    /// <summary>
+    /// 更新提醒设置；时段变化后会重建该用户的提醒计划。
+    /// </summary>
+    [HttpPut("settings")]
+    public async Task<ActionResult<ReminderSettingsResponse>> UpdateSettings(
+        UpdateReminderSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var settings = await _reminderService.UpdateSettingsAsync(User.GetUserId(), request, cancellationToken);
+        return settings is null ? NotFound() : Ok(settings);
+    }
 }

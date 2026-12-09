@@ -75,6 +75,10 @@ dotnet test
 | AvatarUrl | string? | 头像 |
 | PasswordHash | string | BCrypt 哈希 |
 | IdentityStatus | enum | Unverified / InviteVerified / CampusVerified |
+| QuietHoursEnabled | bool | 是否启用免打扰时段（默认关闭） |
+| QuietHoursStartMinute | int | 免打扰开始（当日分钟数 0-1439，默认 1320=22:00） |
+| QuietHoursEndMinute | int | 免打扰结束（当日分钟数 0-1439，默认 360=06:00；可早于开始，表示跨午夜） |
+| TimezoneOffsetMinutes | int | 本地时区相对 UTC 的偏移分钟数（默认 480=+08:00，服务端固定，不暴露给接口） |
 | CreatedAt | DateTimeOffset | 注册时间 |
 
 #### CourseOffering（课程开课，原 Course）
@@ -337,9 +341,12 @@ dotnet test
 | GET | `/api/reminders/rules` | 用户的提醒规则列表 | ✅ |
 | PUT | `/api/reminders/rules` | 批量更新提醒规则 | ✅ |
 | GET | `/api/reminders/logs` | 提醒投递日志（ReminderDelivery 历史） | ✅ |
-| GET | `/api/reminders/settings` | 免打扰时段等提醒设置 | ✗ 未实现 |
+| GET | `/api/reminders/settings` | 免打扰时段等提醒设置 | ✅ |
+| PUT | `/api/reminders/settings` | 更新免打扰设置（时段变化后重建提醒计划） | ✅ |
 
 > 提醒生成由后端 Hangfire 定时任务 `reminder-sweep` 驱动（默认每 5 分钟扫描），前端无需主动调用生成接口。
+>
+> **提醒设置（免打扰）契约**：`GET` / `PUT` `/api/reminders/settings` 均使用对象 `{ "quietHoursEnabled": bool, "quietHoursStartHour": int, "quietHoursStartMinute": int, "quietHoursEndHour": int, "quietHoursEndMinute": int }`（默认 `22:00–06:00`）。小时取值 0～23、分钟取值 0～59，开始与结束不能相同；结束时间早于开始时间表示跨午夜窗口。落在窗口内的提醒计划会**顺延到窗口结束**（不丢弃）；规则上的 `RespectQuietHours=false` 时该条规则不参与顺延。时区由服务端按 +08:00 解释，不出现在接口中。
 
 ### 3.6 论坛 `/api/boards` & `/api/posts`
 
