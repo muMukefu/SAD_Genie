@@ -49,6 +49,9 @@ public class User
     /// </summary>
     public bool AIDisabled { get; set; } = false;
 
+    /// <summary>用户在个人中心设置的考试周状态，用于缩短 Genie 自动触发间隔。</summary>
+    public bool IsExamWeek { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 

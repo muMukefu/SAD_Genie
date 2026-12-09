@@ -21,7 +21,7 @@ public record RetrievedPost(
 public interface IConceptRetriever
 {
     Task<IReadOnlyList<RetrievedPost>> RetrieveAsync(Guid userId, string question,
-        IReadOnlyList<Guid> courseIds, int topK, CancellationToken cancellationToken);
+        IReadOnlyList<Guid> courseIds, int topK, CancellationToken cancellationToken, Guid? excludedPostId = null);
 }
 
 public class KeywordConceptRetriever : IConceptRetriever
@@ -31,27 +31,22 @@ public class KeywordConceptRetriever : IConceptRetriever
     public KeywordConceptRetriever(GenieDbContext db) => _db = db;
 
     public async Task<IReadOnlyList<RetrievedPost>> RetrieveAsync(Guid userId, string question,
-        IReadOnlyList<Guid> courseIds, int topK, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> courseIds, int topK, CancellationToken cancellationToken, Guid? excludedPostId = null)
     {
-        var questionBigrams = TextScoring.Bigrams(question);
-        if (questionBigrams.Count == 0)
+        var questionTerms = TextScoring.SearchTerms(question);
+        if (questionTerms.Count == 0)
             return Array.Empty<RetrievedPost>();
 
-        // 未指定课程时检索用户全部已加入课程的板块
-        var targetCourseIds = courseIds.Count > 0
-            ? courseIds.ToList()
-            : await _db.Enrollments
-                .Where(enrollment => enrollment.UserId == userId && enrollment.Status == EnrollmentStatus.Active)
-                .Select(enrollment => enrollment.CourseOfferingId)
-                .ToListAsync(cancellationToken);
-
-        if (targetCourseIds.Count == 0)
-            return Array.Empty<RetrievedPost>();
-
-        var candidates = await _db.Posts.AsNoTracking()
+        var enrolled = _db.Enrollments.Where(entry => entry.UserId == userId && entry.Status == EnrollmentStatus.Active)
+            .Select(entry => entry.CourseOfferingId);
+        var posts = _db.Posts.AsNoTracking()
             .Where(post => post.Zone == PostZone.QnA
-                && targetCourseIds.Contains(post.Board.CourseOfferingId))
-            .Select(post => new
+                && (excludedPostId == null || post.Id != excludedPostId)
+                && enrolled.Contains(post.Board.CourseOfferingId));
+        if (courseIds.Count > 0)
+            posts = posts.Where(post => courseIds.Contains(post.Board.CourseOfferingId));
+
+        var candidates = await posts.Select(post => new
             {
                 post.Id,
                 post.Title,
@@ -66,8 +61,8 @@ public class KeywordConceptRetriever : IConceptRetriever
         return candidates
             .Select(post =>
             {
-                var titleHits = TextScoring.Bigrams(post.Title).Count(questionBigrams.Contains);
-                var contentHits = TextScoring.Bigrams(post.Content).Count(questionBigrams.Contains);
+                var titleHits = TextScoring.SearchTerms(post.Title).Count(questionTerms.Contains);
+                var contentHits = TextScoring.SearchTerms(post.Content).Count(questionTerms.Contains);
 
                 // 噪声过滤：标题未命中且正文仅 1 个 2-gram 命中视为偶然（如"传递依赖"中的"依赖"），不纳入检索。
                 if (titleHits == 0 && contentHits < 2)
