@@ -72,6 +72,43 @@ public class GenieAgentSweepJobTests
     }
 
     [Fact]
+    public async Task Sweep_EnqueuesAtMostTenDuePostsOldestFirstAndProcessesTheRestOnTheNextSweep()
+    {
+        await using var db = TestDb.Create();
+        var author = await TestDb.CreateUserAsync(db, "author@test.com");
+        var examAuthor = await TestDb.CreateUserAsync(db, "exam-author@test.com");
+        examAuthor.IsExamWeek = true;
+        var course = await TestDb.CreateCourseAsync(db, author.Id, "软件工程");
+        var examCourse = await TestDb.CreateCourseAsync(db, examAuthor.Id, "操作系统");
+
+        var examPosts = Enumerable.Range(15, 6).Select(age => AddPost(db, examAuthor, examCourse, age)).ToArray();
+        AddPost(db, author, course, 29);
+        var regularPosts = Enumerable.Range(30, 6).Select(age => AddPost(db, author, course, age)).ToArray();
+        var dueByAge = regularPosts.Reverse().Concat(examPosts.Reverse()).ToArray();
+        await db.SaveChangesAsync();
+
+        var jobs = new RecordingJobClient();
+        var sweep = new GenieAgentSweepJob(db, jobs, new FixedClock());
+        await sweep.SweepAsync(CancellationToken.None);
+
+        var firstBatch = dueByAge.Take(10).ToArray();
+        Assert.Equal(firstBatch.Select(post => post.Id), jobs.PostIds);
+
+        // 模拟第一批已写回引导评论，下一轮只应处理剩余的到期帖。
+        db.Comments.AddRange(firstBatch.Select(post => new Comment
+        {
+            PostId = post.Id,
+            IsGenieGuidance = true,
+            Content = "求助引导"
+        }));
+        await db.SaveChangesAsync();
+        jobs.PostIds.Clear();
+        await sweep.SweepAsync(CancellationToken.None);
+
+        Assert.Equal(dueByAge.Skip(10).Select(post => post.Id), jobs.PostIds);
+    }
+
+    [Fact]
     public async Task Sweep_ExcludesIneligibleAndPreviouslyProcessedPosts()
     {
         await using var db = TestDb.Create();

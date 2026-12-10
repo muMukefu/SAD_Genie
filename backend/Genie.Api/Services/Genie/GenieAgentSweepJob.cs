@@ -10,6 +10,7 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
     private const int DefaultWaitMinutes = 30;
     private const int ExamWeekWaitMinutes = 15;
     private const int HighPriorityWaitMinutes = 10;
+    private const int MaxPostsPerSweep = 10;
 
     [DisableConcurrentExecution("genie-agent-sweep", 30)]
     public async Task SweepAsync(CancellationToken cancellationToken)
@@ -34,6 +35,7 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
             .ToArray();
         var dueTodos = await GetUpcomingWaitTimesAsync(authorsNeedingCheck, now, cancellationToken);
 
+        var enqueued = 0;
         foreach (var post in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -41,8 +43,12 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
             if (dueTodos.TryGetValue(post.AuthorId, out var todoWait))
                 wait = Math.Min(wait, todoWait);
 
-            if (post.CreatedAt <= localNow.AddMinutes(-wait))
-                jobs.Enqueue<GenieAgentJob>(agent => agent.RunAsync(post.Id, CancellationToken.None));
+            if (post.CreatedAt > localNow.AddMinutes(-wait))
+                continue;
+
+            jobs.Enqueue<GenieAgentJob>(agent => agent.RunAsync(post.Id, CancellationToken.None));
+            if (++enqueued == MaxPostsPerSweep)
+                break;
         }
     }
 
