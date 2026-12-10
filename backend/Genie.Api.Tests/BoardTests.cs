@@ -60,7 +60,7 @@ public class BoardTests
         Assert.Single(detail.Comments);
         Assert.Contains("依赖注入", detail.Comments[0].Content);
 
-        var updated = await db.Posts.SingleAsync(item => item.Id == post.Id);
+        var updated = await db.Posts.AsNoTracking().SingleAsync(item => item.Id == post.Id);
         Assert.True(updated.HasHumanReply);
     }
 

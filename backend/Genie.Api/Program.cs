@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Hangfire;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,6 +56,49 @@ builder.Services.AddScoped<ICourseMatcher, CourseMatcher>();
 builder.Services.AddScoped<IConceptRetriever, KeywordConceptRetriever>();
 builder.Services.AddScoped<IConfidenceCalculator, WeightedConfidenceCalculator>();
 builder.Services.AddScoped<IAnswerGenerator, ExtractiveAnswerGenerator>();
+var externalChat = builder.Configuration.GetValue<bool>("Genie:Model:EnableChat");
+var vectorSearch = builder.Configuration.GetValue<bool>("Genie:Vector:Enabled");
+if (externalChat || vectorSearch)
+{
+    var model = builder.Configuration.GetSection("Genie:Model").Get<GenieModelOptions>() ?? new GenieModelOptions();
+    model.Validate();
+    if (externalChat && string.IsNullOrWhiteSpace(model.ChatDeployment))
+        throw new InvalidOperationException("启用 Genie LLM 时必须设置 Genie:Model:ChatDeployment。");
+    if (vectorSearch && string.IsNullOrWhiteSpace(model.EmbeddingDeployment))
+        throw new InvalidOperationException("启用 Genie 向量检索时必须设置 Genie:Model:EmbeddingDeployment。");
+
+    builder.Services.AddSingleton(model);
+    builder.Services.AddHttpClient(GenieModelClient.ClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Services.AddScoped<GenieModelClient>();
+}
+
+if (externalChat)
+    builder.Services.AddKeyedScoped<IAnswerGenerator, ExternalGenieAnswerGenerator>(GenieAgentJob.GeneratorKey);
+else
+    builder.Services.AddKeyedScoped<IAnswerGenerator, ExtractiveAnswerGenerator>(GenieAgentJob.GeneratorKey);
+
+if (vectorSearch)
+{
+    var connectionString = builder.Configuration.GetConnectionString("GenieVector");
+    if (string.IsNullOrWhiteSpace(connectionString))
+        throw new InvalidOperationException("启用 Genie 向量检索时必须设置 ConnectionStrings:GenieVector。");
+
+    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+    builder.Services.AddSingleton<PgvectorEmbeddingStore>();
+    builder.Services.AddScoped<KeywordConceptRetriever>();
+    builder.Services.AddScoped<IGenieEmbeddingClient>(services => services.GetRequiredService<GenieModelClient>());
+    builder.Services.AddKeyedScoped<IConceptRetriever, PgvectorConceptRetriever>(GenieAgentJob.GeneratorKey);
+}
+else
+{
+    builder.Services.AddKeyedScoped<IConceptRetriever, KeywordConceptRetriever>(GenieAgentJob.GeneratorKey);
+}
+builder.Services.AddScoped<GenieAgentJob>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<GenieAgentSweepJob>();
+builder.Services.AddScoped<GenieCommentFeedbackService>();
+builder.Services.AddScoped<GenieAgentStatsService>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
 builder.Services.AddScoped<IIcsParser, IcsParser>();
@@ -169,6 +213,9 @@ using (var scope = app.Services.CreateScope())
     recurring.AddOrUpdate<IReminderSweepService>("reminder-sweep",
         service => service.SweepAsync(CancellationToken.None),
         cron);
+    recurring.AddOrUpdate<GenieAgentSweepJob>("genie-agent-sweep",
+        service => service.SweepAsync(CancellationToken.None),
+        "*/5 * * * *");
 }
 
 app.Run();

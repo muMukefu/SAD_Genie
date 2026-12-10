@@ -62,7 +62,7 @@ dotnet test
 
 ## 一、数据库 ER 设计
 
-> 当前共 13 个实体（表）。与旧版 v1.0 的主要差异：`DDL` → `Todo`，`Course` → `CourseOffering`，新增 `CourseSchedule` / `Enrollment` / `EventSubscription` / `ReminderRule` / `ReminderDelivery` / `QueryLog`，`Comment` 新增 `IsAIAnswer` / `Confidence` / `ReviewStatus`。
+> 当前共 15 个实体（表）。与旧版 v1.0 的主要差异：`DDL` → `Todo`，`Course` → `CourseOffering`，新增 `CourseSchedule` / `Enrollment` / `EventSubscription` / `ReminderRule` / `ReminderDelivery` / `QueryLog` / `GenieCommentFeedback` / `GenieAgentRun`，`Comment` 新增 `IsAIAnswer` / `Confidence` / `ReviewStatus`。
 
 ### 1.1 用户与课程
 
@@ -75,6 +75,7 @@ dotnet test
 | AvatarUrl | string? | 头像 |
 | PasswordHash | string | BCrypt 哈希 |
 | IdentityStatus | enum | Unverified / InviteVerified / CampusVerified |
+| IsExamWeek | bool | 用户手动设置，默认 false；影响 Genie 自动触发间隔 |
 | CreatedAt | DateTimeOffset | 注册时间 |
 
 #### CourseOffering（课程开课，原 Course）
@@ -168,10 +169,20 @@ dotnet test
 | AuthorId | Guid? | 作者（AI 回答为 null） |
 | Content | string | 内容 |
 | IsAIAnswer | bool | 是否 AI 生成（原 IsAI） |
+| IsGenieGuidance | bool | 是否 Genie 求助引导 |
 | Confidence | double? | 置信度 0-1（AI 回答） |
 | ReviewStatus | enum | None / Pending / Passed / Rejected（BR10 分级隐藏依据） |
 | NegativeCount | int | 负反馈计数 |
+| IsHidden | bool | 回答是否已隐藏 |
 | CreatedAt | DateTime | 时间 |
+
+#### GenieCommentFeedback（AI 评论负反馈）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| CommentId / UserId | Guid | 联合主键，同一用户对同一回答只计一次 |
+| Kind | enum | Dislike / Report |
+| CreatedAt | DateTimeOffset | 提交时间 |
 
 ### 1.3 提醒与 Genie
 
@@ -357,16 +368,18 @@ dotnet test
 
 ### 3.7 Genie `/api/genie`
 
-> 当前为**同步查询**接口（`POST /api/genie/query`）。design 要求的**异步后台 Agent 触发**尚未实现（见第四章）。
+> Genie 提供同步查询和异步帖子回答。Hangfire 每 5 分钟扫描符合条件的问答帖。
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | POST | `/api/genie/query?tzOffsetMinutes=480` | Genie 问答（结构化检索 + 概念问答 L1 规则抽取；`tzOffsetMinutes` 为客户端时区偏移，默认 480=+08:00） | ✅ |
 | POST | `/api/genie/query/{logId}/feedback` | 对查询结果反馈（点赞/点踩，写入 QueryLog） | ✅ |
-| POST | `/api/genie/trigger/{postId}` | 触发 AI 回答某帖子（异步后台 Agent，design §2.4 F3） | ✗ 未实现 |
+| POST | `/api/genie/trigger/{postId}` | 发帖者手动将待回答 QnA 帖加入 Hangfire 队列，返回 `202`、`postId` 和 `jobId` | ✅ |
+| GET | `/api/genie/settings/exam-week` | 查看当前用户的考试周标记 | ✅ |
+| PUT | `/api/genie/settings/exam-week` | 更新当前用户的考试周标记，请求示例 `{"isExamWeek":true}`，成功返回 `204` | ✅ |
 | POST | `/api/genie/trigger/{logId}/feedback` | 异步触发的反馈（与同步 feedback 语义相同，当前用同步接口替代） | ◐ 已由 `/query/{logId}/feedback` 覆盖 |
-| POST | `/api/genie/comments/{id}/feedback` | 对 AI 评论点踩/举报（BR10 负反馈入口，R11） | ✗ 未实现（显示端分级隐藏已就绪，缺写入端） |
-| GET | `/api/genie/stats` | 检索覆盖率 / AI 回答成功率统计（评测） | ✗ 未实现 |
+| POST | `/api/genie/comments/{id}/feedback` | 课程成员对 AI 评论点踩或举报，写入待复核状态并按阈值隐藏 | ✅ |
+| GET | `/api/genie/stats?days=30` | 异步 Agent 的检索覆盖率、回答成功率、降级和模型调用统计（需登录） | ✅ |
 
 **POST `/api/genie/query` 请求**：
 ```json
@@ -388,6 +401,19 @@ dotnet test
 ```
 > `confidence` 仅概念问答（Concept）有值；置信度公式为 5 项加权，详见 design §2.4。阈值默认 0.7（`Genie:ConceptThreshold`）。
 
+手动触发返回的 `Location` 指向帖子详情。前端可轮询该地址，读取评论的 `isAIAnswer`、`confidence` 和 `aiSources`，或通过 `isGenieGuidance` 识别系统引导。当前后台运行 SQLite 关键词检索和本地 L1 抽取式生成。
+
+自动触发默认等待 30 分钟。作者标记考试周，或未来 24 小时内有已发布的考试、作业或答辩待办时，等待 15 分钟；未来 24 小时内有已发布的高优先级待办时，等待 10 分钟。待办范围为作者本人及其已加入的课程。达到等待时间后由下一次扫描入队，手动触发可立即入队。
+
+负反馈请求使用 `{"kind":"Dislike"}` 或 `{"kind":"Report"}`。首次提交和重复提交均返回 `204`，计数与反馈类型以首次提交为准。无效类型返回 `400`，无权访问或目标不是 AI 回答时返回 `404`。新反馈将回答标为 `Pending`。置信度低于 0.70、介于 0.70（含）和 0.85（不含）、不低于 0.85 时分别累计 1、2、3 次隐藏。缺少置信度的历史回答按低档处理。低档回答达到门槛时在原帖追加一条求助引导。
+
+统计的 `days` 支持 1–30，默认 30。时间窗口按执行开始时间的 UTC 左闭右开区间计算。统计按执行尝试计数（含后台重试），涵盖手动触发和自动扫描。聚合只返回平台计数与指标。
+
+- `measuredRuns` 为成功回答、写回引导和失败尝试之和，跳过、取消及仍在运行的尝试单列。
+- `retrievalCoverage = retrievalHits / measuredRuns`，至少一条有效证据即为命中。回答门槛仍要求至少两条证据并达到置信度阈值。
+- `answerSuccessRate = answeredRuns / measuredRuns`，成功指正式回答写入数据库。分母为 0 时，两项比例返回 `null`。
+- `modelAttempts` 包含已记录的外部模型调用尝试及其超时或失败，`modelP95Ms` 取有耗时记录的调用。可配置 `Genie:EstimatedCostPerModelAttemptCny` 按每次尝试的单价估算成本。零调用返回零成本，有调用但未配单价则返回 `null`。当前本地 L1 生成器不会产生外部模型调用。
+
 ---
 
 ## 四、design 要求但未实现的接口（分工候选）
@@ -396,14 +422,12 @@ dotnet test
 
 | 编号 | 能力 | 关联接口 | design 依据 | 优先级 |
 |---|---|---|---|---|
-| C1 | **Genie 异步后台 Agent 触发** | `POST /api/genie/trigger/{postId}` | §2.4 F3、UC1 | P0 |
-| C2 | 弹性触发间隔 T | （trigger 接口参数） | §2.4 | P1 |
 | C3 | GenieMemory 实体（多轮上下文） | （Genie 相关接口） | §3.1 | P2 |
 | C4 | ScheduleFetcher 一键抓取（URP 课表） | `POST /api/courses/import/ics` 等 | §3.4、UC4 | P1 |
-| C5 | pgvector 向量检索（当前关键词评分 TextScoring） | （Genie 内部） | §2.4 | P2 |
+| C5 | pgvector 向量检索（异步 Agent 支持可选接入，供应商 embedding 待联调） | （Genie 内部） | §2.4 | P2 |
 | C6 | PostgreSQL 数据库切换（当前 SQLite） | 全局 | §5.3 | P0（上线前） |
 | C7 | 前端（完全空白） | 全部接口 | 全文档 | P0 |
-| C8 | BR10 负反馈入口 + 复核队列 API + stats | `/comments/{id}/feedback`、`/genie/stats` | R11、§2.4 | P1 |
+| C8 | BR10 复核队列管理接口 | （待实现） | R11、§2.4 | P1 |
 | C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
 | C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
 
@@ -411,8 +435,8 @@ dotnet test
 
 ## 五、优先级说明
 
-1. **P0（上线前必须）**：Genie 异步触发（C1）、PostgreSQL 切换（C6）、前端（C7）。
-2. **P1（核心体验）**：弹性触发间隔（C2）、课表抓取导入（C4）、负反馈入口与复核（C8）、课程 CRUD 补全（C9）。
+1. **P0（上线前必须）**：PostgreSQL 切换（C6）、前端（C7）。
+2. **P1（核心体验）**：课表抓取导入（C4）、复核管理（C8）、课程 CRUD 补全（C9）。
 3. **P2（增强/打磨）**：多轮记忆（C3）、向量检索（C5）、邮箱验证码（C10）。
 
 > 已实现接口可直接供前端对接；未实现接口按上表分工推进。后端每完成一个未实现接口，更新本清单对应状态为 ✅。

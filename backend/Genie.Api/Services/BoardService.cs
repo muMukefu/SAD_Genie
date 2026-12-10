@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Boards;
 using Genie.Api.Enums;
 using Genie.Api.Models;
+using Genie.Api.Services.Genie;
 using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Services;
@@ -23,6 +25,7 @@ public interface IBoardService
 
 public class BoardService : IBoardService
 {
+    private static readonly JsonSerializerOptions CitationJson = new(JsonSerializerDefaults.Web);
     private readonly GenieDbContext _db;
 
     public BoardService(GenieDbContext db) => _db = db;
@@ -99,29 +102,40 @@ public class BoardService : IBoardService
         var comments = await _db.Comments.AsNoTracking()
             .Where(comment => comment.PostId == postId && !comment.IsHidden &&
                 (comment.IsAIAnswer
-                    ? comment.Confidence < 0.7
+                    ? (comment.Confidence ?? 0) < GenieCommentFeedbackService.LowConfidenceThreshold
                         ? comment.NegativeCount < 1
-                        : comment.Confidence < 0.85
+                        : comment.Confidence < GenieCommentFeedbackService.HighConfidenceThreshold
                             ? comment.NegativeCount < 2
                             : comment.NegativeCount < 3
                     : comment.NegativeCount < 2))
             .OrderBy(comment => comment.CreatedAt)
-            .Select(comment => new CommentResponse(comment.Id,
-                comment.Author != null ? comment.Author.Nickname : null,
-                comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus,
-                comment.Content, comment.CreatedAt))
+            .Select(comment => new
+            {
+                comment.Id,
+                AuthorNickname = comment.Author != null ? comment.Author.Nickname : null,
+                comment.IsAIAnswer,
+                comment.IsGenieGuidance,
+                comment.Confidence,
+                comment.ReviewStatus,
+                comment.Content,
+                comment.CreatedAt,
+                comment.AISources
+            })
             .ToListAsync(cancellationToken);
 
         return new PostDetailResponse(
             new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt),
-            comments);
+            comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
+                comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
+                comment.CreatedAt, comment.IsGenieGuidance,
+                ReadCitations(comment.AISources))).ToList());
     }
 
     public async Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
         CancellationToken cancellationToken)
     {
-        var post = await _db.Posts.Include(item => item.Board)
+        var post = await _db.Posts.AsNoTracking().Include(item => item.Board)
             .SingleOrDefaultAsync(item => item.Id == postId, cancellationToken)
             ?? throw new KeyNotFoundException("帖子不存在");
         await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
@@ -132,10 +146,16 @@ public class BoardService : IBoardService
             AuthorId = userId,
             Content = request.Content.Trim()
         };
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        var updated = await _db.Posts.Where(item => item.Id == postId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.ReplyCount, item => item.ReplyCount + 1)
+                .SetProperty(item => item.HasHumanReply, true), cancellationToken);
+        if (updated == 0)
+            throw new KeyNotFoundException("帖子不存在");
         _db.Comments.Add(comment);
-        post.ReplyCount += 1;
-        post.HasHumanReply = true;
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
@@ -161,5 +181,19 @@ public class BoardService : IBoardService
             && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
         if (!enrolled)
             throw new UnauthorizedAccessException("请先加入该课程");
+    }
+
+    private static IReadOnlyList<GeniePostCitation>? ReadCitations(string? sources)
+    {
+        if (string.IsNullOrWhiteSpace(sources))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<GeniePostCitation[]>(sources, CitationJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }
