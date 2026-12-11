@@ -622,9 +622,21 @@ namespace Genie.Api.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("QuietHoursEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("QuietHoursEndMinute")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("QuietHoursStartMinute")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("StudentId")
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("TimezoneOffsetMinutes")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TEXT");

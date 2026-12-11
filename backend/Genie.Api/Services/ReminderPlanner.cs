@@ -48,17 +48,29 @@ public class ReminderPlanner : IReminderPlanner
             ? configuredRules.Select(rule => (
                 OffsetMinutes: rule.OffsetMinutes,
                 Channel: rule.Channel,
-                RuleId: (Guid?)rule.Id))
+                RuleId: (Guid?)rule.Id,
+                RespectQuietHours: rule.RespectQuietHours))
             : DefaultOffsets(campusEvent.Type)
                 .Select(offset => (
                     OffsetMinutes: offset,
                     Channel: ReminderChannel.LocalNotification,
-                    RuleId: (Guid?)null));
+                    RuleId: (Guid?)null,
+                    RespectQuietHours: true));
+
+        var quietHours = await GetQuietHoursAsync(userId, cancellationToken);
+        var plannedTimes = new HashSet<(DateTimeOffset, ReminderChannel)>();
 
         foreach (var plan in plans)
         {
             var scheduledTime = anchor.Value.AddMinutes(-plan.OffsetMinutes);
+            if (plan.RespectQuietHours && quietHours is not null)
+                scheduledTime = ShiftOutOfQuietHours(scheduledTime, quietHours);
+
             if (scheduledTime <= DateTimeOffset.UtcNow)
+                continue;
+
+            // 免打扰顺延后不同提前量可能落到同一时刻，内存去重避免唯一索引冲突。
+            if (!plannedTimes.Add((scheduledTime, plan.Channel)))
                 continue;
 
             var alreadyExists = await _db.ReminderDeliveries.AnyAsync(delivery =>
@@ -126,6 +138,50 @@ public class ReminderPlanner : IReminderPlanner
             .ToListAsync(cancellationToken);
         deliveries.ForEach(delivery => delivery.Status = ReminderDeliveryStatus.Cancelled);
         await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private sealed record QuietHours(int StartMinute, int EndMinute, int TimezoneOffsetMinutes);
+
+    private async Task<QuietHours?> GetQuietHoursAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var row = await _db.Users
+            .AsNoTracking()
+            .Where(user => user.Id == userId && user.QuietHoursEnabled)
+            .Select(user => new
+            {
+                user.QuietHoursStartMinute,
+                user.QuietHoursEndMinute,
+                user.TimezoneOffsetMinutes
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return row is null
+            ? null
+            : new QuietHours(row.QuietHoursStartMinute, row.QuietHoursEndMinute, row.TimezoneOffsetMinutes);
+    }
+
+    /// <summary>
+    /// 落在免打扰时段内的计划时间顺延到窗口结束，避免丢弃提醒；支持跨午夜窗口。
+    /// </summary>
+    private static DateTimeOffset ShiftOutOfQuietHours(DateTimeOffset scheduledTime, QuietHours quietHours)
+    {
+        var offset = TimeSpan.FromMinutes(quietHours.TimezoneOffsetMinutes);
+        var local = scheduledTime.ToOffset(offset);
+        var minuteOfDay = local.Hour * 60 + local.Minute;
+
+        var inQuietHours = quietHours.StartMinute < quietHours.EndMinute
+            ? minuteOfDay >= quietHours.StartMinute && minuteOfDay < quietHours.EndMinute
+            : minuteOfDay >= quietHours.StartMinute || minuteOfDay < quietHours.EndMinute;
+
+        if (!inQuietHours)
+            return scheduledTime;
+
+        var windowEnd = new DateTimeOffset(local.Year, local.Month, local.Day,
+            quietHours.EndMinute / 60, quietHours.EndMinute % 60, 0, offset);
+        if (windowEnd <= local)
+            windowEnd = windowEnd.AddDays(1);
+
+        return windowEnd;
     }
 
     private static IReadOnlyList<int> DefaultOffsets(TodoType type) => type switch

@@ -49,6 +49,25 @@ public class User
     /// </summary>
     public bool AIDisabled { get; set; } = false;
 
+    /// <summary>
+    /// 是否启用免打扰时段（默认关闭，避免影响既有用户）。
+    /// </summary>
+    public bool QuietHoursEnabled { get; set; } = false;
+
+    /// <summary>
+    /// 免打扰开始时间（当日分钟数，0～1439，默认 22:00）。
+    /// </summary>
+    public int QuietHoursStartMinute { get; set; } = 22 * 60;
+
+    /// <summary>
+    /// 免打扰结束时间（当日分钟数，0～1439，默认 06:00）。可早于开始时间，表示跨午夜。
+    /// </summary>
+    public int QuietHoursEndMinute { get; set; } = 6 * 60;
+
+    /// <summary>
+    /// 用户本地时区相对 UTC 的偏移分钟数，用于解释免打扰时段（默认 480 即 +08:00）。
+    /// </summary>
+    public int TimezoneOffsetMinutes { get; set; } = 480;
     /// <summary>用户在个人中心设置的考试周状态，用于缩短 Genie 自动触发间隔。</summary>
     public bool IsExamWeek { get; set; }
 

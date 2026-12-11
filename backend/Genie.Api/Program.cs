@@ -180,6 +180,13 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+// 开发环境启动时自动应用迁移：避免本地 genie.db 与模型不一致（新拉代码后无需手动 dotnet ef database update）。
+if (app.Environment.IsDevelopment())
+{
+    using var migrationScope = app.Services.CreateScope();
+    migrationScope.ServiceProvider.GetRequiredService<GenieDbContext>().Database.Migrate();
+}
+
 // 开发环境启用 Swagger UI
 if (app.Environment.IsDevelopment())
 {

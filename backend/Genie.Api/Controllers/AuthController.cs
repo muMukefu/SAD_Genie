@@ -3,6 +3,7 @@ using Genie.Api.DTOs.Auth;
 using Genie.Api.Models;
 using Genie.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Controllers;
@@ -52,9 +53,9 @@ public class AuthController : ControllerBase
         {
             await _db.SaveChangesAsync();
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (IsEmailUniqueViolation(exception))
         {
-            // 并发注册同邮箱时唯一索引兜底，避免 500。
+            // 并发注册同邮箱时唯一索引兜底，避免 500；其余写库异常交给全局中间件，避免误报为"邮箱已注册"。
             return BadRequest(new { message = "该邮箱已注册" });
         }
 
@@ -69,6 +70,13 @@ public class AuthController : ControllerBase
             Nickname = user.Nickname
         });
     }
+
+    /// <summary>
+    /// 仅识别 Email 唯一索引冲突（SQLITE_CONSTRAINT），避免把其他写库错误误报为邮箱重复。
+    /// </summary>
+    private static bool IsEmailUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite
+        && sqlite.Message.Contains("Users.Email", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 登录
