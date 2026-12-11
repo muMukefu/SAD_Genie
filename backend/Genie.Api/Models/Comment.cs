@@ -33,6 +33,9 @@ public class Comment
     /// </summary>
     public bool IsAIAnswer { get; set; } = false;
 
+    /// <summary>Genie 在无法提供有依据的回答时写入的系统引导。</summary>
+    public bool IsGenieGuidance { get; set; }
+
     /// <summary>
     /// AI 引用来源（JSON 数组，NFR-AI1 要求可溯源）
     /// </summary>

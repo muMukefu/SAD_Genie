@@ -1,11 +1,42 @@
+using System.Text.RegularExpressions;
+
 namespace Genie.Api.Services.Genie;
 
 /// <summary>
 /// 轻量文本评分工具（SQLite 阶段无向量检索，采用字符 2-gram 关键词匹配；
 /// 切换 PostgreSQL + pgvector 后可由 IConceptRetriever 的向量实现替换）。
 /// </summary>
-public static class TextScoring
+public static partial class TextScoring
 {
+    private static readonly HashSet<string> EnglishStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "an", "and", "are", "be", "can", "could", "does", "explain", "for", "how", "i", "in",
+        "is", "it", "of", "or", "please", "should", "the", "this", "to", "what", "when", "where",
+        "which", "why", "with", "you"
+    };
+
+    // 英文按词匹配，避免不相关的术语因共享字母片段而命中；连续汉字仍用 2-gram。
+    public static IReadOnlySet<string> SearchTerms(string text)
+    {
+        var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match match in SearchTokenRegex().Matches(text))
+        {
+            if (char.IsAscii(match.Value[0]))
+            {
+                if (!EnglishStopWords.Contains(match.Value))
+                    terms.Add(match.Value);
+            }
+            else
+            {
+                terms.UnionWith(Bigrams(match.Value));
+            }
+        }
+        return terms;
+    }
+
+    [GeneratedRegex(@"[a-zA-Z0-9]+|[\u3400-\u9fff]+")]
+    private static partial Regex SearchTokenRegex();
+
     /// <summary>
     /// 提取文本的 2-gram 集合（连续两个字母/数字/汉字）。
     /// </summary>

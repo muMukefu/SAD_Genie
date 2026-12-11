@@ -1,3 +1,4 @@
+using Genie.Api.Common;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Courses;
 using Genie.Api.Enums;
@@ -25,6 +26,7 @@ public interface ICourseService
     Task<IcsImportPreviewResponse> PreviewFromUrpAsync(Guid userId, string studentId, string password,
         int? calendarId, string? termName, CancellationToken cancellationToken);
     Task<IReadOnlyList<UrpTermOption>> GetUrpTermsAsync(Guid userId, string studentId, string password, CancellationToken cancellationToken);
+    Task<WeekImportResponse?> ImportSchedulesAsync(Guid userId, int week, WeekImportRequest request, CancellationToken cancellationToken);
 }
 
 public class CourseService : ICourseService
@@ -337,6 +339,143 @@ public class CourseService : ICourseService
         Guid userId, string studentId, string password, CancellationToken cancellationToken)
         => await _scheduleFetcher.GetTermsAsync(userId, studentId, password, cancellationToken);
 
+    /// <summary>
+    /// 手动按周录入排课：给已有课程追加一条或多条排课（支持周次区间 / 单双周 / 自定义周）。
+    /// <paramref name="week"/> 是当前查看的教学周，仅用作冲突校验基准——在该周与用户已有课表
+    /// （含同批录入项）时段重叠将抛 <see cref="DomainException"/> 拒绝。
+    /// 仅已选课成员可操作；返回 null 表示课程不存在或未选课。
+    /// </summary>
+    public async Task<WeekImportResponse?> ImportSchedulesAsync(
+        Guid userId, int week, WeekImportRequest request, CancellationToken cancellationToken)
+    {
+        if (week < 1 || week > 30)
+            throw new DomainException($"基准教学周必须在 1-30 之间，当前为 {week}");
+        if (request.Schedules.Count == 0)
+            throw new DomainException("没有可录入的排课");
+
+        if (!await IsEnrolledAsync(userId, request.CourseId, cancellationToken))
+            return null;
+
+        var course = await _db.CourseOfferings.FindAsync(new object[] { request.CourseId }, cancellationToken);
+        if (course is null)
+            return null;
+
+        // 逐条校验并规范化（自定义周次去重、排序、限定区间内）
+        var normalized = new List<(WeekScheduleInput Input, string? CustomWeeks)>();
+        for (int i = 0; i < request.Schedules.Count; i++)
+        {
+            var s = request.Schedules[i];
+            string label = $"第 {i + 1} 条排课";
+            if (s.DayOfWeek < 1 || s.DayOfWeek > 7)
+                throw new DomainException($"{label}：星期必须在 1-7 之间");
+            if (s.StartPeriod < 1 || s.StartPeriod > 20 || s.EndPeriod < 1 || s.EndPeriod > 20
+                || s.StartPeriod > s.EndPeriod)
+                throw new DomainException($"{label}：节次必须在 1-20 之间且起止节合法");
+            if (s.StartWeek < 1 || s.StartWeek > 30 || s.EndWeek < 1 || s.EndWeek > 30
+                || s.StartWeek > s.EndWeek)
+                throw new DomainException($"{label}：周次必须在 1-30 之间且起止周合法");
+            if (!Enum.IsDefined(typeof(WeekPattern), s.WeekPattern))
+                throw new DomainException($"{label}：周次模式不合法");
+
+            string? customWeeks = null;
+            if (s.WeekPattern == WeekPattern.Custom)
+            {
+                var weeks = ParseCustomWeeks(s.CustomWeeks);
+                if (weeks.Count == 0)
+                    throw new DomainException($"{label}：自定义周模式下必须填写自定义周次（如 1,3,5）");
+                if (weeks.Any(w => w < s.StartWeek || w > s.EndWeek))
+                    throw new DomainException($"{label}：自定义周次必须落在第 {s.StartWeek}-{s.EndWeek} 周区间内");
+                customWeeks = string.Join(",", weeks);
+            }
+            normalized.Add((s, customWeeks));
+        }
+
+        // 取用户所有已选课程的排课，用于冲突检测
+        var mySchedules = await _db.Enrollments
+            .Where(e => e.UserId == userId && e.Status == EnrollmentStatus.Active)
+            .SelectMany(e => e.CourseOffering.Schedules)
+            .Select(s => new
+            {
+                s.CourseOffering.Name,
+                s.DayOfWeek,
+                s.StartPeriod,
+                s.EndPeriod,
+                s.StartWeek,
+                s.EndWeek,
+                s.WeekPattern,
+                s.CustomWeeks
+            })
+            .ToListAsync(cancellationToken);
+
+        var existingActive = mySchedules
+            .Where(e => IsActiveInWeek(e.StartWeek, e.EndWeek, e.WeekPattern, e.CustomWeeks, week))
+            .ToList();
+
+        var conflicts = new List<string>();
+        for (int i = 0; i < normalized.Count; i++)
+        {
+            var s = normalized[i].Input;
+            var active = IsActiveInWeek(s.StartWeek, s.EndWeek, s.WeekPattern, normalized[i].CustomWeeks, week);
+            if (!active)
+                continue;
+
+            foreach (var ex in existingActive)
+            {
+                if (ex.DayOfWeek == s.DayOfWeek
+                    && PeriodsOverlap(ex.StartPeriod, ex.EndPeriod, s.StartPeriod, s.EndPeriod))
+                {
+                    conflicts.Add(
+                        $"与「{ex.Name}」周{ToChineseWeekday(s.DayOfWeek)} " +
+                        $"{s.StartPeriod}-{s.EndPeriod} 节在第 {week} 周时间重叠");
+                }
+            }
+
+            // 同批录入项之间也互相校验
+            for (int j = 0; j < i; j++)
+            {
+                var p = normalized[j].Input;
+                if (IsActiveInWeek(p.StartWeek, p.EndWeek, p.WeekPattern, normalized[j].CustomWeeks, week)
+                    && p.DayOfWeek == s.DayOfWeek
+                    && PeriodsOverlap(p.StartPeriod, p.EndPeriod, s.StartPeriod, s.EndPeriod))
+                {
+                    conflicts.Add(
+                        $"同批录入的第 {j + 1} 条与第 {i + 1} 条在周{ToChineseWeekday(s.DayOfWeek)} " +
+                        $"{s.StartPeriod}-{s.EndPeriod} 节第 {week} 周时间重叠");
+                }
+            }
+        }
+
+        if (conflicts.Count > 0)
+            throw new DomainException("检测到课表冲突：" + string.Join("；", conflicts));
+
+        var entities = new List<CourseSchedule>();
+        foreach (var (s, customWeeks) in normalized)
+        {
+            var entity = new CourseSchedule
+            {
+                CourseOfferingId = course.Id,
+                DayOfWeek = s.DayOfWeek,
+                StartPeriod = s.StartPeriod,
+                EndPeriod = s.EndPeriod,
+                StartWeek = s.StartWeek,
+                EndWeek = s.EndWeek,
+                WeekPattern = s.WeekPattern,
+                CustomWeeks = customWeeks,
+                Classroom = string.IsNullOrWhiteSpace(s.Classroom) ? null : s.Classroom.Trim()
+            };
+            _db.CourseSchedules.Add(entity);
+            entities.Add(entity);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var responses = entities.Select(e => new CourseScheduleResponse(
+            e.Id, e.DayOfWeek, e.StartPeriod, e.EndPeriod,
+            e.StartWeek, e.EndWeek, e.WeekPattern, e.CustomWeeks, e.Classroom)).ToList();
+
+        return new WeekImportResponse(week, course.Id, responses.Count, responses);
+    }
+
     /// <summary>标注草稿与用户已有课表的冲突（同周几且节次区间重叠）。</summary>
     private async Task<(List<IcsCourseDraft> Courses, int TotalConflicts)> AnnotateConflictsAsync(
         Guid userId, List<IcsCourseDraft> courses, CancellationToken cancellationToken)
@@ -493,6 +632,36 @@ public class CourseService : ICourseService
             .Select(h => new ImportHistoryItemResponse(
                 h.Id, h.Source, h.Status, h.Detail, h.ImportedCount, h.CreatedAt))
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>某条排课在指定教学周是否生效（与前端 weeks.ts 的判定保持一致）。</summary>
+    private static bool IsActiveInWeek(int startWeek, int endWeek, WeekPattern pattern, string? customWeeks, int week)
+    {
+        if (week < startWeek || week > endWeek) return false;
+        switch (pattern)
+        {
+            case WeekPattern.Every: return true;
+            case WeekPattern.Odd: return week % 2 == 1;
+            case WeekPattern.Even: return week % 2 == 0;
+            case WeekPattern.Custom: return ParseCustomWeeks(customWeeks).Contains(week);
+            default: return false;
+        }
+    }
+
+    /// <summary>解析逗号/中文逗号/空白分隔的自定义周次，去重排序，忽略非法值（1-60）。</summary>
+    private static List<int> ParseCustomWeeks(string? value)
+    {
+        var weeks = new HashSet<int>();
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            foreach (var part in value.Split(
+                new[] { ',', '，', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(part, out var w) && w >= 1 && w <= 60)
+                    weeks.Add(w);
+            }
+        }
+        return weeks.OrderBy(w => w).ToList();
     }
 
     private static bool PeriodsOverlap(int aStart, int aEnd, int bStart, int bEnd)

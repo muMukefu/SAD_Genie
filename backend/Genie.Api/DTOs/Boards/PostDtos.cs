@@ -31,7 +31,11 @@ public record CommentResponse(
     double? Confidence,
     ReviewStatus ReviewStatus,
     string Content,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool IsGenieGuidance = false,
+    IReadOnlyList<GeniePostCitation>? AISources = null);
+
+public record GeniePostCitation(Guid PostId, string Title, string SourceUrl);
 
 public class CreatePostRequest
 {

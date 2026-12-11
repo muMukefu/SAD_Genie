@@ -68,6 +68,8 @@ public class User
     /// 用户本地时区相对 UTC 的偏移分钟数，用于解释免打扰时段（默认 480 即 +08:00）。
     /// </summary>
     public int TimezoneOffsetMinutes { get; set; } = 480;
+    /// <summary>用户在个人中心设置的考试周状态，用于缩短 Genie 自动触发间隔。</summary>
+    public bool IsExamWeek { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;

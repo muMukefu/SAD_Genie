@@ -19,6 +19,8 @@ public class GenieDbContext : DbContext
     public DbSet<CourseBoard> CourseBoards => Set<CourseBoard>();
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<Comment> Comments => Set<Comment>();
+    public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
+    public DbSet<GenieAgentRun> GenieAgentRuns => Set<GenieAgentRun>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();
     public DbSet<QueryLog> QueryLogs => Set<QueryLog>();
 
@@ -140,6 +142,11 @@ public class GenieDbContext : DbContext
 
         modelBuilder.Entity<Comment>(entity =>
         {
+            entity.HasIndex(comment => comment.PostId);
+            entity.HasIndex(comment => new { comment.PostId, comment.IsGenieGuidance }, "IX_Comments_PostId_Genie")
+                .IsUnique()
+                .HasFilter("\"IsAIAnswer\" OR \"IsGenieGuidance\"");
+
             entity.HasOne(comment => comment.Post)
                 .WithMany(post => post.Comments)
                 .HasForeignKey(comment => comment.PostId)
@@ -149,6 +156,18 @@ public class GenieDbContext : DbContext
                 .HasForeignKey(comment => comment.AuthorId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<GenieCommentFeedback>(entity =>
+        {
+            // 点踩和举报共用同一个键，同一用户的重试或换类型提交只计一次。
+            entity.HasKey(feedback => new { feedback.CommentId, feedback.UserId });
+            entity.HasOne<Comment>().WithMany().HasForeignKey(feedback => feedback.CommentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<User>().WithMany().HasForeignKey(feedback => feedback.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<GenieAgentRun>().HasIndex(run => run.StartedAtUtc);
 
         modelBuilder.Entity<ImportHistory>(entity =>
         {

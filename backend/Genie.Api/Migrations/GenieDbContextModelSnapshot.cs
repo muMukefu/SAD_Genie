@@ -46,6 +46,9 @@ namespace Genie.Api.Migrations
                     b.Property<bool>("IsAIAnswer")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsGenieGuidance")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsHidden")
                         .HasColumnType("INTEGER");
 
@@ -63,6 +66,10 @@ namespace Genie.Api.Migrations
                     b.HasIndex("AuthorId");
 
                     b.HasIndex("PostId");
+
+                    b.HasIndex(new[] { "PostId", "IsGenieGuidance" }, "IX_Comments_PostId_Genie")
+                        .IsUnique()
+                        .HasFilter("\"IsAIAnswer\" OR \"IsGenieGuidance\"");
 
                     b.ToTable("Comments");
                 });
@@ -241,6 +248,55 @@ namespace Genie.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("EventSubscriptions");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.GenieAgentRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("EvidenceCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("GenerationTimeMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ModelAttempted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartedAtUtc");
+
+                    b.ToTable("GenieAgentRuns");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.GenieCommentFeedback", b =>
+                {
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("CommentId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("GenieCommentFeedbacks");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.ImportHistory", b =>
@@ -554,6 +610,9 @@ namespace Genie.Api.Migrations
                     b.Property<int>("IdentityStatus")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsExamWeek")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Nickname")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -670,6 +729,21 @@ namespace Genie.Api.Migrations
                     b.Navigation("Event");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.GenieCommentFeedback", b =>
+                {
+                    b.HasOne("Genie.Api.Models.Comment", null)
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Genie.Api.Models.ImportHistory", b =>

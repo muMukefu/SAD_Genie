@@ -30,6 +30,44 @@
 - 拒答时记录实际置信度（QueryLog.Confidence），用于阈值校准；
 - 板块内容属于未确认来源，响应 `hasUnverifiedSource=true` 提示。
 
+## 异步 Genie 接入外部模型和 pgvector
+
+手动触发和定时扫描共用这些服务端配置。未启用时，后台使用关键词检索及 L1 抽取式生成。同步问答仍使用现有本地实现。
+
+| 环境变量 | 说明 |
+| --- | --- |
+| Genie__Model__EnableChat | 为 true 时开启外部生成 |
+| Genie__Model__Provider | 百炼设为 DashScope，省略时使用 AzureOpenAI |
+| Genie__Model__BaseUrl | HTTPS API 根地址，例如 https://YOUR-RESOURCE.openai.azure.com/openai/v1/ |
+| Genie__Model__AuthMode | Azure 默认使用 ApiKey，兼容服务可设 Bearer |
+| Genie__Model__ApiKey | 由服务端秘密管理注入 |
+| Genie__Model__ChatDeployment | 聊天部署名 |
+| Genie__Model__EmbeddingDeployment | 向量部署名，启用向量检索时必填 |
+| Genie__Vector__Enabled | 为 true 时开启向量检索 |
+| ConnectionStrings__GenieVector | 独立 pgvector 数据库的连接串 |
+| Genie__Vector__MinimumSimilarity | 余弦相似度下限，默认 0.55，可用课程评测题校准 |
+
+1. 对已安装 pgvector 的数据库执行 backend/pgvector/init.sql。业务库继续使用现有 SQLite 迁移。为运行账号授予向量缓存表的 SELECT、INSERT、UPDATE 权限。
+2. 在后端进程环境设置上表中的变量。可独立开启生成或向量检索。开启任何一项前，应确认允许向所选供应商发送问答正文。模型请求只包含问题、课程上下文与有权访问的证据文本。程序不会附带用户标识、昵称或学号。
+3. 使用测试课程发帖和手动触发。到帖子详情检查 AI 评论有至少两条有效引用，再到 GET /api/genie/stats 检查外部生成调用次数。统计里的模型耗时与估算费用针对聊天生成，embedding 费用单独在供应商侧查看。
+4. 给测试进程设置 GENIE_TEST_PGVECTOR_CONNECTION 后运行 dotnet test，验证真实数据库的余弦排序与权限过滤。该测试使用确定性 embedding，不消耗模型额度。
+
+向量缓存首次从授权课程最新 500 篇问答帖中取候选，每次最多补齐 32 篇帖子向量，后续请求继续补齐。正文变动后旧向量不参与排名，删除的帖子也不会被引用。向量服务出错时回退至本地关键词检索。外部生成超时、服务错误或引用校验失败时写入求助引导。
+
+### 真实供应商验收
+
+千问方案使用 `Genie:Model:Provider=DashScope`、`AuthMode=Bearer`、`ChatDeployment=qwen3.8-flash` 和 `EmbeddingDeployment=text-embedding-v4`。千问 AI 平台按量计费的 `BaseUrl` 为 `https://maas.qianwenaiapi.com/compatible-mode/v1`。如果使用阿里云百炼工作空间，填其 OpenAI 兼容根地址（北京地域示例 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`）。`ApiKey` 使用对应平台和地域的密钥。生成采用非思考 JSON 模式，向量请求每批最多 10 条。 [千问聊天配置](https://platform.qianwenai.com/docs/developer-guides/clients-and-developer-tools/chatbox) · [千问向量接口](https://platform.qianwenai.com/docs/api-reference/text-embedding/openai-embedding)
+
+配置可通过上表的环境变量提供，也可写入已被 Git 忽略的 `backend/Genie.Api/appsettings.Development.json`。`ConnectionStrings:GenieVector` 填已执行初始化 SQL 的 PostgreSQL 数据库连接串。从仓库根目录运行以下命令。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1 -CheckConfiguration
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1 -CheckScheduled
+```
+
+第一条命令只检查配置。第二条命令用临时 SQLite 库和合成帖子验证真实向量检索、外部回答、至少两条可打开的引用、统计计数，以及重复反馈去重、标记待复核与达到门槛后隐藏。第三条命令还会等待实际的五分钟 Hangfire 扫描，验证超时且证据不足的帖子自动收到引导、最近发布的帖子不被处理、外部模型调用数不变。这一项需要 `PATH` 中有 `sqlite3`，用于回拨临时库里测试帖的创建时间。实际验收会使用所配置供应商的额度，并向指定向量库写入合成数据的缓存。
+
 ## Genie 结构化检索（通道一）
 
 `POST /api/genie/query`，首批意图：
@@ -81,7 +119,7 @@
 
 - 目前使用 SQLite，面向开发和小规模内测；DateTimeOffset 范围比较与排序在内存完成，切换 PostgreSQL 后可下推；
 - 后端负责生成提醒计划与遗漏校验，实际手机本地通知由后续 Capacitor 前端注册；
-- 概念问答的检索为关键词评分（无向量检索），回答生成为抽取式（未接大模型 API）；
+- 同步概念问答使用关键词评分与 L1 抽取。异步 Agent 可通过配置启用外部聊天生成和 pgvector 检索；
 - 课程资料（课件/教材）检索未接入，当前语料为板块 QnA 帖子；
 - 课表 ICS/URP 导入和讲座数据适配器尚未接入；
 - 注册暂不限制校园邮箱，模型已预留 `StudentId` 和 `IdentityStatus`；
