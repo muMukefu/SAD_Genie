@@ -12,7 +12,9 @@ public record PostResponse(
     int? TeachingWeek,
     int ReplyCount,
     string AuthorNickname,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int LikeCount = 0,
+    bool LikedByMe = false);
 
 public record PostsPageResponse(
     IReadOnlyList<PostResponse> Items,
@@ -23,6 +25,16 @@ public record PostsPageResponse(
 public record PostDetailResponse(
     PostResponse Post,
     IReadOnlyList<CommentResponse> Comments);
+
+/// <summary>我加入的课程板块（GET /api/boards）。</summary>
+public record BoardSummaryResponse(
+    Guid Id,
+    string Name,
+    Guid CourseOfferingId,
+    string CourseName);
+
+/// <summary>点赞 toggle 的返回：当前是否已赞 + 最新点赞数。</summary>
+public record LikeResponse(bool Liked, int LikeCount);
 
 public record CommentResponse(
     Guid Id,

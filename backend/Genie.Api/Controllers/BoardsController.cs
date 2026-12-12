@@ -17,6 +17,17 @@ public class BoardsController : ControllerBase
     public BoardsController(IBoardService boardService) => _boardService = boardService;
 
     /// <summary>
+    /// 我加入的课程板块列表（从选课关系 Enrollment 推导）。
+    /// </summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<BoardSummaryResponse>>> GetMyBoards(
+        CancellationToken cancellationToken)
+    {
+        var boards = await _boardService.GetMyBoardsAsync(User.GetUserId(), cancellationToken);
+        return Ok(boards);
+    }
+
+    /// <summary>
     /// 板块帖子列表（分页，可按分区过滤）。
     /// </summary>
     [HttpGet("{boardId:guid}/posts")]
