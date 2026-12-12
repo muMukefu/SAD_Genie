@@ -44,4 +44,48 @@ public class PostsController : ControllerBase
             ? NoContent()
             : NotFound();
     }
+
+    /// <summary>
+    /// 搜索帖子：关键词模糊匹配标题/正文，限定 boardId，分页结构与板块列表一致。
+    /// </summary>
+    [HttpGet]
+    public async Task<ActionResult<PostsPageResponse>> SearchPosts([FromQuery] Guid boardId,
+        [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _boardService.SearchPostsAsync(User.GetUserId(), boardId, search,
+            Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>
+    /// 点赞 / 取消点赞（幂等 toggle），返回当前是否已赞与最新点赞数。
+    /// </summary>
+    [HttpPost("{postId:guid}/like")]
+    public async Task<ActionResult<LikeResponse>> ToggleLike(Guid postId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _boardService.ToggleLikeAsync(User.GetUserId(), postId, cancellationToken);
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    /// <summary>
+    /// 删除评论：仅作者本人可删（本期无管理员角色）；AI 回答不允许物理删除。
+    /// </summary>
+    [HttpDelete("comments/{commentId:guid}")]
+    public async Task<IActionResult> DeleteComment(Guid commentId, CancellationToken cancellationToken)
+    {
+        var result = await _boardService.DeleteCommentAsync(User.GetUserId(), commentId, cancellationToken);
+        return result switch
+        {
+            DeleteCommentResult.NotFound => NotFound(),
+            DeleteCommentResult.Forbidden => StatusCode(StatusCodes.Status403Forbidden),
+            _ => NoContent()
+        };
+    }
 }

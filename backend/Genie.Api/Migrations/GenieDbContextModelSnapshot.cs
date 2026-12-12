@@ -382,6 +382,24 @@ namespace Genie.Api.Migrations
                     b.ToTable("Posts");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.PostLike", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("UserId", "PostId");
+
+                    b.HasIndex("PostId");
+
+                    b.ToTable("PostLikes");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.QueryLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -776,6 +794,25 @@ namespace Genie.Api.Migrations
                     b.Navigation("Board");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.PostLike", b =>
+                {
+                    b.HasOne("Genie.Api.Models.Post", "Post")
+                        .WithMany("Likes")
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Post");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.QueryLog", b =>
                 {
                     b.HasOne("Genie.Api.Models.User", "User")
@@ -868,6 +905,8 @@ namespace Genie.Api.Migrations
             modelBuilder.Entity("Genie.Api.Models.Post", b =>
                 {
                     b.Navigation("Comments");
+
+                    b.Navigation("Likes");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.Todo", b =>
