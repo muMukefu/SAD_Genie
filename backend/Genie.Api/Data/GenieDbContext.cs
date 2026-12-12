@@ -18,6 +18,7 @@ public class GenieDbContext : DbContext
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
     public DbSet<CourseBoard> CourseBoards => Set<CourseBoard>();
     public DbSet<Post> Posts => Set<Post>();
+    public DbSet<PostLike> PostLikes => Set<PostLike>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
     public DbSet<GenieAgentRun> GenieAgentRuns => Set<GenieAgentRun>();
@@ -138,6 +139,21 @@ public class GenieDbContext : DbContext
                 .WithMany(user => user.Posts)
                 .HasForeignKey(post => post.AuthorId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PostLike>(entity =>
+        {
+            // 同一用户对同一帖子只存一条：幂等点赞/取消的基础。
+            entity.HasKey(like => new { like.UserId, like.PostId });
+            entity.HasIndex(like => like.PostId);
+            entity.HasOne(like => like.User)
+                .WithMany()
+                .HasForeignKey(like => like.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(like => like.Post)
+                .WithMany(post => post.Likes)
+                .HasForeignKey(like => like.PostId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Comment>(entity =>

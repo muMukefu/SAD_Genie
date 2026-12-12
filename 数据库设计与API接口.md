@@ -62,7 +62,7 @@ dotnet test
 
 ## 一、数据库 ER 设计
 
-> 当前共 15 个实体（表）。与旧版 v1.0 的主要差异：`DDL` → `Todo`，`Course` → `CourseOffering`，新增 `CourseSchedule` / `Enrollment` / `EventSubscription` / `ReminderRule` / `ReminderDelivery` / `QueryLog` / `GenieCommentFeedback` / `GenieAgentRun`，`Comment` 新增 `IsAIAnswer` / `Confidence` / `ReviewStatus`。
+> 当前共 16 个实体（表）。与旧版 v1.0 的主要差异：`DDL` → `Todo`，`Course` → `CourseOffering`，新增 `CourseSchedule` / `Enrollment` / `EventSubscription` / `ReminderRule` / `ReminderDelivery` / `QueryLog` / `GenieCommentFeedback` / `GenieAgentRun` / `PostLike`，`Comment` 新增 `IsAIAnswer` / `Confidence` / `ReviewStatus`。
 
 ### 1.1 用户与课程
 
@@ -164,6 +164,12 @@ dotnet test
 | Zone | enum | QnA（Genie 唯一可作用分区） / Casual |
 | TeachingWeek | int? | 教学周（1-30） |
 | CreatedAt | DateTime | 发布时间 |
+
+#### PostLike（帖子点赞）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| UserId / PostId | Guid | 联合主键，同一用户对同一帖子只存一条（幂等：已存在再点 = 取消） |
+| CreatedAt | DateTimeOffset | 点赞时间 |
 
 #### Comment（评论 / AI 回答，R11）
 | 字段 | 类型 | 说明 |
@@ -368,10 +374,10 @@ dotnet test
 | GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
 | POST | `/api/posts/{id}/comments` | 发表评论 | ✅ |
 | DELETE | `/api/posts/{id}` | 删帖（仅作者或管理员） | ✅ |
-| GET | `/api/boards` | 我加入的看板列表 | ✗ 未实现 |
-| GET | `/api/posts?boardId=&search=` | 搜索帖子 | ✗ 未实现 |
-| POST | `/api/posts/{id}/like` | 点赞 / 收藏 | ✗ 未实现 |
-| DELETE | `/api/posts/comments/{id}` | 删除评论 | ✗ 未实现 |
+| GET | `/api/boards` | 我加入的看板列表（从 Enrollment 推导） | ✅ |
+| GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，限定 boardId，分页同列表） | ✅ |
+| POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
+| DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人；AI 回答不允许物理删除） | ✅ |
 
 ### 3.7 Genie `/api/genie`
 

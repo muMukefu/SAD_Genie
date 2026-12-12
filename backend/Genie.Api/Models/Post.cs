@@ -59,4 +59,5 @@ public class Post
     public CourseBoard Board { get; set; } = null!;
     public User Author { get; set; } = null!;
     public ICollection<Comment> Comments { get; set; } = new List<Comment>();
+    public ICollection<PostLike> Likes { get; set; } = new List<PostLike>();
 }

@@ -11,16 +11,28 @@ namespace Genie.Api.Services;
 /// <summary>
 /// 共享课程板块：发帖与评论。QnA 分区帖子是 Genie 概念问答（RAG）的检索语料。
 /// </summary>
+public enum DeleteCommentResult
+{
+    NotFound,
+    Forbidden,
+    Deleted
+}
+
 public interface IBoardService
 {
     Task<PostsPageResponse?> GetPostsAsync(Guid userId, Guid boardId, PostZone? zone, int page, int pageSize,
         CancellationToken cancellationToken);
+    Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page, int pageSize,
+        CancellationToken cancellationToken);
+    Task<IReadOnlyList<BoardSummaryResponse>> GetMyBoardsAsync(Guid userId, CancellationToken cancellationToken);
     Task<PostResponse> CreatePostAsync(Guid userId, Guid boardId, CreatePostRequest request,
         CancellationToken cancellationToken);
     Task<PostDetailResponse?> GetPostAsync(Guid userId, Guid postId, CancellationToken cancellationToken);
     Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
         CancellationToken cancellationToken);
+    Task<LikeResponse> ToggleLikeAsync(Guid userId, Guid postId, CancellationToken cancellationToken);
     Task<bool> DeletePostAsync(Guid userId, Guid postId, CancellationToken cancellationToken);
+    Task<DeleteCommentResult> DeleteCommentAsync(Guid userId, Guid commentId, CancellationToken cancellationToken);
 }
 
 public class BoardService : IBoardService
@@ -48,7 +60,9 @@ public class BoardService : IBoardService
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
-                post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt))
+                post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
+                _db.PostLikes.Count(like => like.PostId == post.Id),
+                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId)))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
@@ -77,7 +91,7 @@ public class BoardService : IBoardService
         return await _db.Posts.AsNoTracking()
             .Where(item => item.Id == post.Id)
             .Select(item => new PostResponse(item.Id, item.BoardId, item.Title, item.Content, item.Zone,
-                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt))
+                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false))
             .SingleAsync(cancellationToken);
     }
 
@@ -90,7 +104,9 @@ public class BoardService : IBoardService
             {
                 item.Id, item.BoardId, item.Title, item.Content, item.Zone, item.TeachingWeek, item.ReplyCount,
                 AuthorNickname = item.Author.Nickname, item.CreatedAt,
-                item.Board.CourseOfferingId
+                item.Board.CourseOfferingId,
+                LikeCount = _db.PostLikes.Count(like => like.PostId == item.Id),
+                LikedByMe = _db.PostLikes.Any(like => like.PostId == item.Id && like.UserId == userId)
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (post is null)
@@ -125,7 +141,8 @@ public class BoardService : IBoardService
 
         return new PostDetailResponse(
             new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
-                post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt),
+                post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt,
+                post.LikeCount, post.LikedByMe),
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
@@ -172,6 +189,101 @@ public class BoardService : IBoardService
         _db.Posts.Remove(post); // 评论随级联删除
         await _db.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    public async Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page,
+        int pageSize, CancellationToken cancellationToken)
+    {
+        var board = await _db.CourseBoards.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == boardId, cancellationToken);
+        if (board is null)
+            return null;
+        // BR6：仅可见本人所在课程板块
+        await EnsureEnrolledAsync(userId, board.CourseOfferingId, cancellationToken);
+
+        var keyword = search?.Trim();
+        var query = _db.Posts.AsNoTracking().Where(post => post.BoardId == boardId);
+        if (!string.IsNullOrEmpty(keyword))
+            query = query.Where(post => post.Title.Contains(keyword) || post.Content.Contains(keyword));
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(post => post.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
+                post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
+                _db.PostLikes.Count(like => like.PostId == post.Id),
+                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId)))
+            .ToListAsync(cancellationToken);
+
+        return new PostsPageResponse(items, total, page, pageSize);
+    }
+
+    public async Task<IReadOnlyList<BoardSummaryResponse>> GetMyBoardsAsync(Guid userId,
+        CancellationToken cancellationToken)
+    {
+        return await _db.Enrollments.AsNoTracking()
+            .Include(enrollment => enrollment.CourseOffering)
+            .ThenInclude(course => course.CourseBoard)
+            .Where(enrollment => enrollment.UserId == userId
+                && enrollment.Status == EnrollmentStatus.Active
+                && enrollment.CourseOffering.CourseBoard != null)
+            .Select(enrollment => new BoardSummaryResponse(
+                enrollment.CourseOffering.CourseBoard!.Id,
+                enrollment.CourseOffering.CourseBoard.Name,
+                enrollment.CourseOffering.Id,
+                enrollment.CourseOffering.Name))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<LikeResponse> ToggleLikeAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
+    {
+        var post = await _db.Posts.AsNoTracking()
+            .Include(item => item.Board)
+            .SingleOrDefaultAsync(item => item.Id == postId, cancellationToken)
+            ?? throw new KeyNotFoundException("帖子不存在");
+        await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
+
+        var existing = await _db.PostLikes.SingleOrDefaultAsync(
+            like => like.UserId == userId && like.PostId == postId, cancellationToken);
+        bool liked;
+        if (existing is not null)
+        {
+            _db.PostLikes.Remove(existing);
+            liked = false;
+        }
+        else
+        {
+            _db.PostLikes.Add(new PostLike { UserId = userId, PostId = postId });
+            liked = true;
+        }
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var count = await _db.PostLikes.CountAsync(like => like.PostId == postId, cancellationToken);
+        return new LikeResponse(liked, count);
+    }
+
+    public async Task<DeleteCommentResult> DeleteCommentAsync(Guid userId, Guid commentId,
+        CancellationToken cancellationToken)
+    {
+        var comment = await _db.Comments.SingleOrDefaultAsync(item => item.Id == commentId, cancellationToken);
+        if (comment is null)
+            return DeleteCommentResult.NotFound;
+
+        // 本期无角色体系：仅评论作者可删；AI 回答 AuthorId 为 null，任何人都不能物理删除（走负反馈隐藏）。
+        if (comment.AuthorId != userId)
+            return DeleteCommentResult.Forbidden;
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        _db.Comments.Remove(comment);
+        // 回复数 -1（与 CreateComment 的 +1 对称），不低于 0
+        await _db.Posts.Where(item => item.Id == comment.PostId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.ReplyCount,
+                item => item.ReplyCount > 0 ? item.ReplyCount - 1 : 0), cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return DeleteCommentResult.Deleted;
     }
 
     private async Task EnsureEnrolledAsync(Guid userId, Guid courseOfferingId, CancellationToken cancellationToken)
