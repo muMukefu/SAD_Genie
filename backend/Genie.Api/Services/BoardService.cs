@@ -258,7 +258,20 @@ public class BoardService : IBoardService
             _db.PostLikes.Add(new PostLike { UserId = userId, PostId = postId });
             liked = true;
         }
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // 并发切换同一条点赞时（双击 / 多端），后到的写入会撞 (UserId, PostId) 主键或删除 0 行。
+            // 此时另一次切换已经生效，丢弃本次未提交的变更并回读真实状态，保持响应契约不变。
+            _db.ChangeTracker.Clear();
+            var actualLiked = await _db.PostLikes.AsNoTracking()
+                .AnyAsync(like => like.UserId == userId && like.PostId == postId, cancellationToken);
+            var actualCount = await _db.PostLikes.CountAsync(like => like.PostId == postId, cancellationToken);
+            return new LikeResponse(actualLiked, actualCount);
+        }
 
         var count = await _db.PostLikes.CountAsync(like => like.PostId == postId, cancellationToken);
         return new LikeResponse(liked, count);
