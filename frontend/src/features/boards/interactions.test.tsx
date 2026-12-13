@@ -91,6 +91,7 @@ describe('论坛操作', () => {
     fireEvent.click(button);
     await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
     expect(button.textContent).toContain('已赞 · 3');
+    expect(like).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
   });
   it('他人的帖子和评论不显示删除按钮，即使昵称相同', () => {
