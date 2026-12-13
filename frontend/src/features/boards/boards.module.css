@@ -97,10 +97,20 @@
 
 .likeButton {
   min-width: 96px;
-  transition: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 100ms ease;
   font-variant-numeric: tabular-nums;
 }
 
 .likeButton:active {
-  transform: none;
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .likeButton {
+    transition: none;
+  }
+
+  .likeButton:active {
+    transform: none;
+  }
 }
