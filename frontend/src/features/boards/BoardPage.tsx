@@ -34,7 +34,7 @@ export function BoardPage() {
   const posts = useQuery({
     queryKey: ['boardPosts', boardId, zone, keyword, page],
     queryFn: ({ signal }) => keyword
-      ? boardsApi.searchPosts(boardId, keyword, page, 10, signal)
+      ? boardsApi.searchPosts(boardId, keyword, page, 10, signal, zone)
       : boardsApi.posts(boardId, zone, page, 10, signal),
     enabled: Boolean(boardId),
   });
@@ -114,7 +114,7 @@ export function BoardPage() {
           return next;
         });
       }}>
-        <label htmlFor="post-search">搜索本课程帖子（问答与闲聊）</label>
+        <label htmlFor="post-search">搜索当前分区帖子</label>
         <div className="row">
           <TextInput id="post-search" type="search" value={draft} placeholder="输入标题或正文关键词"
             onChange={(event) => {
@@ -130,7 +130,7 @@ export function BoardPage() {
             });
           }}>清空搜索</Button> : null}
         </div>
-        {keyword ? <p className="small muted">“{keyword}”的搜索结果，包含问答与闲聊两个分区。</p> : null}
+        {keyword ? <p className="small muted">“{keyword}”在{ZONE_LABELS[zone]}中的搜索结果。</p> : null}
       </form>
       <div ref={zoneControls} className={`row-between ${styles.zoneControls}`}>
         <div className="row" role="tablist" aria-label="板块分区">

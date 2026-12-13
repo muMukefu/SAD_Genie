@@ -23,7 +23,7 @@ public interface IBoardService
     Task<PostsPageResponse?> GetPostsAsync(Guid userId, Guid boardId, PostZone? zone, int page, int pageSize,
         CancellationToken cancellationToken);
     Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page, int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, PostZone? zone = null);
     Task<IReadOnlyList<BoardSummaryResponse>> GetMyBoardsAsync(Guid userId, CancellationToken cancellationToken);
     Task<PostResponse> CreatePostAsync(Guid userId, Guid boardId, CreatePostRequest request,
         CancellationToken cancellationToken);
@@ -194,7 +194,7 @@ public class BoardService : IBoardService
     }
 
     public async Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page,
-        int pageSize, CancellationToken cancellationToken)
+        int pageSize, CancellationToken cancellationToken, PostZone? zone = null)
     {
         var board = await _db.CourseBoards.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == boardId, cancellationToken);
@@ -204,7 +204,8 @@ public class BoardService : IBoardService
         await EnsureEnrolledAsync(userId, board.CourseOfferingId, cancellationToken);
 
         var keyword = search?.Trim();
-        var query = _db.Posts.AsNoTracking().Where(post => post.BoardId == boardId);
+        var query = _db.Posts.AsNoTracking()
+            .Where(post => post.BoardId == boardId && (zone == null || post.Zone == zone));
         if (!string.IsNullOrEmpty(keyword))
             query = query.Where(post => post.Title.Contains(keyword) || post.Content.Contains(keyword));
 

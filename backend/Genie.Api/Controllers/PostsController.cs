@@ -1,5 +1,6 @@
 using Genie.Api.DTOs.Boards;
 using Genie.Api.Extensions;
+using Genie.Api.Enums;
 using Genie.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -51,10 +52,11 @@ public class PostsController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<PostsPageResponse>> SearchPosts([FromQuery] Guid boardId,
         [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] PostZone? zone = null,
         CancellationToken cancellationToken = default)
     {
         var result = await _boardService.SearchPostsAsync(User.GetUserId(), boardId, search,
-            Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken);
+            Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken, zone);
         return result is null ? NotFound() : Ok(result);
     }
 

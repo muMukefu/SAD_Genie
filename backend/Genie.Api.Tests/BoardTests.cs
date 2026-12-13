@@ -104,4 +104,24 @@ public class BoardTests
         Assert.False(await boards.DeletePostAsync(other.Id, post.Id, CancellationToken.None));
         Assert.NotNull(await boards.GetPostAsync(owner.Id, post.Id, CancellationToken.None));
     }
+    [Fact]
+    public async Task SearchPosts_FiltersZoneBeforeCountingAndPaging()
+    {
+        var (db, boards, user, _, boardId) = await CreateUserWithBoardAsync("分区搜索");
+        await using var disposable = db;
+        for (var i = 0; i < 11; i++)
+            await boards.CreatePostAsync(user.Id, boardId, PostRequest($"事务问答{i}"), CancellationToken.None);
+        await boards.CreatePostAsync(user.Id, boardId,
+            new CreatePostRequest { Title = "事务闲聊", Content = "测试", Zone = PostZone.Casual }, CancellationToken.None);
+        var first = await boards.SearchPostsAsync(user.Id, boardId, "事务", 1, 10, CancellationToken.None, PostZone.QnA);
+        var second = await boards.SearchPostsAsync(user.Id, boardId, "事务", 2, 10, CancellationToken.None, PostZone.QnA);
+        var casual = await boards.SearchPostsAsync(user.Id, boardId, "事务", 1, 10, CancellationToken.None, PostZone.Casual);
+        Assert.Equal(11, first!.Total);
+        Assert.Equal(10, first.Items.Count);
+        Assert.Single(second!.Items);
+        Assert.All(first.Items.Concat(second.Items), post => Assert.Equal(PostZone.QnA, post.Zone));
+        Assert.Equal(1, casual!.Total);
+        Assert.Equal(PostZone.Casual, Assert.Single(casual.Items).Zone);
+    }
+
 }
