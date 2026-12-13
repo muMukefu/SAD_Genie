@@ -71,6 +71,10 @@ describe('论坛操作', () => {
     const client = mount(h(LikeButton, { post }));
     fireEvent.click(screen.getByRole('button', { name: '点赞 · 2' }));
     await waitFor(() => expect(like).toHaveBeenCalledTimes(1));
+    const pendingButton = screen.getByRole('button');
+    expect(pendingButton.getAttribute('aria-busy')).toBe('true');
+    expect(pendingButton.getAttribute('aria-disabled')).toBe('true');
+    expect(pendingButton.querySelector('[aria-hidden]')).toBeNull();
     expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.likeCount).toBe(3);
     fireEvent.click(screen.getByRole('button'));
     expect(like).toHaveBeenCalledTimes(1);

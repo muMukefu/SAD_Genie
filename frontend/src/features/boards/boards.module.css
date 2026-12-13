@@ -94,3 +94,16 @@
   font-size: 13px;
   color: var(--color-muted);
 }
+
+.likeButton {
+  min-width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.likeButton:active {
+  transform: none;
+}
+
+.likeButton[aria-disabled='true'] {
+  cursor: wait;
+}

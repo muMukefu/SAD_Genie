@@ -4,6 +4,7 @@ import { boardsApi } from '../../api/boards';
 import type { PostDetailResponse, PostResponse, PostsPageResponse } from '../../api/types';
 import { Button } from '../../shared/components/Button';
 import { InlineError } from '../../shared/components/States';
+import styles from './boards.module.css';
 
 export function LikeButton({ post }: { post: PostResponse }) {
   const client = useQueryClient();
@@ -36,7 +37,8 @@ export function LikeButton({ post }: { post: PostResponse }) {
   });
   return <span>
     <Button size="sm" variant={post.likedByMe ? 'primary' : 'secondary'}
-      aria-pressed={post.likedByMe} loading={mutation.isPending}
+      className={styles.likeButton} aria-pressed={post.likedByMe}
+      aria-disabled={mutation.isPending} aria-busy={mutation.isPending || undefined}
       onClick={() => { if (!busy.current) { busy.current = true; mutation.mutate(); } }}>
       {post.likedByMe ? '已赞' : '点赞'} · {post.likeCount}
     </Button>
