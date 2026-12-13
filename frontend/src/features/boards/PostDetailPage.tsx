@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
@@ -15,6 +15,7 @@ import styles from './boards.module.css';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams();
+  const postCard = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const [content, setContent] = useState('');
   const [notice, setNotice] = useState('');
@@ -88,7 +89,7 @@ export function PostDetailPage() {
       />
 
       {notice ? <p role="status">{notice}</p> : null}
-      <article className="card stack">
+      <article ref={postCard} className="card stack">
         <div className="row">
           <ZoneBadge zone={post.zone} />
           {post.teachingWeek ? <Badge tone="neutral">第 {post.teachingWeek} 教学周</Badge> : null}
@@ -96,7 +97,7 @@ export function PostDetailPage() {
           <span className="small muted">{post.replyCount} 条回复</span>
         </div>
         <p className={styles.postContent}>{post.content}</p>
-        <div className="row"><LikeButton post={post} /><PostDeleteButton post={post} backTo={backTo} /></div>
+        <div className="row"><LikeButton post={post} /><PostDeleteButton post={post} backTo={backTo} cardRef={postCard} /></div>
       </article>
 
       <section className="stack">

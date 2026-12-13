@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '../../app/session/SessionContext';
@@ -9,7 +9,7 @@ import { Button } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { InlineError } from '../../shared/components/States';
 
-export function PostDeleteButton({ post, backTo }: { post: PostResponse; backTo: string }) {
+export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse; backTo: string; cardRef?: RefObject<HTMLElement> }) {
   const { session } = useSession();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -17,18 +17,27 @@ export function PostDeleteButton({ post, backTo }: { post: PostResponse; backTo:
   const busy = useRef(false);
   const mutation = useMutation({
     mutationFn: () => boardsApi.removePost(post.id),
-    onSuccess: () => {
+    onSuccess: async () => {
       setOpen(false);
+      await client.cancelQueries({ queryKey: ['post', post.id] });
+      const card = cardRef?.current;
+      if (card?.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        const animation = card.animate(
+          [{ opacity: 1 }, { opacity: 0 }],
+          { duration: 180, easing: 'ease-out', fill: 'forwards' },
+        );
+        await animation.finished.catch(() => undefined);
+      }
+      navigate(backTo, { replace: true, state: { notice: '帖子已删除' } });
       client.removeQueries({ queryKey: ['post', post.id], exact: true });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
-      navigate(backTo, { replace: true, state: { notice: '帖子已删除' } });
     },
     onError: () => setOpen(false),
     onSettled: () => { busy.current = false; },
   });
   if (!session || post.authorId !== session.userId) return null;
   return <div>
-    <Button variant="dangerGhost" size="sm" onClick={() => { mutation.reset(); setOpen(true); }}>删除帖子</Button>
+    <Button variant="dangerGhost" size="sm" disabled={mutation.isPending} onClick={() => { mutation.reset(); setOpen(true); }}>删除帖子</Button>
     <InlineError error={mutation.error} />
     <ConfirmDialog open={open} title="删除帖子？" description="帖子及其评论将一并删除，删除后无法恢复。"
       danger confirmLabel="删除帖子" busy={mutation.isPending}

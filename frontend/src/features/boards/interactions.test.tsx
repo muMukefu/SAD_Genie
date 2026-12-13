@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement as h } from 'react';
+import { createElement as h, createRef } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -32,7 +32,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('论坛操作', () => {
   it('搜索当前分区，翻页沿用关键词，切换分区重置页码', async () => {
@@ -95,6 +95,22 @@ describe('论坛操作', () => {
     expect(button.textContent).toContain('已赞 · 3');
     expect(like).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
+  });
+  it('删除成功后等待卡片淡出再移除帖子缓存，动画期间不重复删除', async () => {
+    const remove = vi.spyOn(boardsApi, 'removePost').mockResolvedValue(undefined);
+    let finish!: () => void;
+    const animate = vi.fn(() => ({ finished: new Promise<void>((resolve) => { finish = resolve; }) }));
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
+    const cardRef = createRef<HTMLElement>();
+    const client = mount(h('article', { ref: cardRef }, h(PostDeleteButton, { post, backTo: '/boards/b1', cardRef })), '/posts/p1');
+    fireEvent.click(screen.getByRole('button', { name: '删除帖子' }));
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child')!);
+    await waitFor(() => expect(animate).toHaveBeenCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' }));
+    expect(client.getQueryData(['post', 'p1'])).toBeDefined();
+    expect(remove).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(client.getQueryData(['post', 'p1'])).toBeUndefined());
   });
   it('他人的帖子和评论不显示删除按钮，即使昵称相同', () => {
     mount(h('div', null, h(PostDeleteButton, { post: { ...post, authorId: 'u2' }, backTo: '/boards/b1' }), h(CommentActions, { comment: { ...comment, authorId: 'u2' }, post, onNotice: vi.fn() })));
