@@ -104,6 +104,3 @@
   transform: none;
 }
 
-.likeButton[aria-disabled='true'] {
-  cursor: wait;
-}
