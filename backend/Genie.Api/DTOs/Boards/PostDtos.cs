@@ -16,7 +16,8 @@ public record PostResponse(
     int LikeCount = 0,
     bool LikedByMe = false,
     Guid AuthorId = default,
-    bool FavoritedByMe = false);
+    bool FavoritedByMe = false,
+    int FavoriteCount = 0);
 
 public record PostsPageResponse(
     IReadOnlyList<PostResponse> Items,
@@ -72,3 +73,5 @@ public class CreateCommentRequest
     [Required, MaxLength(2000)]
     public string Content { get; set; } = string.Empty;
 }
+
+public record FavoriteResponse(bool Favorited, int FavoriteCount);

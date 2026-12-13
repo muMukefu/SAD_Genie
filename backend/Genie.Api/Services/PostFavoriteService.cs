@@ -35,6 +35,10 @@ public sealed class PostFavoriteService(GenieDbContext db)
         return true;
     }
 
+    public async Task<FavoriteResponse> GetStateAsync(Guid userId, Guid postId, CancellationToken ct) => new(
+        await db.PostFavorites.AnyAsync(item => item.UserId == userId && item.PostId == postId, ct),
+        await db.PostFavorites.CountAsync(item => item.PostId == postId, ct));
+
     public async Task<PostsPageResponse> ListAsync(Guid userId, int page, int pageSize, CancellationToken ct)
     {
         var query = db.PostFavorites.AsNoTracking().Where(item => item.UserId == userId
@@ -48,7 +52,7 @@ public sealed class PostFavoriteService(GenieDbContext db)
                 item.Post.Zone, item.Post.TeachingWeek, item.Post.ReplyCount, item.Post.Author.Nickname,
                 item.Post.CreatedAt, db.PostLikes.Count(like => like.PostId == item.PostId),
                 db.PostLikes.Any(like => like.PostId == item.PostId && like.UserId == userId),
-                item.Post.AuthorId, true)).ToListAsync(ct);
+                item.Post.AuthorId, true, db.PostFavorites.Count(favorite => favorite.PostId == item.PostId))).ToListAsync(ct);
         return new PostsPageResponse(items, total, page, pageSize);
     }
 }

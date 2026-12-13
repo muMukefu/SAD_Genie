@@ -386,11 +386,11 @@ dotnet test
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| PUT | `/api/posts/{postId}/favorite` | 收藏，重复请求不新增记录，返回 204 |
-| DELETE | `/api/posts/{postId}/favorite` | 取消收藏，重复请求仍返回 204 |
+| PUT | `/api/posts/{postId}/favorite` | 收藏，重复请求不新增记录，返回 `{ favorited, favoriteCount }` |
+| DELETE | `/api/posts/{postId}/favorite` | 取消收藏，重复请求不改变状态，返回 `{ favorited, favoriteCount }` |
 | GET | `/api/posts/favorites?page=1&pageSize=10` | 我的收藏，返回 `{ items, total, page, pageSize }`，按收藏时间倒序 |
 
-帖子列表、搜索与详情的 PostResponse 新增 `favoritedByMe`，表示当前账号是否已收藏。
+帖子列表、搜索、收藏列表与详情的 PostResponse 包含 `favoritedByMe`（当前账号是否已收藏）及 `favoriteCount`（所有账号的收藏总数）。
 
 新增 `PostFavorites` 表：`UserId`、`PostId` 为联合主键，`CreatedAt` 为 UTC 收藏时间；UserId 与 PostId 均有外键级联删除。收藏列表只返回当前仍有课程访问权限的帖子。取消收藏不改变点赞状态。
 

@@ -103,7 +103,13 @@ export interface ReminderSettings {
   quietHoursEndMinute: number;
 }
 
+export interface FavoriteResponse {
+  favorited: boolean;
+  favoriteCount: number;
+}
+
 export interface PostResponse {
+  favoriteCount: number;
   favoritedByMe: boolean;
   authorId: string;
   likeCount: number;

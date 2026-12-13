@@ -17,10 +17,16 @@ public sealed class PostFavoritesController(PostFavoriteService favorites) : Con
         favorites.ListAsync(User.GetUserId(), Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken);
 
     [HttpPut("{postId:guid}/favorite")]
-    public async Task<IActionResult> Add(Guid postId, CancellationToken cancellationToken) =>
-        await favorites.SetAsync(User.GetUserId(), postId, true, cancellationToken) ? NoContent() : NotFound();
+    public async Task<ActionResult<FavoriteResponse>> Add(Guid postId, CancellationToken cancellationToken)
+    {
+        if (!await favorites.SetAsync(User.GetUserId(), postId, true, cancellationToken)) return NotFound();
+        return await favorites.GetStateAsync(User.GetUserId(), postId, cancellationToken);
+    }
 
     [HttpDelete("{postId:guid}/favorite")]
-    public async Task<IActionResult> Remove(Guid postId, CancellationToken cancellationToken) =>
-        await favorites.SetAsync(User.GetUserId(), postId, false, cancellationToken) ? NoContent() : NotFound();
+    public async Task<ActionResult<FavoriteResponse>> Remove(Guid postId, CancellationToken cancellationToken)
+    {
+        if (!await favorites.SetAsync(User.GetUserId(), postId, false, cancellationToken)) return NotFound();
+        return await favorites.GetStateAsync(User.GetUserId(), postId, cancellationToken);
+    }
 }

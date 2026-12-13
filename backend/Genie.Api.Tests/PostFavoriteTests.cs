@@ -35,6 +35,9 @@ public class PostFavoriteTests
         db.ChangeTracker.Clear();
         var detail = await boards.GetPostAsync(owner.Id, post.Id, Ct);
         Assert.True(detail!.Post.FavoritedByMe);
+        Assert.Equal(1, detail.Post.FavoriteCount);
+        Assert.Equal(new FavoriteResponse(true, 1), await favorites.GetStateAsync(owner.Id, post.Id, Ct));
+        Assert.Equal(new FavoriteResponse(false, 1), await favorites.GetStateAsync(other.Id, post.Id, Ct));
         Assert.False(detail.Post.LikedByMe);
         Assert.False((await boards.GetPostAsync(other.Id, post.Id, Ct))!.Post.FavoritedByMe);
         Assert.Empty((await favorites.ListAsync(other.Id, 1, 10, Ct)).Items);
@@ -42,10 +45,13 @@ public class PostFavoriteTests
         Assert.True(Assert.Single((await boards.GetPostsAsync(owner.Id, boardId, null, 1, 10, Ct))!.Items).FavoritedByMe);
         Assert.True(Assert.Single((await boards.SearchPostsAsync(owner.Id, boardId, "收藏", 1, 10, Ct))!.Items).FavoritedByMe);
         await boards.ToggleLikeAsync(owner.Id, post.Id, Ct);
+        await favorites.SetAsync(other.Id, post.Id, true, Ct);
+        Assert.Equal(2, (await boards.GetPostAsync(owner.Id, post.Id, Ct))!.Post.FavoriteCount);
         await favorites.SetAsync(owner.Id, post.Id, false, Ct);
         await favorites.SetAsync(owner.Id, post.Id, false, Ct);
         Assert.Empty((await favorites.ListAsync(owner.Id, 1, 10, Ct)).Items);
         Assert.True((await boards.GetPostAsync(owner.Id, post.Id, Ct))!.Post.LikedByMe);
+        Assert.Equal(1, (await boards.GetPostAsync(owner.Id, post.Id, Ct))!.Post.FavoriteCount);
     }
 
     [Fact]

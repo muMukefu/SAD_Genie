@@ -17,7 +17,7 @@ import { CommentActions, PostDeleteButton } from './PostActions';
 import { SettingsTab } from '../reminders/SettingsTab';
 
 vi.mock('../../app/session/SessionContext', () => ({ useSession: () => ({ session: { userId: 'u1' } }) }));
-const post: PostResponse = { id: 'p1', boardId: 'b1', authorId: 'u1', title: '数据库讨论', content: '正文', zone: 'QnA', teachingWeek: 1, replyCount: 2, authorNickname: '同学', createdAt: '2026-12-13T10:00:00Z', likeCount: 2, likedByMe: false, favoritedByMe: false };
+const post: PostResponse = { id: 'p1', boardId: 'b1', authorId: 'u1', title: '数据库讨论', content: '正文', zone: 'QnA', teachingWeek: 1, replyCount: 2, authorNickname: '同学', createdAt: '2026-12-13T10:00:00Z', likeCount: 2, likedByMe: false, favoritedByMe: false, favoriteCount: 0 };
 const comment: CommentResponse = { id: 'c1', authorId: 'u1', authorNickname: '同学', isAIAnswer: false, confidence: null, reviewStatus: 'None', content: '回复', createdAt: post.createdAt, feedbackSubmitted: false };
 const settings = { quietHoursEnabled: true, quietHoursStartHour: 23, quietHoursStartMinute: 15, quietHoursEndHour: 7, quietHoursEndMinute: 30 };
 function mount(element: React.ReactElement, path = '/boards/b1') {
@@ -118,21 +118,23 @@ describe('论坛操作', () => {
     let reject!: (error: Error) => void;
     const add = vi.spyOn(boardsApi, 'addFavorite').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
     const client = mount(h(FavoriteButton, { post }));
-    const button = screen.getByRole('button', { name: '收藏' });
+    const button = screen.getByRole('button', { name: /^收藏 ·/ });
     fireEvent.click(button);
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
     expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(true);
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoriteCount).toBe(1);
     fireEvent.click(button);
     expect(add).toHaveBeenCalledTimes(1);
     reject(new Error('收藏失败'));
     await screen.findByText('收藏失败');
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoriteCount).toBe(0);
     expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(false);
   });
   it('已收藏可取消，收藏操作不会改变点赞状态', async () => {
-    const remove = vi.spyOn(boardsApi, 'removeFavorite').mockResolvedValue(undefined);
+    const remove = vi.spyOn(boardsApi, 'removeFavorite').mockResolvedValue({ favorited: false, favoriteCount: 0 });
     const client = mount(h(FavoriteButton, { post: { ...post, favoritedByMe: true } }));
     client.setQueryData(['post', 'p1'], { post: { ...post, favoritedByMe: true, likedByMe: true }, comments: [] });
-    fireEvent.click(screen.getByRole('button', { name: '已收藏' }));
+    fireEvent.click(screen.getByRole('button', { name: /^已收藏 ·/ }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith('p1'));
     await waitFor(() => expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(false));
     expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.likedByMe).toBe(true);
@@ -143,13 +145,13 @@ describe('论坛操作', () => {
       items: page === 2 && removed ? [] : [{ ...post, id: page === 2 ? 'p2' : 'p1', title: `收藏页${page}`, favoritedByMe: true }],
       total: removed ? 10 : 11, page, pageSize: 10,
     }));
-    vi.spyOn(boardsApi, 'removeFavorite').mockImplementation(async () => { removed = true; });
+    vi.spyOn(boardsApi, 'removeFavorite').mockImplementation(async () => { removed = true; return { favorited: false, favoriteCount: 0 }; });
     mount(h(FavoritesPage));
     await screen.findByText('收藏页1');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await screen.findByText('收藏页2');
     expect(screen.queryByText('收藏页1')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '已收藏' }));
+    fireEvent.click(screen.getByRole('button', { name: /^已收藏 ·/ }));
     await screen.findByText('收藏页1');
     expect(list).toHaveBeenCalledWith(1, expect.any(AbortSignal));
     await waitFor(() => expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true));

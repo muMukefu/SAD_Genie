@@ -63,7 +63,8 @@ public class BoardService : IBoardService
                 post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
                 _db.PostLikes.Count(like => like.PostId == post.Id),
                 _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId,
-                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId)))
+                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId),
+                _db.PostFavorites.Count(favorite => favorite.PostId == post.Id)))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
@@ -92,7 +93,7 @@ public class BoardService : IBoardService
         return await _db.Posts.AsNoTracking()
             .Where(item => item.Id == post.Id)
             .Select(item => new PostResponse(item.Id, item.BoardId, item.Title, item.Content, item.Zone,
-                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId, false))
+                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId, false, 0))
             .SingleAsync(cancellationToken);
     }
 
@@ -107,6 +108,7 @@ public class BoardService : IBoardService
                 AuthorNickname = item.Author.Nickname, item.CreatedAt,
                 item.Board.CourseOfferingId,
                 LikeCount = _db.PostLikes.Count(like => like.PostId == item.Id),
+                FavoriteCount = _db.PostFavorites.Count(favorite => favorite.PostId == item.Id),
                 FavoritedByMe = _db.PostFavorites.Any(favorite => favorite.PostId == item.Id && favorite.UserId == userId),
                 LikedByMe = _db.PostLikes.Any(like => like.PostId == item.Id && like.UserId == userId)
             })
@@ -146,7 +148,7 @@ public class BoardService : IBoardService
         return new PostDetailResponse(
             new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt,
-                post.LikeCount, post.LikedByMe, post.AuthorId, post.FavoritedByMe),
+                post.LikeCount, post.LikedByMe, post.AuthorId, post.FavoritedByMe, post.FavoriteCount),
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
@@ -220,7 +222,8 @@ public class BoardService : IBoardService
                 post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
                 _db.PostLikes.Count(like => like.PostId == post.Id),
                 _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId,
-                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId)))
+                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId),
+                _db.PostFavorites.Count(favorite => favorite.PostId == post.Id)))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
