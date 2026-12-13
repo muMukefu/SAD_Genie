@@ -96,48 +96,11 @@
 }
 
 .likeButton {
-  position: relative;
-  overflow: hidden;
   min-width: 96px;
+  transition: none;
   font-variant-numeric: tabular-nums;
 }
 
 .likeButton:active {
   transform: none;
-}
-
-
-.likeToWhite::after,
-.likeReveal::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: #0000ff;
-  pointer-events: none;
-}
-
-.likeToWhite::after {
-  animation: likeToWhite 180ms ease-in forwards;
-}
-
-.likeReveal::after {
-  animation: likeReveal 220ms ease-out forwards;
-}
-
-@keyframes likeToWhite {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes likeReveal {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .likeToWhite::after,
-  .likeReveal::after {
-    animation-duration: 1ms;
-  }
 }
