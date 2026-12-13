@@ -1,3 +1,5 @@
+using Genie.Api.Enums;
+
 namespace Genie.Api.DTOs.Auth;
 
 /// <summary>
@@ -25,4 +27,9 @@ public class AuthResponse
     /// 昵称
     /// </summary>
     public string Nickname { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 角色（C11）：前端据此判断是否展示管理员入口。管理员接口最终仍查库校验。
+    /// </summary>
+    public UserRole Role { get; set; } = UserRole.Student;
 }

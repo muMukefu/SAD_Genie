@@ -45,6 +45,11 @@ public class User
     public IdentityStatus IdentityStatus { get; set; } = IdentityStatus.Unverified;
 
     /// <summary>
+    /// 角色（C11）。默认学生；管理员由启动引导从配置白名单提升，不开放注册。
+    /// </summary>
+    public UserRole Role { get; set; } = UserRole.Student;
+
+    /// <summary>
     /// 是否关闭 AI 兜底（NFR-AI4）
     /// </summary>
     public bool AIDisabled { get; set; } = false;

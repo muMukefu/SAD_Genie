@@ -649,6 +649,9 @@ namespace Genie.Api.Migrations
                     b.Property<int>("QuietHoursStartMinute")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Role")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("StudentId")
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");

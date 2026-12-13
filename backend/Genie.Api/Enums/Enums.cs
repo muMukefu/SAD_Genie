@@ -201,3 +201,13 @@ public enum ReviewStatus
     Passed = 2,    // 复核通过（恢复可见并加权索引）
     Rejected = 3   // 复核驳回（删除并记为负样本）
 }
+
+/// <summary>
+/// 用户角色（C11）。管理员仅能通过复核接口处理被举报后进队列的 AI 回答，
+/// 不具备随意删除他人帖子/评论的权限。
+/// </summary>
+public enum UserRole
+{
+    Student = 0,
+    Admin = 1
+}
