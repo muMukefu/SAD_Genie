@@ -31,6 +31,7 @@ export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse
       navigate(backTo, { replace: true, state: { notice: '帖子已删除' } });
       client.removeQueries({ queryKey: ['post', post.id], exact: true });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
+      void client.invalidateQueries({ queryKey: ['favoritePosts'] });
     },
     onError: () => setOpen(false),
     onSettled: () => { busy.current = false; },
@@ -68,6 +69,7 @@ export function CommentActions({ comment, post, onNotice }: { comment: CommentRe
       // Refetch after feedback so the server decides whether this answer should disappear.
       void client.invalidateQueries({ queryKey: ['post', post.id] });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
+      void client.invalidateQueries({ queryKey: ['favoritePosts'] });
     },
     onError: () => setAction(null),
     onSettled: () => { busy.current = false; },

@@ -18,6 +18,7 @@ public class GenieDbContext : DbContext
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
     public DbSet<CourseBoard> CourseBoards => Set<CourseBoard>();
     public DbSet<Post> Posts => Set<Post>();
+    public DbSet<PostFavorite> PostFavorites => Set<PostFavorite>();
     public DbSet<PostLike> PostLikes => Set<PostLike>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
@@ -153,6 +154,16 @@ public class GenieDbContext : DbContext
             entity.HasOne(like => like.Post)
                 .WithMany(post => post.Likes)
                 .HasForeignKey(like => like.PostId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PostFavorite>(entity =>
+        {
+            entity.HasKey(item => new { item.UserId, item.PostId });
+            entity.HasIndex(item => item.PostId);
+            entity.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.Post).WithMany().HasForeignKey(item => item.PostId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

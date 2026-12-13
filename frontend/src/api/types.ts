@@ -104,6 +104,7 @@ export interface ReminderSettings {
 }
 
 export interface PostResponse {
+  favoritedByMe: boolean;
   authorId: string;
   likeCount: number;
   likedByMe: boolean;

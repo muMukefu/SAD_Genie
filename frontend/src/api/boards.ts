@@ -17,6 +17,9 @@ export const boardsApi = {
     }, signal),
   searchPosts: (boardId: string, keyword: string, page: number, pageSize = 20, signal?: AbortSignal, zone?: PostZone) =>
     api.get<PostsPageResponse>('/posts', { boardId, search: keyword, zone, page, pageSize }, signal),
+  favorites: (page: number, signal?: AbortSignal) => api.get<PostsPageResponse>('/posts/favorites', { page, pageSize: 10 }, signal),
+  addFavorite: (postId: string) => api.put<void>(`/posts/${postId}/favorite`),
+  removeFavorite: (postId: string) => api.delete<void>(`/posts/${postId}/favorite`),
   likePost: (postId: string) => api.post<LikeResponse>(`/posts/${postId}/like`),
   deleteComment: (commentId: string) => api.delete<void>(`/posts/comments/${commentId}`),
   createPost: (boardId: string, payload: CreatePostPayload) =>

@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/
 import { formatDateTime } from '../../shared/lib/datetime';
 import { REVIEW_STATUS_LABELS, ZONE_LABELS } from '../../shared/lib/labels';
 import { LikeButton } from './LikeButton';
+import { FavoriteButton } from './FavoriteButton';
 import { CommentActions, PostDeleteButton } from './PostActions';
 import styles from './boards.module.css';
 
@@ -97,7 +98,7 @@ export function PostDetailPage() {
           <span className="small muted">{post.replyCount} 条回复</span>
         </div>
         <p className={styles.postContent}>{post.content}</p>
-        <div className="row"><LikeButton post={post} /><PostDeleteButton post={post} backTo={backTo} cardRef={postCard} /></div>
+        <div className="row"><LikeButton post={post} /><FavoriteButton post={post} /><PostDeleteButton post={post} backTo={backTo} cardRef={postCard} /></div>
       </article>
 
       <section className="stack">

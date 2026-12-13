@@ -52,6 +52,9 @@ export function ProfilePage() {
             <span>课程板块</span>
             <span className={styles.linkHint}>学习问答 · 闲聊分享 →</span>
           </Link>
+          <Link className={styles.linkRow} to="/me/favorites">
+            <span>我的收藏</span><span className={styles.linkHint}>收藏的课程帖子 →</span>
+          </Link>
           <Link className={styles.linkRow} to="/genie">
             <span>Genie 查询</span>
             <span className={styles.linkHint}>事实检索与概念建议 →</span>

@@ -15,7 +15,8 @@ public record PostResponse(
     DateTime CreatedAt,
     int LikeCount = 0,
     bool LikedByMe = false,
-    Guid AuthorId = default);
+    Guid AuthorId = default,
+    bool FavoritedByMe = false);
 
 public record PostsPageResponse(
     IReadOnlyList<PostResponse> Items,

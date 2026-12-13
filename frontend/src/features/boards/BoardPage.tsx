@@ -12,6 +12,7 @@ import { ZoneBadge } from '../../shared/components/Badges';
 import { formatDateTime } from '../../shared/lib/datetime';
 import { TextInput } from '../../shared/components/FormField';
 import { LikeButton } from './LikeButton';
+import { FavoriteButton } from './FavoriteButton';
 import { ZONE_LABELS } from '../../shared/lib/labels';
 import styles from './boards.module.css';
 
@@ -197,7 +198,7 @@ export function BoardPage() {
                 <span>{formatDateTime(post.createdAt)}</span>
                 {post.teachingWeek ? <span>第 {post.teachingWeek} 教学周</span> : null}
                 <span>{post.replyCount} 条回复</span>
-                <LikeButton post={post} />
+                <LikeButton post={post} /><FavoriteButton post={post} />
               </div>
             </article>
           ))}

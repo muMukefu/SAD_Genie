@@ -14,6 +14,9 @@ export function LikeButton({ post }: { post: PostResponse }) {
       ...data,
       items: data.items.map((item) => item.id === post.id ? { ...item, likedByMe, likeCount } : item),
     }));
+    client.setQueriesData<PostsPageResponse>({ queryKey: ['favoritePosts'] }, (data) => data && ({
+      ...data, items: data.items.map((item) => item.id === post.id ? { ...item, likedByMe, likeCount } : item),
+    }));
     client.setQueryData<PostDetailResponse>(['post', post.id], (data) => data && ({
       ...data, post: { ...data.post, likedByMe, likeCount },
     }));

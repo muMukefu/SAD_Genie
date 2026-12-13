@@ -380,6 +380,22 @@ dotnet test
 | POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
 | DELETE | `/api/posts/comments/{id}` | 删除评论（作者本人或管理员）；管理员删除 AI 回答等价于复核「驳回」（Design §2.4 BR10） | ✅（管理员分支待实现） |
 
+#### 3.6.1 帖子收藏（2026-12-14）
+
+收藏与点赞分别保存。所有接口需登录，仅能操作当前账号的收藏；收藏课程帖子需已加入该课程。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| PUT | `/api/posts/{postId}/favorite` | 收藏，重复请求不新增记录，返回 204 |
+| DELETE | `/api/posts/{postId}/favorite` | 取消收藏，重复请求仍返回 204 |
+| GET | `/api/posts/favorites?page=1&pageSize=10` | 我的收藏，返回 `{ items, total, page, pageSize }`，按收藏时间倒序 |
+
+帖子列表、搜索与详情的 PostResponse 新增 `favoritedByMe`，表示当前账号是否已收藏。
+
+新增 `PostFavorites` 表：`UserId`、`PostId` 为联合主键，`CreatedAt` 为 UTC 收藏时间；UserId 与 PostId 均有外键级联删除。收藏列表只返回当前仍有课程访问权限的帖子。取消收藏不改变点赞状态。
+
+数据库升级使用 `AddPostFavorites` 迁移；Development 环境启动时自动应用。
+
 ### 3.7 Genie `/api/genie`
 
 > Genie 提供同步查询和异步帖子回答。Hangfire 每 5 分钟扫描符合条件的问答帖。

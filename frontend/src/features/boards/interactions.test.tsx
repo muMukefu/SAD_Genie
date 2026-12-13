@@ -11,11 +11,13 @@ import { remindersApi } from '../../api/reminders';
 import type { CommentResponse, PostResponse } from '../../api/types';
 import { BoardPage } from './BoardPage';
 import { LikeButton } from './LikeButton';
+import { FavoriteButton } from './FavoriteButton';
+import { FavoritesPage } from './FavoritesPage';
 import { CommentActions, PostDeleteButton } from './PostActions';
 import { SettingsTab } from '../reminders/SettingsTab';
 
 vi.mock('../../app/session/SessionContext', () => ({ useSession: () => ({ session: { userId: 'u1' } }) }));
-const post: PostResponse = { id: 'p1', boardId: 'b1', authorId: 'u1', title: '数据库讨论', content: '正文', zone: 'QnA', teachingWeek: 1, replyCount: 2, authorNickname: '同学', createdAt: '2026-12-13T10:00:00Z', likeCount: 2, likedByMe: false };
+const post: PostResponse = { id: 'p1', boardId: 'b1', authorId: 'u1', title: '数据库讨论', content: '正文', zone: 'QnA', teachingWeek: 1, replyCount: 2, authorNickname: '同学', createdAt: '2026-12-13T10:00:00Z', likeCount: 2, likedByMe: false, favoritedByMe: false };
 const comment: CommentResponse = { id: 'c1', authorId: 'u1', authorNickname: '同学', isAIAnswer: false, confidence: null, reviewStatus: 'None', content: '回复', createdAt: post.createdAt, feedbackSubmitted: false };
 const settings = { quietHoursEnabled: true, quietHoursStartHour: 23, quietHoursStartMinute: 15, quietHoursEndHour: 7, quietHoursEndMinute: 30 };
 function mount(element: React.ReactElement, path = '/boards/b1') {
@@ -111,6 +113,46 @@ describe('论坛操作', () => {
     expect(remove).toHaveBeenCalledTimes(1);
     finish();
     await waitFor(() => expect(client.getQueryData(['post', 'p1'])).toBeUndefined());
+  });
+  it('收藏失败时回滚状态，等待期间防止重复提交', async () => {
+    let reject!: (error: Error) => void;
+    const add = vi.spyOn(boardsApi, 'addFavorite').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+    const client = mount(h(FavoriteButton, { post }));
+    const button = screen.getByRole('button', { name: '收藏' });
+    fireEvent.click(button);
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(true);
+    fireEvent.click(button);
+    expect(add).toHaveBeenCalledTimes(1);
+    reject(new Error('收藏失败'));
+    await screen.findByText('收藏失败');
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(false);
+  });
+  it('已收藏可取消，收藏操作不会改变点赞状态', async () => {
+    const remove = vi.spyOn(boardsApi, 'removeFavorite').mockResolvedValue(undefined);
+    const client = mount(h(FavoriteButton, { post: { ...post, favoritedByMe: true } }));
+    client.setQueryData(['post', 'p1'], { post: { ...post, favoritedByMe: true, likedByMe: true }, comments: [] });
+    fireEvent.click(screen.getByRole('button', { name: '已收藏' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('p1'));
+    await waitFor(() => expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(false));
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.likedByMe).toBe(true);
+  });
+  it('我的收藏分页，取消末页最后一条后返回有效页码', async () => {
+    let removed = false;
+    const list = vi.spyOn(boardsApi, 'favorites').mockImplementation(async (page) => ({
+      items: page === 2 && removed ? [] : [{ ...post, id: page === 2 ? 'p2' : 'p1', title: `收藏页${page}`, favoritedByMe: true }],
+      total: removed ? 10 : 11, page, pageSize: 10,
+    }));
+    vi.spyOn(boardsApi, 'removeFavorite').mockImplementation(async () => { removed = true; });
+    mount(h(FavoritesPage));
+    await screen.findByText('收藏页1');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await screen.findByText('收藏页2');
+    expect(screen.queryByText('收藏页1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '已收藏' }));
+    await screen.findByText('收藏页1');
+    expect(list).toHaveBeenCalledWith(1, expect.any(AbortSignal));
+    await waitFor(() => expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true));
   });
   it('他人的帖子和评论不显示删除按钮，即使昵称相同', () => {
     mount(h('div', null, h(PostDeleteButton, { post: { ...post, authorId: 'u2' }, backTo: '/boards/b1' }), h(CommentActions, { comment: { ...comment, authorId: 'u2' }, post, onNotice: vi.fn() })));

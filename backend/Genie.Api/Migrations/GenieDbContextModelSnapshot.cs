@@ -382,6 +382,24 @@ namespace Genie.Api.Migrations
                     b.ToTable("Posts");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.PostFavorite", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("UserId", "PostId");
+
+                    b.HasIndex("PostId");
+
+                    b.ToTable("PostFavorites");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.PostLike", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -792,6 +810,25 @@ namespace Genie.Api.Migrations
                     b.Navigation("Author");
 
                     b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.PostFavorite", b =>
+                {
+                    b.HasOne("Genie.Api.Models.Post", "Post")
+                        .WithMany()
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Post");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.PostLike", b =>

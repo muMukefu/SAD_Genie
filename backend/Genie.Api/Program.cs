@@ -101,6 +101,7 @@ builder.Services.AddScoped<GenieCommentFeedbackService>();
 builder.Services.AddScoped<GenieAgentStatsService>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
+builder.Services.AddScoped<PostFavoriteService>();
 builder.Services.AddScoped<IIcsParser, IcsParser>();
 
 // 学号密码一键抓取同济教务课表（design 功能①主路径）：会话内存缓存 24h，密码不落盘
