@@ -33,7 +33,7 @@ export function ConfirmDialog({
   }, [open]);
 
   return (
-    <dialog ref={ref} className={styles.dialog} onCancel={onCancel} onClose={() => open && onCancel()}>
+    <dialog ref={ref} className={styles.dialog} onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }} onClose={() => open && onCancel()}>
       <div className={styles.dialogBody}>
         <h2 className="section-title">{title}</h2>
         <p className="muted">{description}</p>

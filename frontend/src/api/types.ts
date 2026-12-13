@@ -90,7 +90,23 @@ export interface HomeTimelineResponse {
   nextClass: NextClassResponse | null;
 }
 
+export interface LikeResponse {
+  liked: boolean;
+  likeCount: number;
+}
+
+export interface ReminderSettings {
+  quietHoursEnabled: boolean;
+  quietHoursStartHour: number;
+  quietHoursStartMinute: number;
+  quietHoursEndHour: number;
+  quietHoursEndMinute: number;
+}
+
 export interface PostResponse {
+  authorId: string;
+  likeCount: number;
+  likedByMe: boolean;
   id: string;
   boardId: string;
   title: string;
@@ -110,6 +126,9 @@ export interface PostsPageResponse {
 }
 
 export interface CommentResponse {
+  authorId: string | null;
+  isGenieGuidance?: boolean;
+  feedbackSubmitted: boolean;
   id: string;
   authorNickname: string | null;
   isAIAnswer: boolean;

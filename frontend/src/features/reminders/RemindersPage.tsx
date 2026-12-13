@@ -16,9 +16,10 @@ import {
   TODO_TYPE_LABELS,
   TODO_TYPE_OPTIONS,
 } from '../../shared/lib/labels';
+import { SettingsTab } from './SettingsTab';
 import styles from './reminders.module.css';
 
-type Tab = 'pending' | 'rules' | 'logs';
+type Tab = 'pending' | 'rules' | 'logs' | 'settings';
 
 const SNOOZE_OPTIONS = [10, 30, 60, 1440];
 
@@ -301,6 +302,7 @@ export function RemindersPage() {
     { key: 'pending', label: '待发送' },
     { key: 'rules', label: '规则' },
     { key: 'logs', label: '历史' },
+    { key: 'settings', label: '设置' },
   ];
 
   return (
@@ -330,6 +332,7 @@ export function RemindersPage() {
       {tab === 'pending' ? <PendingTab /> : null}
       {tab === 'rules' ? <RulesTab /> : null}
       {tab === 'logs' ? <LogsTab /> : null}
+      {tab === 'settings' ? <SettingsTab /> : null}
     </div>
   );
 }

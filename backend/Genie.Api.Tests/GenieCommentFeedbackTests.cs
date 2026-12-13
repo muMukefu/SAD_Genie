@@ -36,6 +36,12 @@ public class GenieCommentFeedbackTests
             Assert.Equal(index == threshold, state.IsHidden);
             var detail = await board.GetPostAsync(author.Id, post.Id, Ct);
             Assert.Equal(index < threshold, detail!.Comments.Any(comment => comment.Id == answer.Id));
+            if (index < threshold)
+            {
+                var voterView = await board.GetPostAsync(voter.Id, post.Id, Ct);
+                Assert.True(voterView!.Comments.Single(comment => comment.Id == answer.Id).FeedbackSubmitted);
+                Assert.False(detail.Comments.Single(comment => comment.Id == answer.Id).FeedbackSubmitted);
+            }
             Assert.Equal(threshold == 1 ? 1 : 0, detail.Comments.Count(comment => comment.IsGenieGuidance));
         }
 

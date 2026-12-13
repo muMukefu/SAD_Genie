@@ -41,6 +41,7 @@ public class BoardTests
         Assert.Equal(2, page!.Total);
         Assert.Equal(2, page.Items.Count);
         Assert.All(page.Items, post => Assert.Equal(user.Nickname, post.AuthorNickname));
+        Assert.All(page.Items, post => Assert.Equal(user.Id, post.AuthorId));
         Assert.Equal("第三次作业讨论", page.Items[0].Title); // 按时间倒序
     }
 
@@ -54,10 +55,14 @@ public class BoardTests
             new CreateCommentRequest { Content = "可以结合依赖注入理解。" }, CancellationToken.None);
 
         Assert.Equal(user.Nickname, comment.AuthorNickname);
+        Assert.Equal(user.Id, comment.AuthorId);
         var detail = await boards.GetPostAsync(user.Id, post.Id, CancellationToken.None);
         Assert.NotNull(detail);
         Assert.Equal(1, detail!.Post.ReplyCount);
         Assert.Single(detail.Comments);
+        Assert.Equal(user.Id, detail.Post.AuthorId);
+        Assert.Equal(user.Id, detail.Comments[0].AuthorId);
+        Assert.False(detail.Comments[0].FeedbackSubmitted);
         Assert.Contains("依赖注入", detail.Comments[0].Content);
 
         var updated = await db.Posts.AsNoTracking().SingleAsync(item => item.Id == post.Id);

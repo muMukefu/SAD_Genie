@@ -62,7 +62,7 @@ public class BoardService : IBoardService
             .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
                 _db.PostLikes.Count(like => like.PostId == post.Id),
-                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId)))
+                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
@@ -91,7 +91,7 @@ public class BoardService : IBoardService
         return await _db.Posts.AsNoTracking()
             .Where(item => item.Id == post.Id)
             .Select(item => new PostResponse(item.Id, item.BoardId, item.Title, item.Content, item.Zone,
-                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false))
+                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId))
             .SingleAsync(cancellationToken);
     }
 
@@ -102,7 +102,7 @@ public class BoardService : IBoardService
             .Where(item => item.Id == postId)
             .Select(item => new
             {
-                item.Id, item.BoardId, item.Title, item.Content, item.Zone, item.TeachingWeek, item.ReplyCount,
+                item.Id, item.AuthorId, item.BoardId, item.Title, item.Content, item.Zone, item.TeachingWeek, item.ReplyCount,
                 AuthorNickname = item.Author.Nickname, item.CreatedAt,
                 item.Board.CourseOfferingId,
                 LikeCount = _db.PostLikes.Count(like => like.PostId == item.Id),
@@ -128,6 +128,8 @@ public class BoardService : IBoardService
             .Select(comment => new
             {
                 comment.Id,
+                comment.AuthorId,
+                FeedbackSubmitted = _db.GenieCommentFeedbacks.Any(feedback => feedback.CommentId == comment.Id && feedback.UserId == userId),
                 AuthorNickname = comment.Author != null ? comment.Author.Nickname : null,
                 comment.IsAIAnswer,
                 comment.IsGenieGuidance,
@@ -142,11 +144,11 @@ public class BoardService : IBoardService
         return new PostDetailResponse(
             new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt,
-                post.LikeCount, post.LikedByMe),
+                post.LikeCount, post.LikedByMe, post.AuthorId),
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
-                ReadCitations(comment.AISources))).ToList());
+                ReadCitations(comment.AISources), comment.AuthorId, comment.FeedbackSubmitted)).ToList());
     }
 
     public async Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
@@ -177,7 +179,7 @@ public class BoardService : IBoardService
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
                 .SingleAsync(cancellationToken)),
-            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt);
+            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt, AuthorId: userId);
     }
 
     public async Task<bool> DeletePostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
@@ -214,7 +216,7 @@ public class BoardService : IBoardService
             .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
                 _db.PostLikes.Count(like => like.PostId == post.Id),
-                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId)))
+                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);

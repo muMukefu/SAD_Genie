@@ -9,12 +9,15 @@ import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
 import { formatDateTime } from '../../shared/lib/datetime';
 import { REVIEW_STATUS_LABELS, ZONE_LABELS } from '../../shared/lib/labels';
+import { LikeButton } from './LikeButton';
+import { CommentActions, PostDeleteButton } from './PostActions';
 import styles from './boards.module.css';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams();
   const queryClient = useQueryClient();
   const [content, setContent] = useState('');
+  const [notice, setNotice] = useState('');
   const [commentError, setCommentError] = useState<unknown>(null);
 
   const query = useQuery({
@@ -84,6 +87,7 @@ export function PostDetailPage() {
         backLabel="返回板块"
       />
 
+      {notice ? <p role="status">{notice}</p> : null}
       <article className="card stack">
         <div className="row">
           <ZoneBadge zone={post.zone} />
@@ -92,6 +96,7 @@ export function PostDetailPage() {
           <span className="small muted">{post.replyCount} 条回复</span>
         </div>
         <p className={styles.postContent}>{post.content}</p>
+        <div className="row"><LikeButton post={post} /><PostDeleteButton post={post} backTo={backTo} /></div>
       </article>
 
       <section className="stack">
@@ -113,6 +118,7 @@ export function PostDetailPage() {
                 <span>{formatDateTime(comment.createdAt)}</span>
               </div>
               <p className={styles.commentBody}>{comment.content}</p>
+              <CommentActions comment={comment} post={post} onNotice={setNotice} />
               {comment.isAIAnswer ? (
                 <p className="small muted">AI 回答仅供参考，来源为同学分享，请自行核实。</p>
               ) : null}
