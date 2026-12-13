@@ -23,8 +23,8 @@ export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse
       const card = cardRef?.current;
       if (card?.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
         const animation = card.animate(
-          [{ opacity: 1 }, { opacity: 0 }],
-          { duration: 180, easing: 'ease-out', fill: 'forwards' },
+          [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.98)' }],
+          { duration: 160, easing: 'ease-out', fill: 'forwards' },
         );
         await animation.finished.catch(() => undefined);
       }

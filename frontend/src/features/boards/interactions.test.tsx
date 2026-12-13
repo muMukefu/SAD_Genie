@@ -106,7 +106,7 @@ describe('论坛操作', () => {
     const client = mount(h('article', { ref: cardRef }, h(PostDeleteButton, { post, backTo: '/boards/b1', cardRef })), '/posts/p1');
     fireEvent.click(screen.getByRole('button', { name: '删除帖子' }));
     fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child')!);
-    await waitFor(() => expect(animate).toHaveBeenCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' }));
+    await waitFor(() => expect(animate).toHaveBeenCalledWith([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.98)' }], { duration: 160, easing: 'ease-out', fill: 'forwards' }));
     expect(client.getQueryData(['post', 'p1'])).toBeDefined();
     expect(remove).toHaveBeenCalledTimes(1);
     finish();
