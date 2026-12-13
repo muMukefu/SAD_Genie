@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
@@ -24,6 +24,8 @@ export function BoardPage() {
   const [draft, setDraft] = useState(keyword);
   const requestedPage = Number(searchParams.get('page') ?? 1);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
+  const firstPost = useRef<HTMLElement>(null);
+  const scrollTarget = useRef<string | null>(null);
   const zone: PostZone = searchParams.get('zone') === 'Casual' ? 'Casual' : 'QnA';
 
   const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal) });
@@ -56,7 +58,19 @@ export function BoardPage() {
     }, { replace: true });
   }, [posts.data, page, pageCount, setSearchParams]);
 
-  function goToPage(nextPage: number) {
+  useLayoutEffect(() => {
+    const key = JSON.stringify([boardId, zone, keyword, page]);
+    if (!posts.isSuccess || scrollTarget.current !== key) return;
+    firstPost.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    scrollTarget.current = null;
+  }, [boardId, zone, keyword, page, posts.isSuccess, posts.data]);
+
+  function goToPage(nextPage: number, scrollToFirst = false) {
+    if (nextPage === page) {
+      if (scrollToFirst) firstPost.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
+      return;
+    }
+    scrollTarget.current = scrollToFirst ? JSON.stringify([boardId, zone, keyword, nextPage]) : null;
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (nextPage === 1) next.delete('page');
@@ -170,8 +184,8 @@ export function BoardPage() {
 
       {items.length > 0 ? (
         <div className="stack">
-          {items.map((post) => (
-            <article key={post.id} className={styles.postCard}>
+          {items.map((post, index) => (
+            <article key={post.id} ref={index === 0 ? firstPost : undefined} className={styles.postCard}>
               <div className="row-between">
                 <Link className={styles.postTitle} to={`/posts/${post.id}`}>
                   {post.title}
@@ -199,10 +213,10 @@ export function BoardPage() {
                 {index > 0 && number - pageNumbers[index - 1] > 1 ? <span aria-hidden="true">…</span> : null}
                 <Button size="sm" variant={number === page ? 'primary' : 'secondary'}
                   aria-label={`第 ${number} 页`} aria-current={number === page ? 'page' : undefined}
-                  onClick={() => goToPage(number)}>{number}</Button>
+                  onClick={() => goToPage(number, true)}>{number}</Button>
               </span>
             ))}
-            <Button size="sm" variant="secondary" disabled={page >= pageCount} onClick={() => goToPage(page + 1)}>下一页</Button>
+            <Button size="sm" variant="secondary" disabled={page >= pageCount} onClick={() => goToPage(page + 1, true)}>下一页</Button>
           </div>
         </nav>
       ) : null}
