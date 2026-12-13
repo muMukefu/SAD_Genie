@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
 import { coursesApi } from '../../api/courses';
 import { ApiError } from '../../api/client';
-import type { PostResponse, PostZone } from '../../api/types';
+import type { PostZone } from '../../api/types';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../shared/components/States';
@@ -22,43 +22,55 @@ export function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const keyword = searchParams.get('search')?.trim() ?? '';
   const [draft, setDraft] = useState(keyword);
+  const requestedPage = Number(searchParams.get('page') ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
   const zone: PostZone = searchParams.get('zone') === 'Casual' ? 'Casual' : 'QnA';
 
   const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal) });
   const course = courses.data?.find((item) => item.boardId === boardId);
 
-  const posts = useInfiniteQuery({
-    queryKey: ['boardPosts', boardId, zone, keyword],
-    queryFn: ({ pageParam, signal }) => keyword
-      ? boardsApi.searchPosts(boardId, keyword, pageParam, 10, signal)
-      : boardsApi.posts(boardId, zone, pageParam, 10, signal),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) =>
-      lastPage.page * lastPage.pageSize < lastPage.total ? lastPage.page + 1 : undefined,
+  const posts = useQuery({
+    queryKey: ['boardPosts', boardId, zone, keyword, page],
+    queryFn: ({ signal }) => keyword
+      ? boardsApi.searchPosts(boardId, keyword, page, 10, signal)
+      : boardsApi.posts(boardId, zone, page, 10, signal),
     enabled: Boolean(boardId),
   });
+  const items = posts.data?.items ?? [];
+  const total = posts.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / 10));
+  const pageNumbers = Array.from(new Set([
+    1,
+    ...Array.from({ length: 5 }, (_, index) => page - 2 + index).filter((value) => value >= 1 && value <= pageCount),
+    pageCount,
+  ])).sort((left, right) => left - right);
 
-  // 追加分页时按帖子 ID 去重。
-  const items = useMemo(() => {
-    const seen = new Set<string>();
-    const list: PostResponse[] = [];
-    for (const page of posts.data?.pages ?? []) {
-      for (const post of page.items) {
-        if (seen.has(post.id)) continue;
-        seen.add(post.id);
-        list.push(post);
-      }
-    }
-    return list;
-  }, [posts.data]);
+  // Deleting the last post on a page may reduce the page count.
+  useEffect(() => {
+    if (!posts.data || page <= pageCount) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (pageCount === 1) next.delete('page');
+      else next.set('page', String(pageCount));
+      return next;
+    }, { replace: true });
+  }, [posts.data, page, pageCount, setSearchParams]);
 
-  const total = posts.data?.pages[0]?.total ?? 0;
+  function goToPage(nextPage: number) {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextPage === 1) next.delete('page');
+      else next.set('page', String(nextPage));
+      return next;
+    });
+  }
   const forbidden = posts.error instanceof ApiError && posts.error.status === 401;
 
   function switchZone(next: PostZone) {
     setSearchParams((prev) => {
       const nextParams = new URLSearchParams(prev);
       nextParams.set('zone', next);
+      nextParams.delete('page');
       return nextParams;
     });
   }
@@ -82,6 +94,7 @@ export function BoardPage() {
         event.preventDefault();
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev);
+          next.delete('page');
           if (draft.trim()) next.set('search', draft.trim());
           else next.delete('search');
           return next;
@@ -93,13 +106,13 @@ export function BoardPage() {
             onChange={(event) => {
               setDraft(event.target.value);
               if (!event.target.value.trim()) setSearchParams((prev) => {
-                const next = new URLSearchParams(prev); next.delete('search'); return next;
+                const next = new URLSearchParams(prev); next.delete('search'); next.delete('page'); return next;
               });
             }} />
           <Button type="submit" size="sm">搜索</Button>
           {keyword ? <Button size="sm" variant="secondary" onClick={() => {
             setDraft(''); setSearchParams((prev) => {
-              const next = new URLSearchParams(prev); next.delete('search'); return next;
+              const next = new URLSearchParams(prev); next.delete('search'); next.delete('page'); return next;
             });
           }}>清空搜索</Button> : null}
         </div>
@@ -174,19 +187,24 @@ export function BoardPage() {
               </div>
             </article>
           ))}
-          {posts.hasNextPage ? (
-            <div className={styles.loadMore}>
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={posts.isFetchingNextPage}
-                onClick={() => void posts.fetchNextPage()}
-              >
-                加载更多
-              </Button>
-            </div>
-          ) : null}
         </div>
+      ) : null}
+      {posts.isSuccess && total > 0 ? (
+        <nav className="stack" aria-label="帖子分页">
+          <p className="small muted" role="status">第 {page} / {pageCount} 页 · 共 {total} 条 · 每页 10 条</p>
+          <div className="row">
+            <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => goToPage(page - 1)}>上一页</Button>
+            {pageNumbers.map((number, index) => (
+              <span key={number} className="row">
+                {index > 0 && number - pageNumbers[index - 1] > 1 ? <span aria-hidden="true">…</span> : null}
+                <Button size="sm" variant={number === page ? 'primary' : 'secondary'}
+                  aria-label={`第 ${number} 页`} aria-current={number === page ? 'page' : undefined}
+                  onClick={() => goToPage(number)}>{number}</Button>
+              </span>
+            ))}
+            <Button size="sm" variant="secondary" disabled={page >= pageCount} onClick={() => goToPage(page + 1)}>下一页</Button>
+          </div>
+        </nav>
       ) : null}
     </div>
   );

@@ -44,7 +44,14 @@ describe('论坛操作', () => {
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
     await screen.findByText('搜索结果1');
     expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal));
-    fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await screen.findByText('搜索结果2');
+    expect(screen.queryByText('搜索结果1')).toBeNull();
+    expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+    await screen.findByText('搜索结果1');
+    expect(screen.getByRole('button', { name: '上一页' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '第 2 页' }));
     await screen.findByText('搜索结果2');
     expect(search).toHaveBeenCalledWith('b1', '事务', 2, 10, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: '清空搜索' }));

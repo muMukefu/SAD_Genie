@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
 import type { PostDetailResponse, PostResponse, PostsPageResponse } from '../../api/types';
 import { Button } from '../../shared/components/Button';
@@ -9,10 +9,9 @@ export function LikeButton({ post }: { post: PostResponse }) {
   const client = useQueryClient();
   const busy = useRef(false);
   const patch = (likedByMe: boolean, likeCount: number) => {
-    client.setQueriesData<InfiniteData<PostsPageResponse>>({ queryKey: ['boardPosts', post.boardId] }, (data) => data && ({
+    client.setQueriesData<PostsPageResponse>({ queryKey: ['boardPosts', post.boardId] }, (data) => data && ({
       ...data,
-      pages: data.pages.map((page) => ({ ...page, items: page.items.map((item) =>
-        item.id === post.id ? { ...item, likedByMe, likeCount } : item) })),
+      items: data.items.map((item) => item.id === post.id ? { ...item, likedByMe, likeCount } : item),
     }));
     client.setQueryData<PostDetailResponse>(['post', post.id], (data) => data && ({
       ...data, post: { ...data.post, likedByMe, likeCount },
