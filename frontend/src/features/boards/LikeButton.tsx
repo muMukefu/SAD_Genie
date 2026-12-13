@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
 import type { PostDetailResponse, PostResponse, PostsPageResponse } from '../../api/types';
@@ -9,6 +9,9 @@ import styles from './boards.module.css';
 export function LikeButton({ post }: { post: PostResponse }) {
   const client = useQueryClient();
   const busy = useRef(false);
+  const [phase, setPhase] = useState<'idle' | 'white' | 'reveal'>('idle');
+  const [previousVisual, setPreviousVisual] = useState(post);
+  const visual = phase === 'white' ? previousVisual : post;
   const patch = (likedByMe: boolean, likeCount: number) => {
     client.setQueriesData<PostsPageResponse>({ queryKey: ['boardPosts', post.boardId] }, (data) => data && ({
       ...data,
@@ -35,12 +38,19 @@ export function LikeButton({ post }: { post: PostResponse }) {
     },
     onSettled: () => { busy.current = false; },
   });
+  const pending = mutation.isPending || phase !== 'idle';
   return <span>
-    <Button size="sm" variant={post.likedByMe ? 'primary' : 'secondary'}
-      className={styles.likeButton} aria-pressed={post.likedByMe}
-      aria-disabled={mutation.isPending} aria-busy={mutation.isPending || undefined}
-      onClick={() => { if (!busy.current) { busy.current = true; mutation.mutate(); } }}>
-      {post.likedByMe ? '已赞' : '点赞'} · {post.likeCount}
+    <Button size="sm" variant={visual.likedByMe ? 'primary' : 'secondary'}
+      className={`${styles.likeButton} ${phase === 'white' ? styles.likeToWhite : phase === 'reveal' ? styles.likeReveal : ''}`} aria-pressed={post.likedByMe}
+      aria-disabled={pending} aria-busy={pending || undefined}
+      onAnimationEnd={(event) => {
+        if (event.target !== event.currentTarget) return;
+        setPhase((current) => current === 'white' ? 'reveal' : 'idle');
+      }}
+      onClick={() => { if (!busy.current && phase === 'idle') {
+        busy.current = true; setPreviousVisual(post); setPhase('white'); mutation.mutate();
+      } }}>
+      {visual.likedByMe ? '已赞' : '点赞'} · {visual.likeCount}
     </Button>
     <InlineError error={mutation.error} />
   </span>;

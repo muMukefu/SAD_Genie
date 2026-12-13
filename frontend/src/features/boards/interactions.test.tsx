@@ -82,6 +82,22 @@ describe('论坛操作', () => {
     await screen.findByText('网络失败');
     expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post).toMatchObject({ likeCount: 2, likedByMe: false });
   });
+  it('点赞先淡成白色，再显示新状态，动画结束前禁止再次提交', async () => {
+    vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
+    vi.spyOn(boardsApi, 'posts').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 10 });
+    const like = vi.spyOn(boardsApi, 'likePost').mockResolvedValue({ liked: true, likeCount: 3 });
+    mount(h(BoardPage));
+    const button = await screen.findByRole('button', { name: '点赞 · 2' });
+    fireEvent.click(button);
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
+    expect(button.textContent).toContain('点赞 · 2');
+    fireEvent.click(button);
+    expect(like).toHaveBeenCalledTimes(1);
+    fireEvent.animationEnd(button);
+    expect(button.textContent).toContain('已赞 · 3');
+    fireEvent.animationEnd(button);
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
+  });
   it('他人的帖子和评论不显示删除按钮，即使昵称相同', () => {
     mount(h('div', null, h(PostDeleteButton, { post: { ...post, authorId: 'u2' }, backTo: '/boards/b1' }), h(CommentActions, { comment: { ...comment, authorId: 'u2' }, post, onNotice: vi.fn() })));
     expect(screen.queryByRole('button', { name: '删除帖子' })).toBeNull();
