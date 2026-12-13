@@ -36,17 +36,17 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe('论坛操作', () => {
   it('搜索整门课程，翻页沿用关键词，清空后恢复分区列表', async () => {
     vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
-    const normal = vi.spyOn(boardsApi, 'posts').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 20 });
-    const search = vi.spyOn(boardsApi, 'searchPosts').mockImplementation(async (_id, _keyword, page) => ({ items: [{ ...post, id: `s${page}`, title: `搜索结果${page}` }], total: 21, page, pageSize: 20 }));
+    const normal = vi.spyOn(boardsApi, 'posts').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 10 });
+    const search = vi.spyOn(boardsApi, 'searchPosts').mockImplementation(async (_id, _keyword, page) => ({ items: [{ ...post, id: `s${page}`, title: `搜索结果${page}` }], total: 11, page, pageSize: 10 }));
     mount(h(BoardPage));
     await screen.findByText(post.title);
     fireEvent.change(screen.getByLabelText('搜索本课程帖子（问答与闲聊）'), { target: { value: '事务' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
     await screen.findByText('搜索结果1');
-    expect(search).toHaveBeenCalledWith('b1', '事务', 1, 20, expect.any(AbortSignal));
+    expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
     await screen.findByText('搜索结果2');
-    expect(search).toHaveBeenCalledWith('b1', '事务', 2, 20, expect.any(AbortSignal));
+    expect(search).toHaveBeenCalledWith('b1', '事务', 2, 10, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: '清空搜索' }));
     await screen.findByText(post.title);
     expect(normal).toHaveBeenCalled();

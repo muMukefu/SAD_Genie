@@ -30,8 +30,8 @@ export function BoardPage() {
   const posts = useInfiniteQuery({
     queryKey: ['boardPosts', boardId, zone, keyword],
     queryFn: ({ pageParam, signal }) => keyword
-      ? boardsApi.searchPosts(boardId, keyword, pageParam, 20, signal)
-      : boardsApi.posts(boardId, zone, pageParam, 20, signal),
+      ? boardsApi.searchPosts(boardId, keyword, pageParam, 10, signal)
+      : boardsApi.posts(boardId, zone, pageParam, 10, signal),
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.page * lastPage.pageSize < lastPage.total ? lastPage.page + 1 : undefined,
