@@ -24,7 +24,7 @@ export function BoardPage() {
   const [draft, setDraft] = useState(keyword);
   const requestedPage = Number(searchParams.get('page') ?? 1);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
-  const firstPost = useRef<HTMLElement>(null);
+  const zoneControls = useRef<HTMLDivElement>(null);
   const scrollTarget = useRef<string | null>(null);
   const zone: PostZone = searchParams.get('zone') === 'Casual' ? 'Casual' : 'QnA';
 
@@ -61,16 +61,16 @@ export function BoardPage() {
   useLayoutEffect(() => {
     const key = JSON.stringify([boardId, zone, keyword, page]);
     if (!posts.isSuccess || scrollTarget.current !== key) return;
-    firstPost.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    zoneControls.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
     scrollTarget.current = null;
   }, [boardId, zone, keyword, page, posts.isSuccess, posts.data]);
 
-  function goToPage(nextPage: number, scrollToFirst = false) {
+  function goToPage(nextPage: number, scrollToZone = false) {
     if (nextPage === page) {
-      if (scrollToFirst) firstPost.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
+      if (scrollToZone) zoneControls.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
       return;
     }
-    scrollTarget.current = scrollToFirst ? JSON.stringify([boardId, zone, keyword, nextPage]) : null;
+    scrollTarget.current = scrollToZone ? JSON.stringify([boardId, zone, keyword, nextPage]) : null;
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (nextPage === 1) next.delete('page');
@@ -132,7 +132,7 @@ export function BoardPage() {
         </div>
         {keyword ? <p className="small muted">“{keyword}”的搜索结果，包含问答与闲聊两个分区。</p> : null}
       </form>
-      <div className="row-between">
+      <div ref={zoneControls} className={`row-between ${styles.zoneControls}`}>
         <div className="row" role="tablist" aria-label="板块分区">
           {(['QnA', 'Casual'] as PostZone[]).map((item) => (
             <button
@@ -184,8 +184,8 @@ export function BoardPage() {
 
       {items.length > 0 ? (
         <div className="stack">
-          {items.map((post, index) => (
-            <article key={post.id} ref={index === 0 ? firstPost : undefined} className={styles.postCard}>
+          {items.map((post) => (
+            <article key={post.id} className={styles.postCard}>
               <div className="row-between">
                 <Link className={styles.postTitle} to={`/posts/${post.id}`}>
                   {post.title}

@@ -50,6 +50,8 @@ describe('论坛操作', () => {
     await screen.findByText('搜索结果2');
     expect(screen.queryByText('搜索结果1')).toBeNull();
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    const target = vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts[0] as HTMLElement;
+    expect(target.contains(screen.getByRole('tab', { name: '学习问答' }))).toBe(true);
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'instant', block: 'start' });
     expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));

@@ -4,8 +4,11 @@
   gap: 8px;
 }
 
-.postCard {
+.zoneControls {
   scroll-margin-top: 80px;
+}
+
+.postCard {
   display: flex;
   flex-direction: column;
   gap: 8px;
