@@ -17,6 +17,11 @@ public interface ICourseService
     Task<bool> IsEnrolledAsync(Guid userId, Guid courseId, CancellationToken cancellationToken);
     Task<CourseResponse?> ConfirmAsync(Guid userId, Guid courseId, CancellationToken cancellationToken);
     Task<IReadOnlyList<CourseScheduleResponse>?> GetScheduleAsync(Guid userId, Guid courseId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CourseScheduleResponse>?> AddSchedulesAsync(Guid userId, Guid courseId, AddSchedulesRequest request,
+        CancellationToken cancellationToken);
+    Task<CourseScheduleResponse?> UpdateScheduleAsync(Guid userId, Guid courseId, Guid scheduleId,
+        WeekScheduleInput input, CancellationToken cancellationToken);
+    Task<bool> DeleteScheduleAsync(Guid userId, Guid courseId, Guid scheduleId, CancellationToken cancellationToken);
     Task<CourseResponse?> UpdateAsync(Guid userId, Guid courseId, UpdateCourseRequest request, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(Guid userId, Guid courseId, CancellationToken cancellationToken);
     Task<IcsImportPreviewResponse> PreviewIcsImportAsync(Guid userId, string icsText, string source,
@@ -65,8 +70,20 @@ public class CourseService : ICourseService
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// 手动新建课程：课程信息与排课安排一次性写入。
+    /// - 排课至少一条：课表按排课渲染，没有排课的课程在课表上不可见；
+    /// - 排课做「全周」冲突校验（不再依赖某一基准周），与本人已有课表或本批录入项有真实重叠即拒绝；
+    /// - 课程仍为 Pending（BR1），确认后才生成板块、触发提醒。
+    /// </summary>
     public async Task<CourseResponse> CreateAsync(Guid userId, CreateCourseRequest request, CancellationToken cancellationToken)
     {
+        if (request.Schedules.Count == 0)
+            throw new DomainException("请至少添加一条排课");
+
+        var normalized = NormalizeScheduleInputs(request.Schedules);
+        await EnsureNoConflictsAsync(userId, normalized, null, cancellationToken);
+
         var course = new CourseOffering
         {
             Name = request.Name.Trim(),
@@ -85,6 +102,23 @@ public class CourseService : ICourseService
         };
 
         _db.AddRange(course, enrollment);
+
+        foreach (var (s, customWeeks) in normalized)
+        {
+            _db.CourseSchedules.Add(new CourseSchedule
+            {
+                CourseOffering = course,
+                DayOfWeek = s.DayOfWeek,
+                StartPeriod = s.StartPeriod,
+                EndPeriod = s.EndPeriod,
+                StartWeek = s.StartWeek,
+                EndWeek = s.EndWeek,
+                WeekPattern = s.WeekPattern,
+                CustomWeeks = customWeeks,
+                Classroom = string.IsNullOrWhiteSpace(s.Classroom) ? null : s.Classroom.Trim()
+            });
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
 
         // Pending 阶段尚无板块，BoardId 返回空；确认后由 ConfirmAsync 生成。
@@ -205,6 +239,94 @@ public class CourseService : ICourseService
                 s.StartWeek, s.EndWeek, s.WeekPattern, s.CustomWeeks, s.Classroom))
             .ToListAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// 追加排课（全周冲突校验）：一次可提交多条，与本人已有课表或同批录入项有真实时间重叠即拒绝。
+    /// 返回 null 表示课程不存在或未选课。
+    /// </summary>
+    public async Task<IReadOnlyList<CourseScheduleResponse>?> AddSchedulesAsync(
+        Guid userId, Guid courseId, AddSchedulesRequest request, CancellationToken cancellationToken)
+    {
+        if (!await IsEnrolledAsync(userId, courseId, cancellationToken))
+            return null;
+
+        if (request.Schedules.Count == 0)
+            throw new DomainException("没有可录入的排课");
+
+        var normalized = NormalizeScheduleInputs(request.Schedules);
+        await EnsureNoConflictsAsync(userId, normalized, null, cancellationToken);
+
+        var entities = normalized.Select(item => new CourseSchedule
+        {
+            CourseOfferingId = courseId,
+            DayOfWeek = item.Input.DayOfWeek,
+            StartPeriod = item.Input.StartPeriod,
+            EndPeriod = item.Input.EndPeriod,
+            StartWeek = item.Input.StartWeek,
+            EndWeek = item.Input.EndWeek,
+            WeekPattern = item.Input.WeekPattern,
+            CustomWeeks = item.CustomWeeks,
+            Classroom = string.IsNullOrWhiteSpace(item.Input.Classroom) ? null : item.Input.Classroom.Trim()
+        }).ToList();
+
+        _db.CourseSchedules.AddRange(entities);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return entities.Select(ToScheduleResponse).ToList();
+    }
+
+    /// <summary>
+    /// 修改单条排课（整体覆盖该时间槽）。冲突校验排除这条排课自身，改时间不会与自己冲突。
+    /// 返回 null 表示未选课、课程不存在或排课不属于该课程。
+    /// </summary>
+    public async Task<CourseScheduleResponse?> UpdateScheduleAsync(
+        Guid userId, Guid courseId, Guid scheduleId, WeekScheduleInput input, CancellationToken cancellationToken)
+    {
+        if (!await IsEnrolledAsync(userId, courseId, cancellationToken))
+            return null;
+
+        var schedule = await _db.CourseSchedules
+            .FirstOrDefaultAsync(s => s.Id == scheduleId && s.CourseOfferingId == courseId, cancellationToken);
+        if (schedule is null)
+            return null;
+
+        var normalized = NormalizeScheduleInputs(new[] { input });
+        await EnsureNoConflictsAsync(userId, normalized, scheduleId, cancellationToken);
+
+        var (item, customWeeks) = normalized[0];
+        schedule.DayOfWeek = item.DayOfWeek;
+        schedule.StartPeriod = item.StartPeriod;
+        schedule.EndPeriod = item.EndPeriod;
+        schedule.StartWeek = item.StartWeek;
+        schedule.EndWeek = item.EndWeek;
+        schedule.WeekPattern = item.WeekPattern;
+        schedule.CustomWeeks = customWeeks;
+        schedule.Classroom = string.IsNullOrWhiteSpace(item.Classroom) ? null : item.Classroom.Trim();
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return ToScheduleResponse(schedule);
+    }
+
+    /// <summary>删除单条排课。返回 false 表示未选课、课程不存在或排课不属于该课程。</summary>
+    public async Task<bool> DeleteScheduleAsync(
+        Guid userId, Guid courseId, Guid scheduleId, CancellationToken cancellationToken)
+    {
+        if (!await IsEnrolledAsync(userId, courseId, cancellationToken))
+            return false;
+
+        var schedule = await _db.CourseSchedules
+            .FirstOrDefaultAsync(s => s.Id == scheduleId && s.CourseOfferingId == courseId, cancellationToken);
+        if (schedule is null)
+            return false;
+
+        _db.CourseSchedules.Remove(schedule);
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private static CourseScheduleResponse ToScheduleResponse(CourseSchedule schedule)
+        => new(schedule.Id, schedule.DayOfWeek, schedule.StartPeriod, schedule.EndPeriod,
+            schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks, schedule.Classroom);
 
     /// <summary>
     /// 更新课程（部分更新）：仅已选课成员可操作；null/空白字段不修改。
@@ -510,9 +632,133 @@ public class CourseService : ICourseService
     }
 
     /// <summary>
+    /// 逐条校验并规范化排课输入：自定义周次去重排序并限定在起止周内。
+    /// 非法时抛 <see cref="DomainException"/>，校验口径与手动按周录入排课一致。
+    /// </summary>
+    private static List<(WeekScheduleInput Input, string? CustomWeeks)> NormalizeScheduleInputs(
+        IReadOnlyList<WeekScheduleInput> schedules)
+    {
+        var normalized = new List<(WeekScheduleInput Input, string? CustomWeeks)>();
+        for (int i = 0; i < schedules.Count; i++)
+        {
+            var s = schedules[i];
+            string label = $"第 {i + 1} 条排课";
+            if (s.DayOfWeek < 1 || s.DayOfWeek > 7)
+                throw new DomainException($"{label}：星期必须在 1-7 之间");
+            if (s.StartPeriod < 1 || s.StartPeriod > 20 || s.EndPeriod < 1 || s.EndPeriod > 20
+                || s.StartPeriod > s.EndPeriod)
+                throw new DomainException($"{label}：节次必须在 1-20 之间且起止节合法");
+            if (s.StartWeek < 1 || s.StartWeek > 30 || s.EndWeek < 1 || s.EndWeek > 30
+                || s.StartWeek > s.EndWeek)
+                throw new DomainException($"{label}：周次必须在 1-30 之间且起止周合法");
+            if (!Enum.IsDefined(typeof(WeekPattern), s.WeekPattern))
+                throw new DomainException($"{label}：周次模式不合法");
+
+            string? customWeeks = null;
+            if (s.WeekPattern == WeekPattern.Custom)
+            {
+                var weeks = ParseCustomWeeks(s.CustomWeeks);
+                if (weeks.Count == 0)
+                    throw new DomainException($"{label}：自定义周模式下必须填写自定义周次（如 1,3,5）");
+                if (weeks.Any(w => w < s.StartWeek || w > s.EndWeek))
+                    throw new DomainException($"{label}：自定义周次必须落在第 {s.StartWeek}-{s.EndWeek} 周区间内");
+                customWeeks = string.Join(",", weeks);
+            }
+            normalized.Add((s, customWeeks));
+        }
+        return normalized;
+    }
+
+    /// <summary>
+    /// 全周冲突校验：与本人已有课表、以及本批录入项之间，只要存在共同生效的教学周
+    /// 且星期相同、节次重叠就抛 <see cref="DomainException"/>。
+    /// 相比按某一基准周校验，单双周/自定义周不会误报，也不需要用户填无关参数。
+    /// <paramref name="excludeScheduleId"/> 用于「修改某条排课」时排除它自身。
+    /// </summary>
+    private async Task EnsureNoConflictsAsync(Guid userId,
+        IReadOnlyList<(WeekScheduleInput Input, string? CustomWeeks)> normalized,
+        Guid? excludeScheduleId,
+        CancellationToken cancellationToken)
+    {
+        var scheduleQuery = _db.Enrollments
+            .Where(e => e.UserId == userId && e.Status == EnrollmentStatus.Active)
+            .SelectMany(e => e.CourseOffering.Schedules);
+        if (excludeScheduleId is Guid excluded)
+            scheduleQuery = scheduleQuery.Where(s => s.Id != excluded);
+
+        var mySchedules = await scheduleQuery
+            .Select(s => new
+            {
+                s.CourseOffering.Name,
+                s.DayOfWeek,
+                s.StartPeriod,
+                s.EndPeriod,
+                s.StartWeek,
+                s.EndWeek,
+                s.WeekPattern,
+                s.CustomWeeks
+            })
+            .ToListAsync(cancellationToken);
+
+        var conflicts = new List<string>();
+        for (int i = 0; i < normalized.Count; i++)
+        {
+            var s = normalized[i].Input;
+
+            foreach (var existing in mySchedules)
+            {
+                if (existing.DayOfWeek == s.DayOfWeek
+                    && PeriodsOverlap(existing.StartPeriod, existing.EndPeriod, s.StartPeriod, s.EndPeriod)
+                    && WeeksOverlap(existing.StartWeek, existing.EndWeek, existing.WeekPattern, existing.CustomWeeks,
+                        s.StartWeek, s.EndWeek, s.WeekPattern, normalized[i].CustomWeeks))
+                {
+                    conflicts.Add(
+                        $"与「{existing.Name}」周{ToChineseWeekday(s.DayOfWeek)} " +
+                        $"{s.StartPeriod}-{s.EndPeriod} 节上课时间重叠");
+                }
+            }
+
+            // 同批录入项之间也互相校验
+            for (int j = 0; j < i; j++)
+            {
+                var previous = normalized[j].Input;
+                if (previous.DayOfWeek == s.DayOfWeek
+                    && PeriodsOverlap(previous.StartPeriod, previous.EndPeriod, s.StartPeriod, s.EndPeriod)
+                    && WeeksOverlap(previous.StartWeek, previous.EndWeek, previous.WeekPattern, normalized[j].CustomWeeks,
+                        s.StartWeek, s.EndWeek, s.WeekPattern, normalized[i].CustomWeeks))
+                {
+                    conflicts.Add(
+                        $"第 {j + 1} 条与第 {i + 1} 条排课在周{ToChineseWeekday(s.DayOfWeek)} " +
+                        $"{s.StartPeriod}-{s.EndPeriod} 节时间重叠");
+                }
+            }
+        }
+
+        if (conflicts.Count > 0)
+            throw new DomainException("检测到课表冲突：" + string.Join("；", conflicts));
+    }
+
+    /// <summary>两份排课是否存在共同生效的教学周（区间、单双周、自定义周的真实交集）。</summary>
+    private static bool WeeksOverlap(int startA, int endA, WeekPattern patternA, string? customA,
+        int startB, int endB, WeekPattern patternB, string? customB)
+    {
+        int from = Math.Max(1, Math.Max(startA, startB));
+        int to = Math.Min(60, Math.Min(endA, endB));
+        for (int week = from; week <= to; week++)
+        {
+            if (IsActiveInWeek(startA, endA, patternA, customA, week)
+                && IsActiveInWeek(startB, endB, patternB, customB, week))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 确认导入：把（可能编辑过的）课程草稿写入 DB。
-    /// - 同名（名称+学年+学期）课程已存在 → 仅加选课，不重复建课；
-    /// - 否则新建 CourseOffering（导入即 Confirmed，生成板块）+ CourseSchedule + Enrollment；
+    /// - 课程身份 = 名称 + 课程代码 + 教师 + 学年 + 学期（空值严格全等），
+    ///   不再只按「名称+学年+学期」全局查重，避免不同账号/不同教学班写成同一门课而互相覆盖；
+    /// - 匹配到已有课程 → 只补选课与缺失的排课，不覆盖已有字段和已有排课；
+    /// - 未匹配到 → 新建 CourseOffering（导入即 Confirmed，生成板块）+ CourseSchedule + Enrollment；
     /// - 写 ImportHistory 留痕（BR11）。
     /// </summary>
     public async Task<IcsImportConfirmResponse> ConfirmIcsImportAsync(
@@ -522,44 +768,54 @@ public class CourseService : ICourseService
         int imported = 0;
         var enrollmentSource = request.Source == "urp" ? EnrollmentSource.Urp : EnrollmentSource.ICS;
 
-        foreach (var draft in request.Courses)
+        // 同一批草稿里身份相同的先合并成一门课：EF 查询看不到尚未 SaveChanges 的新实体，
+        // 逐条查库会把同一门课重复建成多条。
+        var groups = request.Courses
+            .GroupBy(draft => new
+            {
+                Name = draft.Name.Trim(),
+                Code = NormalizeText(draft.Code),
+                Teacher = NormalizeText(draft.Teacher),
+                draft.AcademicYear,
+                draft.Semester
+            })
+            .ToList();
+
+        foreach (var group in groups)
         {
-            var existing = await _db.CourseOfferings.FirstOrDefaultAsync(c =>
-                c.Name == draft.Name
-                && c.AcademicYear == draft.AcademicYear
-                && c.Semester == draft.Semester, cancellationToken);
+            var existing = await _db.CourseOfferings.FirstOrDefaultAsync(course =>
+                course.Name == group.Key.Name
+                && course.Code == group.Key.Code
+                && course.Teacher == group.Key.Teacher
+                && course.AcademicYear == group.Key.AcademicYear
+                && course.Semester == group.Key.Semester, cancellationToken);
 
             CourseOffering course;
             if (existing is not null)
             {
+                // 命中已有课程：不覆盖名称/代码/教师等字段，保持原样
                 course = existing;
-                var alreadyEnrolled = await _db.Enrollments.AnyAsync(e => e.UserId == userId
-                    && e.CourseOfferingId == course.Id
-                    && e.Status == EnrollmentStatus.Active, cancellationToken);
-                if (!alreadyEnrolled)
-                {
-                    _db.Enrollments.Add(new Enrollment
-                    {
-                        UserId = userId,
-                        CourseOfferingId = course.Id,
-                        Status = EnrollmentStatus.Active,
-                        Source = enrollmentSource
-                    });
-                }
             }
             else
             {
                 course = new CourseOffering
                 {
-                    Name = draft.Name.Trim(),
-                    Code = string.IsNullOrWhiteSpace(draft.Code) ? null : draft.Code.Trim(),
-                    Teacher = string.IsNullOrWhiteSpace(draft.Teacher) ? null : draft.Teacher.Trim(),
-                    AcademicYear = draft.AcademicYear,
-                    Semester = draft.Semester,
+                    Name = group.Key.Name,
+                    Code = group.Key.Code,
+                    Teacher = group.Key.Teacher,
+                    AcademicYear = group.Key.AcademicYear,
+                    Semester = group.Key.Semester,
                     Status = CourseStatus.Confirmed   // 用户已在预览核对，导入即确认
                 };
                 _db.CourseOfferings.Add(course);
                 _db.CourseBoards.Add(new CourseBoard { Name = course.Name, CourseOffering = course });
+            }
+
+            var alreadyEnrolled = await _db.Enrollments.AnyAsync(e => e.UserId == userId
+                && e.CourseOfferingId == course.Id
+                && e.Status == EnrollmentStatus.Active, cancellationToken);
+            if (!alreadyEnrolled)
+            {
                 _db.Enrollments.Add(new Enrollment
                 {
                     UserId = userId,
@@ -567,21 +823,34 @@ public class CourseService : ICourseService
                     Status = EnrollmentStatus.Active,
                     Source = enrollmentSource
                 });
-                foreach (var s in draft.Schedules)
+            }
+
+            // 排课按「周几+节次+周次+周模式+教室」判定是否已存在：只补本次草稿里缺失的时间槽，
+            // 已有排课既不覆盖也不删除，这样共用同一门课的两个账号都不会丢自己的上课时间。
+            var existingSchedules = await _db.CourseSchedules
+                .Where(s => s.CourseOfferingId == course.Id)
+                .ToListAsync(cancellationToken);
+            var seenSchedules = existingSchedules
+                .Select(ScheduleSignature)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var s in group.SelectMany(draft => draft.Schedules))
+            {
+                var schedule = new CourseSchedule
                 {
-                    _db.CourseSchedules.Add(new CourseSchedule
-                    {
-                        CourseOffering = course,
-                        DayOfWeek = s.DayOfWeek,
-                        StartPeriod = s.StartPeriod,
-                        EndPeriod = s.EndPeriod,
-                        StartWeek = s.StartWeek,
-                        EndWeek = s.EndWeek,
-                        WeekPattern = s.WeekPattern,
-                        CustomWeeks = s.CustomWeeks,
-                        Classroom = s.Classroom
-                    });
-                }
+                    CourseOffering = course,
+                    DayOfWeek = s.DayOfWeek,
+                    StartPeriod = s.StartPeriod,
+                    EndPeriod = s.EndPeriod,
+                    StartWeek = s.StartWeek,
+                    EndWeek = s.EndWeek,
+                    WeekPattern = s.WeekPattern,
+                    CustomWeeks = s.CustomWeeks,
+                    Classroom = s.Classroom
+                };
+                if (!seenSchedules.Add(ScheduleSignature(schedule)))
+                    continue;
+                _db.CourseSchedules.Add(schedule);
             }
 
             imported++;
@@ -647,6 +916,16 @@ public class CourseService : ICourseService
             default: return false;
         }
     }
+
+    /// <summary>空白字符串统一为 null，用于课程身份的严格全等比较（null 只匹配 null）。</summary>
+    private static string? NormalizeText(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>排课时间槽签名：周几+节次+周次+周模式+自定义周次+教室，用于导入时去重。</summary>
+    private static string ScheduleSignature(CourseSchedule schedule)
+        => string.Join('|', schedule.DayOfWeek, schedule.StartPeriod, schedule.EndPeriod,
+            schedule.StartWeek, schedule.EndWeek, (int)schedule.WeekPattern,
+            schedule.CustomWeeks ?? string.Empty, schedule.Classroom ?? string.Empty);
 
     /// <summary>解析逗号/中文逗号/空白分隔的自定义周次，去重排序，忽略非法值（1-60）。</summary>
     private static List<int> ParseCustomWeeks(string? value)

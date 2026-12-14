@@ -213,6 +213,8 @@ public class CoursesController : ControllerBase
     /// 路径 {week} 是当前查看的教学周（1-30），仅用作冲突校验基准——
     /// 在该周与已有课表（含同批录入项）时段重叠将返回 400 拒绝。仅已选课成员可操作。
     /// </summary>
+    /// <remarks>已废弃：请改用 POST /api/courses/{courseId}/schedules（全周冲突校验，无需基准周）。</remarks>
+    [Obsolete("已废弃：请改用 POST /api/courses/{courseId}/schedules")]
     [HttpPost("week/{week:int}/import")]
     public async Task<ActionResult<WeekImportResponse>> ImportByWeek(
         int week, WeekImportRequest request, CancellationToken cancellationToken)
@@ -220,6 +222,42 @@ public class CoursesController : ControllerBase
         var result = await _courseService.ImportSchedulesAsync(
             User.GetUserId(), week, request, cancellationToken);
         return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>
+    /// 给已有课程追加排课：一次可提交多条，做全周冲突校验（与本人已有课表或同批录入项有真实重叠即 400）。
+    /// 仅已选课成员可操作；课程不存在或未选课返回 404。
+    /// </summary>
+    [HttpPost("{courseId:guid}/schedules")]
+    public async Task<ActionResult<IReadOnlyList<CourseScheduleResponse>>> AddSchedules(
+        Guid courseId, AddSchedulesRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _courseService.AddSchedulesAsync(
+            User.GetUserId(), courseId, request, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>
+    /// 修改单条排课（整体覆盖该时间槽），冲突校验会排除这条排课自身。
+    /// 仅已选课成员可操作；课程或排课不存在返回 404。
+    /// </summary>
+    [HttpPut("{courseId:guid}/schedules/{scheduleId:guid}")]
+    public async Task<ActionResult<CourseScheduleResponse>> UpdateSchedule(
+        Guid courseId, Guid scheduleId, WeekScheduleInput request, CancellationToken cancellationToken)
+    {
+        var result = await _courseService.UpdateScheduleAsync(
+            User.GetUserId(), courseId, scheduleId, request, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>删除单条排课。仅已选课成员可操作；课程或排课不存在返回 404。</summary>
+    [HttpDelete("{courseId:guid}/schedules/{scheduleId:guid}")]
+    public async Task<IActionResult> DeleteSchedule(
+        Guid courseId, Guid scheduleId, CancellationToken cancellationToken)
+    {
+        return await _courseService.DeleteScheduleAsync(User.GetUserId(), courseId, scheduleId, cancellationToken)
+            ? NoContent()
+            : NotFound();
     }
 
     /// <summary>

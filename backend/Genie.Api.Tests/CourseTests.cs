@@ -29,7 +29,20 @@ public class CourseTests
         Code = "CS301",
         Teacher = "张教授",
         AcademicYear = "2026-2027",
-        Semester = "1"
+        Semester = "1",
+        Schedules = new()
+        {
+            new WeekScheduleInput
+            {
+                DayOfWeek = 1,
+                StartPeriod = 1,
+                EndPeriod = 2,
+                StartWeek = 1,
+                EndWeek = 16,
+                WeekPattern = WeekPattern.Every,
+                Classroom = "A101"
+            }
+        }
     };
 
     [Fact]
@@ -42,6 +55,73 @@ public class CourseTests
         Assert.Equal(CourseStatus.Pending, result.Status);
         Assert.Equal(Guid.Empty, result.BoardId);
         Assert.False(await db.CourseBoards.AnyAsync(b => b.CourseOfferingId == result.Id));
+    }
+
+    [Fact]
+    public async Task Create_WritesSchedulesTogetherWithCourse()
+    {
+        var (db, courses, user) = await SetupAsync();
+
+        var result = await courses.CreateAsync(user.Id, NewCourseRequest(), CancellationToken.None);
+
+        var schedule = Assert.Single(await db.CourseSchedules.Where(s => s.CourseOfferingId == result.Id).ToListAsync());
+        Assert.Equal(1, schedule.DayOfWeek);
+        Assert.Equal(1, schedule.StartPeriod);
+        Assert.Equal(2, schedule.EndPeriod);
+        Assert.Equal("A101", schedule.Classroom);
+    }
+
+    [Fact]
+    public async Task Create_WithoutSchedules_Throws()
+    {
+        var (_, courses, user) = await SetupAsync();
+
+        var request = NewCourseRequest();
+        request.Schedules.Clear();
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => courses.CreateAsync(user.Id, request, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Create_ConflictsWithExistingSchedule_Throws()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var existing = await TestDb.CreateCourseAsync(db, user.Id, "已有课");
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = existing.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        });
+        await db.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<DomainException>(
+            () => courses.CreateAsync(user.Id, NewCourseRequest(), CancellationToken.None));
+
+        Assert.Contains("已有课", error.Message);
+        Assert.Equal(0, await db.CourseOfferings.CountAsync(c => c.Name == "数据库系统"));
+    }
+
+    [Fact]
+    public async Task Create_单双周不重叠_不算冲突()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var existing = await TestDb.CreateCourseAsync(db, user.Id, "单周课");
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = existing.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Odd
+        });
+        await db.SaveChangesAsync();
+
+        var request = NewCourseRequest();
+        request.Schedules[0].WeekPattern = WeekPattern.Even;
+
+        var result = await courses.CreateAsync(user.Id, request, CancellationToken.None);
+
+        // 单周 vs 双周没有共同生效的周次，全周校验下应放行
+        Assert.NotEqual(Guid.Empty, result.Id);
+        Assert.Equal(1, await db.CourseSchedules.CountAsync(s => s.CourseOfferingId == result.Id));
     }
 
     [Fact]
@@ -112,6 +192,163 @@ public class CourseTests
         Assert.Equal(2, result!.Count);
         Assert.Equal(1, result[0].DayOfWeek);
         Assert.Equal(3, result[1].DayOfWeek);
+    }
+
+    [Fact]
+    public async Task AddSchedules_与已有课表冲突_抛异常()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var existing = await TestDb.CreateCourseAsync(db, user.Id, "操作系统");
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = existing.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        });
+        var other = await TestDb.CreateCourseAsync(db, user.Id, "编译原理");
+        await db.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => courses.AddSchedulesAsync(
+            user.Id, other.Id,
+            new AddSchedulesRequest
+            {
+                Schedules = new()
+                {
+                    new WeekScheduleInput
+                    {
+                        DayOfWeek = 1, StartPeriod = 2, EndPeriod = 3,
+                        StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+                    }
+                }
+            }, CancellationToken.None));
+
+        Assert.Contains("操作系统", error.Message);
+        Assert.Equal(0, await db.CourseSchedules.CountAsync(s => s.CourseOfferingId == other.Id));
+    }
+
+    [Fact]
+    public async Task AddSchedules_单双周不重叠_可以追加()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "操作系统");
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            CourseOfferingId = course.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Odd
+        });
+        await db.SaveChangesAsync();
+
+        var added = await courses.AddSchedulesAsync(user.Id, course.Id,
+            new AddSchedulesRequest
+            {
+                Schedules = new()
+                {
+                    new WeekScheduleInput
+                    {
+                        DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+                        StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Even,
+                        Classroom = "B202"
+                    }
+                }
+            }, CancellationToken.None);
+
+        Assert.NotNull(added);
+        Assert.Single(added!);
+        Assert.Equal("B202", added![0].Classroom);
+    }
+
+    [Fact]
+    public async Task AddSchedules_未选课_返回Null()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var other = await TestDb.CreateUserAsync(db, $"other-{Guid.NewGuid():N}@test.com");
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "操作系统");
+
+        var result = await courses.AddSchedulesAsync(other.Id, course.Id,
+            new AddSchedulesRequest
+            {
+                Schedules = new()
+                {
+                    new WeekScheduleInput
+                    {
+                        DayOfWeek = 2, StartPeriod = 1, EndPeriod = 2,
+                        StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+                    }
+                }
+            }, CancellationToken.None);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task UpdateSchedule_改时间成功_不与自身冲突()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "操作系统");
+        var schedule = new CourseSchedule
+        {
+            CourseOfferingId = course.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        };
+        db.CourseSchedules.Add(schedule);
+        await db.SaveChangesAsync();
+
+        var updated = await courses.UpdateScheduleAsync(user.Id, course.Id, schedule.Id,
+            new WeekScheduleInput
+            {
+                DayOfWeek = 3, StartPeriod = 5, EndPeriod = 6,
+                StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every, Classroom = "C303"
+            }, CancellationToken.None);
+
+        Assert.NotNull(updated);
+        Assert.Equal(3, updated!.DayOfWeek);
+        Assert.Equal(5, updated.StartPeriod);
+        Assert.Equal("C303", updated.Classroom);
+    }
+
+    [Fact]
+    public async Task UpdateSchedule_与同课程另一条排课冲突_拒绝()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "操作系统");
+        var first = new CourseSchedule
+        {
+            CourseOfferingId = course.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        };
+        var second = new CourseSchedule
+        {
+            CourseOfferingId = course.Id, DayOfWeek = 3, StartPeriod = 3, EndPeriod = 4,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        };
+        db.CourseSchedules.AddRange(first, second);
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<DomainException>(() => courses.UpdateScheduleAsync(
+            user.Id, course.Id, second.Id,
+            new WeekScheduleInput
+            {
+                DayOfWeek = 1, StartPeriod = 2, EndPeriod = 3,
+                StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+            }, CancellationToken.None));
+
+        Assert.Equal(3, (await db.CourseSchedules.SingleAsync(s => s.Id == second.Id)).DayOfWeek);
+    }
+
+    [Fact]
+    public async Task DeleteSchedule_删除后不再返回()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "操作系统");
+        var schedule = new CourseSchedule
+        {
+            CourseOfferingId = course.Id, DayOfWeek = 2, StartPeriod = 3, EndPeriod = 4,
+            StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
+        };
+        db.CourseSchedules.Add(schedule);
+        await db.SaveChangesAsync();
+
+        Assert.True(await courses.DeleteScheduleAsync(user.Id, course.Id, schedule.Id, CancellationToken.None));
+        Assert.Empty(await courses.GetScheduleAsync(user.Id, course.Id, CancellationToken.None) ?? Array.Empty<CourseScheduleResponse>());
     }
 
     [Fact]
@@ -278,6 +515,100 @@ public class CourseTests
             new IcsImportConfirmRequest { Source = "x.ics", Courses = new() { draft } }, default);
 
         Assert.Equal(1, await db.CourseOfferings.CountAsync(c => c.Name == "导入课"));
+    }
+
+    [Fact]
+    public async Task ConfirmIcsImport_同代码不同教师_各自建课且排课不丢()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "teacher@test.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+
+        // 同一个课程代码、不同教师 = 不同教学班，必须各自成课，不能合并
+        var first = new IcsCourseDraft("高等数学", "MTH001", "张老师", "2026-2027", "1",
+            new[] { new IcsScheduleDraft(1, 1, 2, 1, 16, WeekPattern.Every, null, "A101") },
+            Array.Empty<string>());
+        var second = new IcsCourseDraft("高等数学", "MTH001", "李老师", "2026-2027", "1",
+            new[] { new IcsScheduleDraft(3, 3, 4, 1, 16, WeekPattern.Every, null, "B202") },
+            Array.Empty<string>());
+
+        await courses.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Source = "urp", Courses = new() { first } }, default);
+        await courses.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Source = "urp", Courses = new() { second } }, default);
+
+        Assert.Equal(2, await db.CourseOfferings.CountAsync(c => c.Name == "高等数学"));
+        Assert.Equal(2, await db.CourseSchedules.CountAsync(s => s.CourseOffering.Name == "高等数学"));
+    }
+
+    [Fact]
+    public async Task ConfirmIcsImport_两个账号同代码同教师_共用课程但各自排课都保留()
+    {
+        await using var db = TestDb.Create();
+        var userA = await TestDb.CreateUserAsync(db, "a@test.com");
+        var userB = await TestDb.CreateUserAsync(db, "b@test.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+
+        // 身份完全一致 → 共用同一门课；但两人的上课时间不同，不能互相覆盖
+        var draftA = new IcsCourseDraft("高等数学", "MTH001", "张老师", "2026-2027", "1",
+            new[] { new IcsScheduleDraft(1, 1, 2, 1, 16, WeekPattern.Every, null, "A101") },
+            Array.Empty<string>());
+        var draftB = new IcsCourseDraft("高等数学", "MTH001", "张老师", "2026-2027", "1",
+            new[] { new IcsScheduleDraft(3, 3, 4, 1, 16, WeekPattern.Every, null, "C303") },
+            Array.Empty<string>());
+
+        await courses.ConfirmIcsImportAsync(userA.Id,
+            new IcsImportConfirmRequest { Source = "urp", Courses = new() { draftA } }, default);
+        await courses.ConfirmIcsImportAsync(userB.Id,
+            new IcsImportConfirmRequest { Source = "urp", Courses = new() { draftB } }, default);
+
+        var course = await db.CourseOfferings.SingleAsync(c => c.Name == "高等数学");
+        Assert.Equal(2, await db.Enrollments.CountAsync(e => e.CourseOfferingId == course.Id));
+        var schedules = await db.CourseSchedules.Where(s => s.CourseOfferingId == course.Id).ToListAsync();
+        Assert.Equal(2, schedules.Count);
+        Assert.Contains(schedules, s => s.DayOfWeek == 1 && s.Classroom == "A101");
+        Assert.Contains(schedules, s => s.DayOfWeek == 3 && s.Classroom == "C303");
+    }
+
+    [Fact]
+    public async Task ConfirmIcsImport_重复导入同一门课_不重复建课也不重复加排课()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "again@test.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+
+        var draft = new IcsCourseDraft("大学英语", "ENG001", "王老师", "2026-2027", "1",
+            new[] { new IcsScheduleDraft(2, 3, 4, 1, 16, WeekPattern.Every, null, "D404") },
+            Array.Empty<string>());
+        for (int i = 0; i < 2; i++)
+        {
+            await courses.ConfirmIcsImportAsync(user.Id,
+                new IcsImportConfirmRequest { Source = "urp", Courses = new() { draft } }, default);
+        }
+
+        var course = await db.CourseOfferings.SingleAsync(c => c.Name == "大学英语");
+        Assert.Equal(1, await db.Enrollments.CountAsync(e => e.CourseOfferingId == course.Id));
+        Assert.Equal(1, await db.CourseSchedules.CountAsync(s => s.CourseOfferingId == course.Id));
+    }
+
+    [Fact]
+    public async Task ConfirmIcsImport_同代码不同学年_各自建课()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "year@test.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+
+        var lastYear = new IcsCourseDraft("线性代数", "MTH002", "赵老师", "2025-2026", "2",
+            Array.Empty<IcsScheduleDraft>(), Array.Empty<string>());
+        var thisYear = new IcsCourseDraft("线性代数", "MTH002", "赵老师", "2026-2027", "1",
+            Array.Empty<IcsScheduleDraft>(), Array.Empty<string>());
+
+        await courses.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Source = "urp", Courses = new() { lastYear } }, default);
+        await courses.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Source = "urp", Courses = new() { thisYear } }, default);
+
+        Assert.Equal(2, await db.CourseOfferings.CountAsync(c => c.Name == "线性代数"));
     }
 
     [Fact]

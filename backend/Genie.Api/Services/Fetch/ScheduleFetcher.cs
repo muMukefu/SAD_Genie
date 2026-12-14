@@ -22,7 +22,7 @@ public interface IScheduleFetcher
 
 /// <summary>
 /// 编排：会话缓存（24h，内存）→ 登录 → 抓校历/节假日/课表 → 清洗聚合。
-/// 会话以 userId 为 key 缓存于 IMemoryCache，失效或校验失败时用密码重新登录。
+/// 会话以 userId + 学号为 key 缓存于 IMemoryCache，失效或校验失败时用密码重新登录。
 /// </summary>
 internal class ScheduleFetcher : IScheduleFetcher
 {
@@ -150,7 +150,9 @@ internal class ScheduleFetcher : IScheduleFetcher
 
     private async Task<TongjiSession> GetOrCreateSessionAsync(Guid userId, string studentId, string password, CancellationToken ct)
     {
-        var key = $"tongji:session:{userId}";
+        // 会话按「用户 + 学号」缓存：同一账号连续抓不同学号的课表时，
+        // 不能复用上一次登录的会话（否则会把上一个人的课表返回给下一个人）。
+        var key = $"tongji:session:{userId}:{studentId.Trim()}";
 
         if (_cache.TryGetValue<TongjiSession>(key, out var cached) && cached is { IsExpired: false })
         {
