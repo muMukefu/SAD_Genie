@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using Genie.Api.Data;
+using Genie.Api.Enums;
 using Genie.Api.Middleware;
+using Genie.Api.Models;
 using Genie.Api.Services;
 using Genie.Api.Services.Genie;
 using Genie.Api.Services.Ics;
@@ -101,6 +103,7 @@ builder.Services.AddScoped<GenieCommentFeedbackService>();
 builder.Services.AddScoped<GenieAgentStatsService>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
+builder.Services.AddScoped<IAdminReviewService, AdminReviewService>();
 builder.Services.AddScoped<IIcsParser, IcsParser>();
 
 // 学号密码一键抓取同济教务课表（design 功能①主路径）：会话内存缓存 24h，密码不落盘
@@ -184,7 +187,43 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     using var migrationScope = app.Services.CreateScope();
-    migrationScope.ServiceProvider.GetRequiredService<GenieDbContext>().Database.Migrate();
+    var sp = migrationScope.ServiceProvider;
+    sp.GetRequiredService<GenieDbContext>().Database.Migrate();
+
+    // C11：开发环境按配置白名单种 / 提升管理员（幂等，仅 Development；生产不种）。
+    // 真实口令放在 appsettings.Development.json（已 gitignore），仓库内 appsettings.json 只留空 schema。
+    var adminEmails = builder.Configuration.GetSection("Admin:Emails").Get<string[]>() ?? Array.Empty<string>();
+    if (adminEmails.Length > 0)
+    {
+        var seedDb = sp.GetRequiredService<GenieDbContext>();
+        var hasher = sp.GetRequiredService<IPasswordHasher>();
+        var defaultPassword = builder.Configuration["Admin:DefaultPassword"];
+        var changed = false;
+        foreach (var raw in adminEmails)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var email = raw.Trim().ToLowerInvariant();
+            var admin = seedDb.Users.FirstOrDefault(user => user.Email == email);
+            if (admin == null)
+            {
+                if (string.IsNullOrWhiteSpace(defaultPassword)) continue;
+                seedDb.Users.Add(new User
+                {
+                    Email = email,
+                    PasswordHash = hasher.Hash(defaultPassword),
+                    Nickname = email.Split('@')[0],
+                    Role = UserRole.Admin
+                });
+                changed = true;
+            }
+            else if (admin.Role != UserRole.Admin)
+            {
+                admin.Role = UserRole.Admin;
+                changed = true;
+            }
+        }
+        if (changed) seedDb.SaveChanges();
+    }
 }
 
 // 开发环境启用 Swagger UI

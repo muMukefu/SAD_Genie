@@ -281,7 +281,7 @@ dotnet test
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | POST | `/api/auth/register` | 注册（邮箱+密码；当前跳过邮箱验证码，假实现） | ✅ |
-| POST | `/api/auth/login` | 登录，返回 JWT | ✅ |
+| POST | `/api/auth/login` | 登录，返回 JWT；响应含 `role`（Student/Admin），前端据此展示管理员入口 | ✅ |
 | POST | `/api/auth/send-code` | 发送邮箱验证码 | ✗ 未实现（当前跳过验证码） |
 | POST | `/api/auth/verify-email` | 邮箱验证 | ✗ 未实现 |
 | POST | `/api/auth/logout` | 登出（JWT 无状态，前端丢弃即可） | ✗ 未实现 |
@@ -374,11 +374,21 @@ dotnet test
 | POST | `/api/boards/{boardId}/posts` | 发帖（zone=QnA 时 Genie 可作用） | ✅ |
 | GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
 | POST | `/api/posts/{id}/comments` | 发表评论 | ✅ |
-| DELETE | `/api/posts/{id}` | 删帖（仅作者或管理员；非作者非管理员返回 404，不泄露存在性） | ✅（管理员分支待实现） |
+| DELETE | `/api/posts/{id}` | 删帖（仅作者本人；非作者返回 404，不泄露存在性。管理员不通过此接口删帖） | ✅ |
 | GET | `/api/boards` | 我加入的看板列表（从 Enrollment 推导） | ✅ |
 | GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，限定 boardId，分页同列表） | ✅ |
 | POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
-| DELETE | `/api/posts/comments/{id}` | 删除评论（作者本人或管理员）；管理员删除 AI 回答等价于复核「驳回」（Design §2.4 BR10） | ✅（管理员分支待实现） |
+| DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人可删自己的人工评论；AI 回答不允许物理删除，其下架走管理员复核「驳回」，见 §3.6.1） | ✅ |
+
+### 3.6.1 管理员复核 `/api/admin`
+
+> 仅 `User.Role=Admin` 可访问；权限每次查库校验（不依赖 JWT 中的 role claim，避免 24h 窗口内降权滞后）。管理员**不能**随意删除他人帖子或评论，只能对被举报/点踩后进复核队列（`ReviewStatus=Pending`）的 AI 回答做通过或驳回。驳回为软删除（`IsHidden=true` + `ReviewStatus=Rejected`，保留负样本）。首个管理员由开发环境启动时读取 `Admin:Emails` 白名单引导（幂等，仅 Development）。
+
+| 方法 | 路径 | 说明 | 状态 |
+|---|---|---|---|
+| GET | `/api/admin/review-queue?page=&pageSize=` | 待复核 AI 回答列表（仅 `IsAIAnswer && ReviewStatus=Pending`），含置信度、负反馈数、所属帖子/课程、首条反馈时间，分页 | ✅ |
+| POST | `/api/admin/reviews/{commentId}/pass` | 复核通过：恢复可见（`IsHidden=false`），标记 `Passed` | ✅ |
+| POST | `/api/admin/reviews/{commentId}/reject` | 复核驳回：软删除（`IsHidden=true` + `Rejected`，保留负样本） | ✅ |
 
 ### 3.7 Genie `/api/genie`
 
@@ -441,10 +451,10 @@ dotnet test
 | C5 | pgvector 向量检索（异步 Agent 支持可选接入，供应商 embedding 待联调） | （Genie 内部） | §2.4 | P2 |
 | C6 | PostgreSQL 数据库切换（当前 SQLite） | 全局 | §5.3 | P0（上线前） |
 | C7 | 前端（完全空白） | 全部接口 | 全文档 | P0 |
-| C8 | BR10 复核队列管理接口 | （待实现） | R11、§2.4 | P1 |
+| C8 | BR10 复核队列管理接口（列表 / 通过 / 驳回） | `/api/admin/review-queue`、`/api/admin/reviews/{id}/pass`、`/reject` | R11、§2.4、§3.6.1 | ✅ |
 | C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
 | C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
-| C11 | 管理员身份与越权删除（`User.Role` 字段 + 启动时 `Admin:Emails` 白名单引导 + 删帖/删评论的管理员分支） | `DELETE /api/posts/{id}`、`DELETE /api/posts/comments/{id}` | §3.6「仅作者或管理员」；Design §2.4 BR10「驳回删除并记负样本」 | P1 |
+| C11 | 管理员身份与复核（`User.Role` 字段 + 启动时 `Admin:Emails` 白名单引导 + 查库鉴权；管理员仅能复核被举报的 AI 回答，不能随意删帖/删评论） | `/api/admin/*` | §3.6.1；Design §2.4 BR10 | ✅ |
 
 ---
 
