@@ -1,3 +1,4 @@
+import { semesterLabel } from '../../shared/lib/weeks';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
@@ -94,7 +95,7 @@ export function BoardPage() {
     <div className="page">
       <PageHeader
         title={course ? `${course.name} · 板块` : '课程板块'}
-        subtitle={course ? `${course.academicYear} · ${course.semester}` : '帖子按最新发布排序'}
+        subtitle={course ? `${course.academicYear} · ${semesterLabel(course.semester)}` : '帖子按最新发布排序'}
         backTo="/boards"
         backLabel="全部课程板块"
         actions={

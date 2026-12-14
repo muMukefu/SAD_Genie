@@ -1,3 +1,4 @@
+import { normalizeSemester, semesterLabel } from '../../shared/lib/weeks';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -27,7 +28,7 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
   const [code, setCode] = useState(originalCourse.code ?? '');
   const [teacher, setTeacher] = useState(originalCourse.teacher ?? '');
   const [academicYear, setAcademicYear] = useState(originalCourse.academicYear);
-  const [semester, setSemester] = useState(originalCourse.semester);
+  const [semester, setSemester] = useState(semesterLabel(originalCourse.semester));
   const [localError, setLocalError] = useState<Error | null>(null);
 
   const mutation = useMutation({
@@ -50,7 +51,7 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
     if (code.trim() !== (originalCourse.code ?? '').trim()) payload.code = code.trim();
     if (teacher.trim() !== (originalCourse.teacher ?? '').trim()) payload.teacher = teacher.trim();
     if (academicYear.trim() !== originalCourse.academicYear.trim()) payload.academicYear = academicYear.trim();
-    if (semester.trim() !== originalCourse.semester.trim()) payload.semester = semester.trim();
+    if (semester.trim() !== originalCourse.semester.trim()) payload.semester = normalizeSemester(semester);
     if (typeof payload.code === 'string' && payload.code.length > EDIT_CODE_MAX_LENGTH) {
       setLocalError(new Error(`课程代码最多允许 ${EDIT_CODE_MAX_LENGTH} 个字符`));
       return;
@@ -221,7 +222,7 @@ export function CourseDetailPage() {
     <div className="page">
       <PageHeader
         title={course.name}
-        subtitle={`${course.academicYear} · ${course.semester}`}
+        subtitle={`${course.academicYear} · ${semesterLabel(course.semester)}`}
         backTo="/courses"
         backLabel="返回课程列表"
         actions={

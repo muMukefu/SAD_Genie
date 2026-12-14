@@ -1,3 +1,5 @@
+import { buildTermOptions, normalizeSemester } from '../../shared/lib/weeks';
+import { ApiError } from '../../api/client';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { remindersApi } from '../../api/reminders';
@@ -20,8 +22,15 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
   const [saved, setSaved] = useState(false);
   const [permission, setPermission] = useState(browserNotificationPermission);
   const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal), enabled: extra.classRemindersEnabled === true });
-  const terms = [...new Map((courses.data ?? []).filter((course) => course.status === 'Confirmed')
-    .map((course) => [JSON.stringify([course.academicYear, course.semester]), { year: course.academicYear, semester: course.semester }])).entries()];
+  const terms = buildTermOptions((courses.data ?? []).filter((course) => course.status === 'Confirmed'));
+  const year = extra.reminderAcademicYear ?? '';
+  const semester = normalizeSemester(extra.reminderSemester ?? '');
+  const calendar = useQuery({
+    queryKey: ['courses', 'term-calendar', year, semester],
+    queryFn: ({ signal }) => coursesApi.termCalendar(year, semester, signal),
+    enabled: extra.classRemindersEnabled === true && Boolean(year && semester),
+    retry: false,
+  });
   const restore = (settings: ReminderSettings) => {
     setExtra(settings);
     setEnabled(settings.quietHoursEnabled);
@@ -48,9 +57,9 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
     }
     if (start === end) { setError(new Error('免打扰开始与结束时间不能相同')); return; }
     if (extra.classRemindersEnabled) {
-      const date = extra.firstWeekMonday ? new Date(`${extra.firstWeekMonday}T00:00:00Z`) : null;
+      const date = calendar.data?.firstWeekMonday ? new Date(`${calendar.data.firstWeekMonday}T00:00:00Z`) : null;
       if (!extra.reminderAcademicYear || !extra.reminderSemester || !date || date.getUTCDay() !== 1) {
-        setError(new Error('请选择学期，并填写第一教学周的周一日期')); return;
+        setError(new Error('请选择学期，并先导入该学期课表以获取教学周日期')); return;
       }
       if ((extra.classReminderChannel ?? 'InApp') === 'InApp' && extra.inAppRemindersEnabled === false
         || extra.classReminderChannel === 'LocalNotification' && extra.localNotificationsEnabled === false) {
@@ -59,7 +68,7 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
     }
     const [quietHoursStartHour, quietHoursStartMinute] = start.split(':').map(Number);
     const [quietHoursEndHour, quietHoursEndMinute] = end.split(':').map(Number);
-    mutation.mutate({ ...extra, quietHoursEnabled: enabled, quietHoursStartHour, quietHoursStartMinute, quietHoursEndHour, quietHoursEndMinute });
+    mutation.mutate({ ...extra, ...(extra.classRemindersEnabled ? { reminderSemester: semester, firstWeekMonday: calendar.data?.firstWeekMonday } : {}), quietHoursEnabled: enabled, quietHoursStartHour, quietHoursStartMinute, quietHoursEndHour, quietHoursEndMinute });
   }
   return <form className="card stack" onSubmit={submit} onChange={() => setSaved(false)}>
     <fieldset disabled={mutation.isPending} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -81,11 +90,15 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
       {extra.classRemindersEnabled ? <div className="stack">
         {courses.isPending ? <LoadingState label="正在加载课程学期…" /> : null}
         {courses.isError ? <ErrorState error={courses.error} onRetry={() => void courses.refetch()} /> : null}
-        <FormField label="提醒学期" htmlFor="class-term"><Select id="class-term" required value={extra.reminderAcademicYear && extra.reminderSemester ? JSON.stringify([extra.reminderAcademicYear, extra.reminderSemester]) : ''} onChange={(event) => {
+        <FormField label="提醒学期" htmlFor="class-term"><Select id="class-term" required value={extra.reminderAcademicYear && extra.reminderSemester ? JSON.stringify([year, semester]) : ''} onChange={(event) => {
           const [reminderAcademicYear, reminderSemester] = event.target.value ? JSON.parse(event.target.value) as string[] : ['', ''];
           setExtra({ ...extra, reminderAcademicYear, reminderSemester });
-        }}><option value="">选择已确认课程的学期</option>{terms.map(([key, term]) => <option key={key} value={key}>{term.year} · {term.semester}</option>)}</Select></FormField>
-        <FormField label="第一教学周的周一" htmlFor="first-week" hint="请按学校校历填写，用于判断日期对应第几教学周。"><TextInput id="first-week" type="date" required value={extra.firstWeekMonday ?? ''} onChange={(event) => setExtra({ ...extra, firstWeekMonday: event.target.value })} /></FormField>
+        }}><option value="">选择已确认课程的学期</option>{terms.map((term) => <option key={term.key} value={term.key}>{term.label}</option>)}</Select></FormField>
+        {calendar.isFetching ? <p role="status">正在读取导入课表的教学周日期…</p> : calendar.isError ? <>
+          <InlineError error={calendar.error instanceof ApiError && calendar.error.status === 404 ? '尚未获取该学期教学周日期，请先导入该学期课表。' : calendar.error} />
+          <Button size="sm" variant="secondary" onClick={() => void calendar.refetch()}>重新读取校历</Button>
+        </> : calendar.data ? <p className="small">第一教学周周一：{calendar.data.firstWeekMonday}（从导入课表自动获取）</p> : null}
+
         <FormField label="课前提前量（分钟）" htmlFor="class-offset"><TextInput id="class-offset" type="number" min={0} max={1440} required value={extra.classReminderOffsetMinutes ?? 15} onChange={(event) => setExtra({ ...extra, classReminderOffsetMinutes: Number(event.target.value) })} /></FormField>
         <FormField label="课前提醒渠道" htmlFor="class-channel"><Select id="class-channel" value={extra.classReminderChannel ?? 'InApp'} onChange={(event) => setExtra({ ...extra, classReminderChannel: event.target.value as ReminderChannel })}><option value="InApp">页面内提醒</option><option value="LocalNotification">浏览器通知</option></Select></FormField>
         <p className="small muted">保存后按已确认课程的排课生成未来两周的提醒，支持单双周和指定周次。排课变化后会自动同步。</p>

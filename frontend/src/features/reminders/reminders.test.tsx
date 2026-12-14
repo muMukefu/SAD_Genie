@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { remindersApi } from '../../api/reminders';
+import { ApiError } from '../../api/client';
 import { coursesApi } from '../../api/courses';
 import { SettingsTab } from './SettingsTab';
 import { ReminderHost } from './ReminderHost';
@@ -19,6 +20,18 @@ function mount(element: React.ReactElement) {
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 describe('提醒设置与投递', () => {
+  it('缺少导入校历时不使用旧日期，也不提交课前设置', async () => {
+    vi.spyOn(remindersApi, 'getSettings').mockResolvedValue({ ...initial, classRemindersEnabled: true, reminderAcademicYear: '2026-2027', reminderSemester: '第一学期', firstWeekMonday: '2026-09-14' });
+    vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
+    const calendar = vi.spyOn(coursesApi, 'termCalendar').mockRejectedValue(new ApiError('http', 'Not found', 404));
+    const save = vi.spyOn(remindersApi, 'updateSettings');
+    mount(h(SettingsTab));
+    await screen.findByText('尚未获取该学期教学周日期，请先导入该学期课表。');
+    expect(calendar).toHaveBeenCalledWith('2026-2027', '1', expect.any(AbortSignal));
+    fireEvent.submit(screen.getByRole('button', { name: '保存设置' }).closest('form')!);
+    await screen.findByText('请选择学期，并先导入该学期课表以获取教学周日期');
+    expect(save).not.toHaveBeenCalled();
+  });
   it('未添加提前量时给出明确提示，添加后能保存浏览器通知规则', async () => {
     vi.spyOn(remindersApi, 'rules').mockResolvedValue([]);
     vi.spyOn(remindersApi, 'pending').mockResolvedValue([]);
@@ -39,15 +52,17 @@ describe('提醒设置与投递', () => {
     expect(screen.queryByText('作业规则已保存')).toBeNull();
   });
   it('渠道开关保存并能配置课前规则', async () => {
+    vi.spyOn(coursesApi, 'termCalendar').mockResolvedValue({ academicYear: '2029-2030', semester: '1', firstWeekMonday: '2030-01-07' });
     vi.spyOn(remindersApi, 'getSettings').mockResolvedValue(initial);
     vi.spyOn(coursesApi, 'list').mockResolvedValue([{ id:'course',name:'测试课程',code:null,teacher:null,academicYear:'2029-2030',semester:'1',status:'Confirmed',boardId:'board' }]);
     const save = vi.spyOn(remindersApi, 'updateSettings').mockImplementation(async (payload) => payload);
     mount(h(SettingsTab));
     fireEvent.click(await screen.findByLabelText('浏览器通知'));
     fireEvent.click(screen.getByLabelText('启用课前提醒'));
-    await screen.findByRole('option', { name: '2029-2030 · 1' });
+    await screen.findByRole('option', { name: '2029-2030 · 第一学期' });
     fireEvent.change(screen.getByLabelText('提醒学期'), { target: { value: JSON.stringify(['2029-2030','1']) } });
-    fireEvent.change(screen.getByLabelText('第一教学周的周一'), { target: { value: '2030-01-07' } });
+    await screen.findByText('第一教学周周一：2030-01-07（从导入课表自动获取）');
+    expect(screen.queryByLabelText('第一教学周的周一')).toBeNull();
     fireEvent.change(screen.getByLabelText('课前提前量（分钟）'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
     await screen.findByText('提醒设置已保存');

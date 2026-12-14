@@ -15,6 +15,8 @@ import type {
 } from './types';
 
 export const coursesApi = {
+  termCalendar: (academicYear: string, semester: string, signal?: AbortSignal) =>
+    api.get<{ academicYear: string; semester: string; firstWeekMonday: string }>('/courses/terms/calendar', { academicYear, semester }, signal),
   list: (signal?: AbortSignal) => api.get<CourseResponse[]>('/courses', undefined, signal),
   create: (payload: CreateCoursePayload) => api.post<CourseResponse>('/courses', payload),
   update: (courseId: string, payload: UpdateCoursePayload) =>
@@ -43,8 +45,8 @@ export const coursesApi = {
     options: { academicYear?: string; semester?: string; firstMonday?: string },
     signal?: AbortSignal,
   ) => api.upload<IcsImportPreviewResponse>('/courses/import/ics', formData, options, signal),
-  confirmImport: (source: string, courses: IcsCourseDraft[]) =>
-    api.post<IcsImportConfirmResponse>('/courses/import/ics/confirm', { source, courses }),
+  confirmImport: (source: string, courses: IcsCourseDraft[], firstWeekMonday?: string | null) =>
+    api.post<IcsImportConfirmResponse>('/courses/import/ics/confirm', { source, courses, firstWeekMonday }),
   importHistory: (signal?: AbortSignal) =>
     api.get<ImportHistoryItem[]>('/courses/import/history', undefined, signal),
   /** 手动按周录入排课：week 为冲突校验基准周，schedules 追加到 courseId。 */

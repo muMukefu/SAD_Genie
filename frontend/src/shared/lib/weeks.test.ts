@@ -5,6 +5,7 @@ import {
   isScheduleActiveInWeek,
   parseCustomWeeks,
   semesterLabel,
+  normalizeSemester,
   termKey,
 } from './weeks';
 
@@ -40,6 +41,10 @@ describe('周次过滤', () => {
 
 describe('学期与板块', () => {
   it('兼容数字与中文学期写法', () => {
+    expect(normalizeSemester(' 第一学期 ')).toBe('1');
+    expect(normalizeSemester('02')).toBe('2');
+    expect(normalizeSemester('第3学期')).toBe('3');
+    expect(termKey('2026-2027', '第一学期')).toBe(JSON.stringify(['2026-2027', '1']));
     expect(semesterLabel('1')).toBe('第一学期');
     expect(semesterLabel('第一学期')).toBe('第一学期');
     expect(semesterLabel('暑期学期')).toBe('暑期学期');
