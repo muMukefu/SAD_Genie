@@ -1,4 +1,4 @@
-using Genie.Api.Common;
+﻿using Genie.Api.Common;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Courses;
 using Genie.Api.Enums;
@@ -24,13 +24,18 @@ public interface ICourseService
     Task<bool> DeleteScheduleAsync(Guid userId, Guid courseId, Guid scheduleId, CancellationToken cancellationToken);
     Task<CourseResponse?> UpdateAsync(Guid userId, Guid courseId, UpdateCourseRequest request, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(Guid userId, Guid courseId, CancellationToken cancellationToken);
+    Task<BatchUnenrollResponse> BatchUnenrollAsync(Guid userId, BatchUnenrollRequest request, CancellationToken cancellationToken);
     Task<IcsImportPreviewResponse> PreviewIcsImportAsync(Guid userId, string icsText, string source,
         string? academicYear, string? semester, DateOnly? firstMonday, CancellationToken cancellationToken);
     Task<IcsImportConfirmResponse> ConfirmIcsImportAsync(Guid userId, IcsImportConfirmRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyList<ImportHistoryItemResponse>> GetImportHistoryAsync(Guid userId, CancellationToken cancellationToken);
+    Task<TermCalendarResponse?> GetTermCalendarAsync(Guid userId, string academicYear, string semester,
+        CancellationToken cancellationToken);
     Task<IcsImportPreviewResponse> PreviewFromUrpAsync(Guid userId, string studentId, string password,
         int? calendarId, string? termName, CancellationToken cancellationToken);
     Task<IReadOnlyList<UrpTermOption>> GetUrpTermsAsync(Guid userId, string studentId, string password, CancellationToken cancellationToken);
+
+    /// <summary>已废弃：请改用 AddSchedulesAsync / UpdateScheduleAsync / DeleteScheduleAsync。</summary>
     Task<WeekImportResponse?> ImportSchedulesAsync(Guid userId, int week, WeekImportRequest request, CancellationToken cancellationToken);
 }
 
@@ -90,7 +95,7 @@ public class CourseService : ICourseService
             Code = request.Code?.Trim(),
             Teacher = request.Teacher?.Trim(),
             AcademicYear = request.AcademicYear.Trim(),
-            Semester = request.Semester.Trim(),
+            Semester = SemesterNormalizer.Normalize(request.Semester),
             Status = CourseStatus.Pending   // BR1：待确认，不生成板块、不触发提醒
         };
         var enrollment = new Enrollment
@@ -350,7 +355,7 @@ public class CourseService : ICourseService
         if (!string.IsNullOrWhiteSpace(request.AcademicYear))
             course.AcademicYear = request.AcademicYear.Trim();
         if (!string.IsNullOrWhiteSpace(request.Semester))
-            course.Semester = request.Semester.Trim();
+            course.Semester = SemesterNormalizer.Normalize(request.Semester);
 
         course.UpdatedAt = DateTimeOffset.UtcNow;
 
@@ -373,6 +378,44 @@ public class CourseService : ICourseService
     /// 返回 false 表示未选课或课程不存在。
     /// </summary>
     public async Task<bool> DeleteAsync(Guid userId, Guid courseId, CancellationToken cancellationToken)
+    {
+        if (!await UnenrollCoreAsync(userId, courseId, cancellationToken))
+            return false;
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// 批量退课：按课程 Id 逐门执行与单门退课完全相同的清理逻辑，最后一次保存。
+    /// 未选修/不存在的课程跳过，重复 Id 自动去重；返回实际退课成功的门数。
+    /// </summary>
+    public async Task<BatchUnenrollResponse> BatchUnenrollAsync(
+        Guid userId, BatchUnenrollRequest request, CancellationToken cancellationToken)
+    {
+        var distinctIds = request.CourseIds.Distinct().ToList();
+        if (distinctIds.Count == 0)
+            throw new DomainException("没有可退的课程");
+
+        int deleted = 0;
+        foreach (var courseId in distinctIds)
+        {
+            if (await UnenrollCoreAsync(userId, courseId, cancellationToken))
+                deleted++;
+        }
+
+        if (deleted > 0)
+            await _db.SaveChangesAsync(cancellationToken);
+
+        return new BatchUnenrollResponse(request.CourseIds.Count, distinctIds.Count, deleted);
+    }
+
+    /// <summary>
+    /// 单门退课的核心逻辑（不负责保存）：取消本人在该课程的待发送提醒 → 删除选课记录 →
+    /// 若退课后无人选课，清理课程本体、板块、排课与待办（由 EF 级联删除）。
+    /// 返回 false 表示当前用户未选修该课程。
+    /// </summary>
+    private async Task<bool> UnenrollCoreAsync(Guid userId, Guid courseId, CancellationToken cancellationToken)
     {
         var enrollment = await _db.Enrollments
             .FirstOrDefaultAsync(e => e.UserId == userId
@@ -420,7 +463,6 @@ public class CourseService : ICourseService
                 _db.CourseOfferings.Remove(course);
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
         return true;
     }
 
@@ -434,6 +476,8 @@ public class CourseService : ICourseService
         var parsed = _icsParser.Parse(icsText, firstMonday);
         if (!string.IsNullOrWhiteSpace(academicYear)) parsed.AcademicYear = academicYear.Trim();
         if (!string.IsNullOrWhiteSpace(semester)) parsed.Semester = semester.Trim();
+        // 学期写法归一：ICS 里的「第一学期」与教务抓取的「1」视为同一学期
+        parsed.Semester = SemesterNormalizer.Normalize(parsed.Semester);
 
         var (courses, totalConflicts) = await AnnotateConflictsAsync(userId, parsed.Courses, cancellationToken);
 
@@ -777,18 +821,22 @@ public class CourseService : ICourseService
                 Code = NormalizeText(draft.Code),
                 Teacher = NormalizeText(draft.Teacher),
                 draft.AcademicYear,
-                draft.Semester
+                Semester = SemesterNormalizer.Normalize(draft.Semester)
             })
             .ToList();
 
         foreach (var group in groups)
         {
-            var existing = await _db.CourseOfferings.FirstOrDefaultAsync(course =>
+            // 同一学年下先取候选再在内存里比学期：库里可能还留着「第一学期」这类历史写法，
+            // 直接 SQL 精确比较会把同一学期当成两个。
+            var candidates = await _db.CourseOfferings
+                .Where(course => course.AcademicYear == group.Key.AcademicYear)
+                .ToListAsync(cancellationToken);
+            var existing = candidates.FirstOrDefault(course =>
                 course.Name == group.Key.Name
                 && course.Code == group.Key.Code
                 && course.Teacher == group.Key.Teacher
-                && course.AcademicYear == group.Key.AcademicYear
-                && course.Semester == group.Key.Semester, cancellationToken);
+                && SemesterNormalizer.Same(course.Semester, group.Key.Semester));
 
             CourseOffering course;
             if (existing is not null)
@@ -861,6 +909,11 @@ public class CourseService : ICourseService
         if (imported > 0)
             await _db.SaveChangesAsync(cancellationToken);
 
+        // 记录本学期的教学周锚点（第一教学周周一）：课表只有周次，换算具体日期必须有它。
+        if (request.FirstWeekMonday is DateOnly firstMonday && groups.Count > 0)
+            await UpsertTermCalendarAsync(userId, groups[0].Key.AcademicYear, groups[0].Key.Semester,
+                firstMonday, cancellationToken);
+
         // 回填新建课程的 BoardId（SaveChanges 后生成）
         if (imported > 0)
         {
@@ -901,6 +954,55 @@ public class CourseService : ICourseService
             .Select(h => new ImportHistoryItemResponse(
                 h.Id, h.Source, h.Status, h.Detail, h.ImportedCount, h.CreatedAt))
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 查询某学期的教学周锚点（第一教学周周一）。课表只存「周几 + 第几周」，
+    /// 任何要把课次换算成具体日期的功能（首页今日课程、课前提醒）都需要它。
+    /// 返回 null 表示该学期还没有导入过带日期的课表。
+    /// </summary>
+    public async Task<TermCalendarResponse?> GetTermCalendarAsync(Guid userId, string academicYear,
+        string semester, CancellationToken cancellationToken)
+    {
+        var year = academicYear.Trim();
+        var term = SemesterNormalizer.Normalize(semester);
+        var calendar = await _db.TermCalendars
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.UserId == userId
+                && item.AcademicYear == year
+                && item.Semester == term, cancellationToken);
+
+        return calendar is null
+            ? null
+            : new TermCalendarResponse(calendar.AcademicYear, calendar.Semester, calendar.FirstWeekMonday);
+    }
+
+    /// <summary>写入/更新某学期的教学周锚点（按 用户 + 学年 + 学期 唯一）。</summary>
+    private async Task UpsertTermCalendarAsync(Guid userId, string academicYear, string semester,
+        DateOnly firstWeekMonday, CancellationToken cancellationToken)
+    {
+        var calendar = await _db.TermCalendars
+            .FirstOrDefaultAsync(item => item.UserId == userId
+                && item.AcademicYear == academicYear
+                && item.Semester == semester, cancellationToken);
+
+        if (calendar is null)
+        {
+            _db.TermCalendars.Add(new TermCalendar
+            {
+                UserId = userId,
+                AcademicYear = academicYear,
+                Semester = semester,
+                FirstWeekMonday = firstWeekMonday
+            });
+        }
+        else if (calendar.FirstWeekMonday != firstWeekMonday)
+        {
+            calendar.FirstWeekMonday = firstWeekMonday;
+            calendar.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>某条排课在指定教学周是否生效（与前端 weeks.ts 的判定保持一致）。</summary>

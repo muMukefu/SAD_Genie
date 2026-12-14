@@ -24,6 +24,7 @@ public class GenieDbContext : DbContext
     public DbSet<GenieAgentRun> GenieAgentRuns => Set<GenieAgentRun>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();
     public DbSet<QueryLog> QueryLogs => Set<QueryLog>();
+    public DbSet<TermCalendar> TermCalendars => Set<TermCalendar>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -199,6 +200,17 @@ public class GenieDbContext : DbContext
             entity.HasOne(log => log.User)
                 .WithMany(user => user.QueryLogs)
                 .HasForeignKey(log => log.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // 每个用户每个学期只有一个教学周锚点
+        modelBuilder.Entity<TermCalendar>(entity =>
+        {
+            entity.HasIndex(calendar => new { calendar.UserId, calendar.AcademicYear, calendar.Semester })
+                .IsUnique();
+            entity.HasOne(calendar => calendar.User)
+                .WithMany()
+                .HasForeignKey(calendar => calendar.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }
