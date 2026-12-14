@@ -1,21 +1,29 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { remindersApi } from '../../api/reminders';
-import type { ReminderSettings } from '../../api/types';
+import { coursesApi } from '../../api/courses';
+import type { ReminderSettings, ReminderChannel } from '../../api/types';
 import { Button } from '../../shared/components/Button';
-import { FormField, TextInput } from '../../shared/components/FormField';
+import { FormField, Select, TextInput } from '../../shared/components/FormField';
 import { ErrorState, InlineError, LoadingState } from '../../shared/components/States';
+import { browserNotificationPermission, requestBrowserNotifications } from './browserNotification';
 
 const time = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
 function SettingsForm({ initial }: { initial: ReminderSettings }) {
   const client = useQueryClient();
+  const [extra, setExtra] = useState(initial);
   const [enabled, setEnabled] = useState(initial.quietHoursEnabled);
   const [start, setStart] = useState(time(initial.quietHoursStartHour, initial.quietHoursStartMinute));
   const [end, setEnd] = useState(time(initial.quietHoursEndHour, initial.quietHoursEndMinute));
   const [error, setError] = useState<Error | null>(null);
   const [saved, setSaved] = useState(false);
+  const [permission, setPermission] = useState(browserNotificationPermission);
+  const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal), enabled: extra.classRemindersEnabled === true });
+  const terms = [...new Map((courses.data ?? []).filter((course) => course.status === 'Confirmed')
+    .map((course) => [JSON.stringify([course.academicYear, course.semester]), { year: course.academicYear, semester: course.semester }])).entries()];
   const restore = (settings: ReminderSettings) => {
+    setExtra(settings);
     setEnabled(settings.quietHoursEnabled);
     setStart(time(settings.quietHoursStartHour, settings.quietHoursStartMinute));
     setEnd(time(settings.quietHoursEndHour, settings.quietHoursEndMinute));
@@ -38,20 +46,50 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
     if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) {
       setError(new Error('请填写完整的开始和结束时间')); return;
     }
-    if (start === end) {
-      setError(new Error('免打扰开始与结束时间不能相同')); return;
+    if (start === end) { setError(new Error('免打扰开始与结束时间不能相同')); return; }
+    if (extra.classRemindersEnabled) {
+      const date = extra.firstWeekMonday ? new Date(`${extra.firstWeekMonday}T00:00:00Z`) : null;
+      if (!extra.reminderAcademicYear || !extra.reminderSemester || !date || date.getUTCDay() !== 1) {
+        setError(new Error('请选择学期，并填写第一教学周的周一日期')); return;
+      }
+      if ((extra.classReminderChannel ?? 'InApp') === 'InApp' && extra.inAppRemindersEnabled === false
+        || extra.classReminderChannel === 'LocalNotification' && extra.localNotificationsEnabled === false) {
+        setError(new Error('课前提醒所选渠道已关闭，请先启用该渠道')); return;
+      }
     }
     const [quietHoursStartHour, quietHoursStartMinute] = start.split(':').map(Number);
     const [quietHoursEndHour, quietHoursEndMinute] = end.split(':').map(Number);
-    mutation.mutate({ quietHoursEnabled: enabled, quietHoursStartHour, quietHoursStartMinute, quietHoursEndHour, quietHoursEndMinute });
+    mutation.mutate({ ...extra, quietHoursEnabled: enabled, quietHoursStartHour, quietHoursStartMinute, quietHoursEndHour, quietHoursEndMinute });
   }
-  return <form className="card stack" onSubmit={submit}>
-    <h2 className="section-title">免打扰时段</h2>
-    <p className="small muted">时间按北京时间设置，结束时间早于开始时间表示跨午夜。处于免打扰时段的提醒会顺延至时段结束。</p>
-    <fieldset disabled={mutation.isPending} className="stack" style={{ border: 0, padding: 0, margin: 0 }} onChange={() => setSaved(false)}>
+  return <form className="card stack" onSubmit={submit} onChange={() => setSaved(false)}>
+    <fieldset disabled={mutation.isPending} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+      <h2 className="section-title">免打扰时段</h2>
+      <p className="small muted">时间按北京时间设置，结束时间早于开始时间表示跨午夜。提醒顺延到免打扰结束；如果免打扰结束晚于上课时间，将不生成该节课的提醒。</p>
       <label className="row"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />启用免打扰</label>
       <FormField label="开始时间" htmlFor="quiet-start"><TextInput id="quiet-start" type="time" required value={start} onChange={(event) => setStart(event.target.value)} /></FormField>
       <FormField label="结束时间" htmlFor="quiet-end"><TextInput id="quiet-end" type="time" required value={end} onChange={(event) => setEnd(event.target.value)} /></FormField>
+      <h2 className="section-title">提醒渠道</h2>
+      <label className="row"><input type="checkbox" checked={extra.inAppRemindersEnabled ?? true} onChange={(event) => setExtra({ ...extra, inAppRemindersEnabled: event.target.checked })} />页面内提醒</label>
+      <label className="row"><input type="checkbox" checked={extra.localNotificationsEnabled ?? true} onChange={(event) => setExtra({ ...extra, localNotificationsEnabled: event.target.checked })} />浏览器通知</label>
+      <p className="small muted">这两种提醒都需要保持网页打开。关闭网页后的离线推送和邮件通知暂不可用。</p>
+      <p className="small" role="status">{permission === 'granted' ? '浏览器通知已授权' : permission === 'denied' ? '浏览器通知已被阻止，请在浏览器网站设置中允许，或改用页面内提醒。' : permission === 'unsupported' ? '当前浏览器不支持通知，请使用页面内提醒。' : '浏览器通知需要先授权。'}</p>
+      {permission === 'default' ? <div><Button size="sm" variant="secondary" onClick={async () => {
+        try { setPermission(await requestBrowserNotifications()); } catch { setError(new Error('无法获得通知权限，请检查浏览器设置')); }
+      }}>允许浏览器通知</Button></div> : null}
+      <h2 className="section-title">课前提醒规则</h2>
+      <label className="row"><input type="checkbox" checked={extra.classRemindersEnabled ?? false} onChange={(event) => setExtra({ ...extra, classRemindersEnabled: event.target.checked })} />启用课前提醒</label>
+      {extra.classRemindersEnabled ? <div className="stack">
+        {courses.isPending ? <LoadingState label="正在加载课程学期…" /> : null}
+        {courses.isError ? <ErrorState error={courses.error} onRetry={() => void courses.refetch()} /> : null}
+        <FormField label="提醒学期" htmlFor="class-term"><Select id="class-term" required value={extra.reminderAcademicYear && extra.reminderSemester ? JSON.stringify([extra.reminderAcademicYear, extra.reminderSemester]) : ''} onChange={(event) => {
+          const [reminderAcademicYear, reminderSemester] = event.target.value ? JSON.parse(event.target.value) as string[] : ['', ''];
+          setExtra({ ...extra, reminderAcademicYear, reminderSemester });
+        }}><option value="">选择已确认课程的学期</option>{terms.map(([key, term]) => <option key={key} value={key}>{term.year} · {term.semester}</option>)}</Select></FormField>
+        <FormField label="第一教学周的周一" htmlFor="first-week" hint="请按学校校历填写，用于判断日期对应第几教学周。"><TextInput id="first-week" type="date" required value={extra.firstWeekMonday ?? ''} onChange={(event) => setExtra({ ...extra, firstWeekMonday: event.target.value })} /></FormField>
+        <FormField label="课前提前量（分钟）" htmlFor="class-offset"><TextInput id="class-offset" type="number" min={0} max={1440} required value={extra.classReminderOffsetMinutes ?? 15} onChange={(event) => setExtra({ ...extra, classReminderOffsetMinutes: Number(event.target.value) })} /></FormField>
+        <FormField label="课前提醒渠道" htmlFor="class-channel"><Select id="class-channel" value={extra.classReminderChannel ?? 'InApp'} onChange={(event) => setExtra({ ...extra, classReminderChannel: event.target.value as ReminderChannel })}><option value="InApp">页面内提醒</option><option value="LocalNotification">浏览器通知</option></Select></FormField>
+        <p className="small muted">保存后按已确认课程的排课生成未来两周的提醒，支持单双周和指定周次。排课变化后会自动同步。</p>
+      </div> : null}
     </fieldset>
     <InlineError error={error ?? mutation.error} />
     {saved ? <p role="status">提醒设置已保存</p> : null}

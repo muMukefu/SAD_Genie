@@ -9,4 +9,9 @@ public record ReminderDeliveryResponse(
     TodoType Type,
     ReminderChannel Channel,
     DateTimeOffset ScheduledTime,
-    ReminderDeliveryStatus Status);
+    ReminderDeliveryStatus Status)
+{
+    public string Kind { get; init; } = "Todo";
+    public Guid? CourseOfferingId { get; init; }
+    public DateTimeOffset? ClassStartTime { get; init; }
+}

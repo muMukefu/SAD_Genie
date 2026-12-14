@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement as h } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { remindersApi } from '../../api/reminders';
+import { coursesApi } from '../../api/courses';
+import { SettingsTab } from './SettingsTab';
+import { ReminderHost } from './ReminderHost';
+import type { ReminderDeliveryResponse } from '../../api/types';
+vi.mock('../../app/session/SessionContext', () => ({ useSession: () => ({ session: { userId: 'reminder-user' } }) }));
+const initial = { quietHoursEnabled: false, quietHoursStartHour: 22, quietHoursStartMinute: 0, quietHoursEndHour: 6, quietHoursEndMinute: 0,
+  inAppRemindersEnabled: true, localNotificationsEnabled: true, classRemindersEnabled: false };
+function mount(element: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(h(QueryClientProvider, { client }, h(MemoryRouter, null, element)));
+}
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
+describe('提醒设置与投递', () => {
+  it('渠道开关保存并能配置课前规则', async () => {
+    vi.spyOn(remindersApi, 'getSettings').mockResolvedValue(initial);
+    vi.spyOn(coursesApi, 'list').mockResolvedValue([{ id:'course',name:'测试课程',code:null,teacher:null,academicYear:'2029-2030',semester:'1',status:'Confirmed',boardId:'board' }]);
+    const save = vi.spyOn(remindersApi, 'updateSettings').mockImplementation(async (payload) => payload);
+    mount(h(SettingsTab));
+    fireEvent.click(await screen.findByLabelText('浏览器通知'));
+    fireEvent.click(screen.getByLabelText('启用课前提醒'));
+    await screen.findByRole('option', { name: '2029-2030 · 1' });
+    fireEvent.change(screen.getByLabelText('提醒学期'), { target: { value: JSON.stringify(['2029-2030','1']) } });
+    fireEvent.change(screen.getByLabelText('第一教学周的周一'), { target: { value: '2030-01-07' } });
+    fireEvent.change(screen.getByLabelText('课前提前量（分钟）'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await screen.findByText('提醒设置已保存');
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ localNotificationsEnabled:false,classRemindersEnabled:true,firstWeekMonday:'2030-01-07',classReminderOffsetMinutes:20 }));
+  });
+  const item = (channel: 'InApp' | 'LocalNotification'): ReminderDeliveryResponse => ({
+    id:'delivery',eventId:'schedule',eventTitle:'系统设计 · 第1–2节',type:'Custom',channel,
+    scheduledTime:new Date(Date.now()-1000).toISOString(),status:'Pending',kind:'Class',courseOfferingId:'course',classStartTime:new Date(Date.now()+600000).toISOString(),
+  });
+  it('页面内课前提醒显示并回传，刷新不重复触发', async () => {
+    vi.spyOn(remindersApi, 'pending').mockResolvedValue([item('InApp')]);
+    const triggered = vi.spyOn(remindersApi, 'triggered').mockResolvedValue(undefined);
+    mount(h(ReminderHost));
+    await screen.findByText('课前提醒');
+    await waitFor(() => expect(triggered).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+    await waitFor(() => expect(screen.queryByText('课前提醒')).toBeNull());
+    expect(triggered).toHaveBeenCalledTimes(1);
+  });
+  it('浏览器通知获授权后调用通知接口并回传', async () => {
+    const notification = vi.fn(function () {});
+    Object.assign(notification, { permission: 'granted' });
+    vi.stubGlobal('Notification', notification);
+    vi.spyOn(remindersApi, 'pending').mockResolvedValue([item('LocalNotification')]);
+    const triggered = vi.spyOn(remindersApi, 'triggered').mockResolvedValue(undefined);
+    mount(h(ReminderHost));
+    await waitFor(() => expect(notification).toHaveBeenCalledWith('课前提醒', expect.objectContaining({ tag:'genie:reminder-user:delivery' })));
+    await waitFor(() => expect(triggered).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name:'知道了' })).toBeNull();
+  });
+  it('未授权浏览器通知不会误记为已触发', async () => {
+    vi.stubGlobal('Notification', Object.assign(vi.fn(), { permission:'denied' }));
+    vi.spyOn(remindersApi, 'pending').mockResolvedValue([item('LocalNotification')]);
+    const triggered = vi.spyOn(remindersApi, 'triggered').mockResolvedValue(undefined);
+    mount(h(ReminderHost));
+    await screen.findByText(/浏览器通知尚未授权/);
+    expect(triggered).not.toHaveBeenCalled();
+  });
+});

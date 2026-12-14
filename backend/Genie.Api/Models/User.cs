@@ -67,6 +67,15 @@ public class User
     /// <summary>
     /// 用户本地时区相对 UTC 的偏移分钟数，用于解释免打扰时段（默认 480 即 +08:00）。
     /// </summary>
+    public bool InAppRemindersEnabled { get; set; } = true;
+    public bool LocalNotificationsEnabled { get; set; } = true;
+    public bool ClassRemindersEnabled { get; set; }
+    public string? ReminderAcademicYear { get; set; }
+    public string? ReminderSemester { get; set; }
+    public DateOnly? FirstWeekMonday { get; set; }
+    public int ClassReminderOffsetMinutes { get; set; } = 15;
+    public ReminderChannel ClassReminderChannel { get; set; } = ReminderChannel.InApp;
+
     public int TimezoneOffsetMinutes { get; set; } = 480;
     /// <summary>用户在个人中心设置的考试周状态，用于缩短 Genie 自动触发间隔。</summary>
     public bool IsExamWeek { get; set; }

@@ -96,6 +96,14 @@ export interface LikeResponse {
 }
 
 export interface ReminderSettings {
+  inAppRemindersEnabled?: boolean;
+  localNotificationsEnabled?: boolean;
+  classRemindersEnabled?: boolean;
+  reminderAcademicYear?: string | null;
+  reminderSemester?: string | null;
+  firstWeekMonday?: string | null;
+  classReminderOffsetMinutes?: number;
+  classReminderChannel?: ReminderChannel;
   quietHoursEnabled: boolean;
   quietHoursStartHour: number;
   quietHoursStartMinute: number;
@@ -170,6 +178,9 @@ export interface GenieQueryResponse {
 }
 
 export interface ReminderDeliveryResponse {
+  kind?: 'Todo' | 'Class';
+  courseOfferingId?: string | null;
+  classStartTime?: string | null;
   id: string;
   eventId: string;
   eventTitle: string;

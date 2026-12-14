@@ -366,6 +366,19 @@ dotnet test
 >
 > **提醒设置（免打扰）契约**：`GET` / `PUT` `/api/reminders/settings` 均使用对象 `{ "quietHoursEnabled": bool, "quietHoursStartHour": int, "quietHoursStartMinute": int, "quietHoursEndHour": int, "quietHoursEndMinute": int }`（默认 `22:00–06:00`）。小时取值 0～23、分钟取值 0～59，开始与结束不能相同；结束时间早于开始时间表示跨午夜窗口。落在窗口内的提醒计划会**顺延到窗口结束**（不丢弃）；规则上的 `RespectQuietHours=false` 时该条规则不参与顺延。时区由服务端按 +08:00 解释，不出现在接口中。
 
+#### 3.5.1 提醒渠道与课前提醒（2026-12-14）
+
+`GET/PUT /api/reminders/settings` 新增：
+
+- `inAppRemindersEnabled`、`localNotificationsEnabled`：页面内和浏览器通知开关。旧账号默认true；Push/邮件传输服务未实现。
+- `classRemindersEnabled`：默认false；`reminderAcademicYear`、`reminderSemester`选择课程学期。
+- `firstWeekMonday`：ISO日期，必须为第一教学周周一；启用时必填。
+- `classReminderOffsetMinutes`：0–1440，默认15；`classReminderChannel`为InApp或LocalNotification。
+
+待发送与历史响应扩展 `kind`（Todo/Class）、`courseOfferingId`、`classStartTime`。Class类型的`eventId`为排课ID，前端应使用courseOfferingId进入课程，不应跳到待办详情。
+
+原有triggered和snooze端点同时处理课程和待办记录，均校验当前账号。课程推迟时间必须早于上课时间。课程记录存于ClassReminderDeliveries，以ScheduleId/UserId/ClassStartTime/Channel唯一；后台扫描与待发送查询同步未来两周计划，遵守当前学期、确认状态、活跃选课、周次与免打扰。已触发记录不重复创建。
+
 ### 3.6 论坛 `/api/boards` & `/api/posts`
 
 | 方法 | 路径 | 说明 | 状态 |

@@ -46,7 +46,7 @@ export function ProfilePage() {
         <div className={styles.links}>
           <Link className={styles.linkRow} to="/me/reminders">
             <span>提醒设置</span>
-            <span className={styles.linkHint}>待发送 · 规则 · 历史 →</span>
+            <span className={styles.linkHint}>待发送 · 规则 · 历史 · 设置 →</span>
           </Link>
           <Link className={styles.linkRow} to="/boards">
             <span>课程板块</span>
@@ -65,7 +65,7 @@ export function ProfilePage() {
       <section className="card stack">
         <h2 className="section-title">尚未接入的能力</h2>
         <p className="small muted">
-          课前提醒、按条提前量、免打扰、系统推送、课表导入、课程资料与 Canvas 入口等待后端接口就绪后再开放。
+          按条设置提前量、关闭网页后的离线推送、邮件通知、课程资料与 Canvas 入口尚未接入。
         </p>
       </section>
     </div>

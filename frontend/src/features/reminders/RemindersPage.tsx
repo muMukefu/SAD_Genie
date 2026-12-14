@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { remindersApi } from '../../api/reminders';
 import type { ReminderChannel, ReminderDeliveryResponse, ReminderRuleResponse, TodoType } from '../../api/types';
 import { Badge, TodoTypeBadge } from '../../shared/components/Badges';
@@ -67,19 +67,20 @@ function PendingTab() {
       </p>
       <InlineError error={actionError} />
       {items.length === 0 ? (
-        <EmptyState title="没有待发送提醒" description="新建待办后，后端会按类型默认规则生成提醒计划。" />
+        <EmptyState title="没有待发送提醒" description="新建待办，或在设置中启用课前提醒并配置当前学期。" />
       ) : (
         items.map((item) => (
           <article key={item.id} className="card stack" style={{ gap: 8 }}>
             <div className="row">
-              <TodoTypeBadge type={item.type} />
+              {item.kind === 'Class' ? <Badge tone="primary">课前提醒</Badge> : <TodoTypeBadge type={item.type} />}
               {deliveryStatusBadge(item.status)}
               <span className="small muted">{REMINDER_CHANNEL_LABELS[item.channel]}</span>
             </div>
-            <Link className="strong" to={`/todos/${item.eventId}`}>
+            <Link className="strong" to={item.kind === 'Class' ? `/courses/${item.courseOfferingId}` : `/todos/${item.eventId}`}>
               {item.eventTitle}
             </Link>
             <span className="small muted">计划时间 {formatDateTime(item.scheduledTime)}</span>
+            {item.classStartTime ? <span className="small muted">上课时间 {formatDateTime(item.classStartTime)}</span> : null}
             <div className="row">
               <label className="small muted" htmlFor={`snooze-${item.id}`}>
                 稍后提醒
@@ -213,7 +214,7 @@ function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRu
             style={{ width: 180 }}
           >
             {REMINDER_CHANNEL_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
+              <option key={value} value={value} disabled={value === 'Push'}>
                 {label}
               </option>
             ))}
@@ -278,13 +279,13 @@ function LogsTab() {
           {query.data.map((item) => (
             <div key={item.id} className={styles.logRow}>
               <div className="row-between">
-                <Link to={`/todos/${item.eventId}`} className="strong">
+                <Link to={item.kind === 'Class' ? `/courses/${item.courseOfferingId}` : `/todos/${item.eventId}`} className="strong">
                   {item.eventTitle}
                 </Link>
                 {deliveryStatusBadge(item.status)}
               </div>
               <div className={styles.logMeta}>
-                <TodoTypeBadge type={item.type} />
+                {item.kind === 'Class' ? <Badge tone="primary">课前提醒</Badge> : <TodoTypeBadge type={item.type} />}
                 <span>{REMINDER_CHANNEL_LABELS[item.channel]}</span>
                 <span>计划 {formatDateTime(item.scheduledTime)}</span>
               </div>
@@ -297,7 +298,8 @@ function LogsTab() {
 }
 
 export function RemindersPage() {
-  const [tab, setTab] = useState<Tab>('pending');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'settings' ? 'settings' : 'pending');
   const tabs: { key: Tab; label: string }[] = [
     { key: 'pending', label: '待发送' },
     { key: 'rules', label: '规则' },
@@ -330,7 +332,7 @@ export function RemindersPage() {
       </div>
 
       {tab === 'pending' ? <PendingTab /> : null}
-      {tab === 'rules' ? <RulesTab /> : null}
+      {tab === 'rules' ? <><Button size="sm" variant="secondary" onClick={() => setTab('settings')}>设置课前提醒规则</Button><RulesTab /></> : null}
       {tab === 'logs' ? <LogsTab /> : null}
       {tab === 'settings' ? <SettingsTab /> : null}
     </div>
