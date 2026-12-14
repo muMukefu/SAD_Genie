@@ -291,18 +291,23 @@ dotnet test
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | GET | `/api/courses?search=` | 课程列表（支持关键字搜索） | ✅ |
-| POST | `/api/courses` | 新增课程（创建者自动选课；BR1：初始为 `Pending` 待确认，确认后才生看板/提醒） | ✅ |
+| POST | `/api/courses` | 新增课程（创建者自动选课；**课程信息与排课 `schedules` 一起提交，排课至少一条**，提交时做全周冲突校验；**学期统一归一为 `1/2/3` 存储**，前端仍显示中文；BR1：初始为 `Pending` 待确认，确认后才生看板/提醒） | ✅ |
 | PUT | `/api/courses/{id}` | 更新课程（部分更新，null 字段不改；仅已选课可操作） | ✅ |
 | DELETE | `/api/courses/{id}` | 删除/退课：当前用户退课；若退课后无人选则级联清理课程本体 | ✅ |
+| POST | `/api/courses/batch-unenroll` | **批量退课**：一次退掉选中的多门课程（导入后可一键清空课表），清理语义与单门退课一致（取消本人提醒、无人选课时级联清理本体）。未选课程跳过、重复 Id 去重；body `{ "courseIds": [guid, ...] }`，返回 `{ requestedCount, distinctCount, deletedCount }` | ✅ |
 | POST | `/api/courses/{id}/confirm` | 确认课程（BR1：Pending→Confirmed，生成看板并补发提醒） | ✅ |
 | POST | `/api/courses/{id}/enroll` | 选课 | ✅ |
 | GET | `/api/courses/{id}/events?type=` | 某课程的待办列表（可按 TodoType 过滤） | ✅ |
 | GET | `/api/courses/{id}/schedule` | 课表（CourseSchedule，仅已选课可见） | ✅ |
+| GET | `/api/courses/terms/calendar?academicYear=&semester=` | **教学周锚点**：返回该学期「第一教学周周一」，课表只有周次，换算具体日期（首页今日课程 / 课前提醒）必须有它。该值在导入课表时落库；未导入过返回 404 | ✅ |
+| POST | `/api/courses/{id}/schedules` | **追加排课**：一次可提交多条，做**全周冲突校验**（与本人已有课表或同批录入项存在共同生效教学周且星期/节次重叠即 400）。body：`{ "schedules": [{ "dayOfWeek":1, "startPeriod":1, "endPeriod":2, "startWeek":1, "endWeek":16, "weekPattern":"Every", "customWeeks":null, "classroom":"A101" }] }`；课程不存在或未选课返回 404 | ✅ |
+| PUT | `/api/courses/{id}/schedules/{scheduleId}` | **修改单条排课**（整体覆盖该时间槽），冲突校验排除该条自身；课程/排课不存在或未选课返回 404 | ✅ |
+| DELETE | `/api/courses/{id}/schedules/{scheduleId}` | **删除单条排课**；课程/排课不存在或未选课返回 404 | ✅ |
 | POST | `/api/courses/import/fetch/terms` | **获取可选学期列表**：学号 + IAM 密码登录后拉取校历列表，返回 `[{calendarId,name,year,term,isCurrent}]` 供前端下拉选择。密码仅内存使用、不落盘 | ✅ |
 | POST | `/api/courses/import/fetch` | **一键抓取**（design 功能①主路径）：学号 + IAM 密码登录同济教务系统抓课表，返回草稿预览（不入库）。body 只需 `studentId`/`password`，可选 `termName`（从 `fetch/terms` 下拉选的学期名，后台自动匹配对应数字；不传默认当前学期）。**学期数字 ID（calendarId）对用户完全隐藏，不出现在请求契约里**。密码仅内存使用、会话内存缓存 24h、永不落盘。确认入库走 `import/ics/confirm`（传 `Source="urp"`）；抓取失败可降级到 `import/ics` 文件上传 | ✅ |
 | POST | `/api/courses/import/ics` | **预览**：解析 .ics 返回课程草稿（不入库），标注与已有课表的冲突。form 传 `file` 或 `text`，可选 query `academicYear`/`semester`/`firstMonday` | ✅ |
-| POST | `/api/courses/import/ics/confirm` | **确认导入**：把（编辑后勾选的）草稿写入 DB，生成课程+板块+排课+选课+导入历史（BR11） | ✅ |
-| POST | `/api/courses/week/{week}/import` | **手动按周录入排课**（UC3 手动维护的排课部分）：给已有课程追加一条或多条排课，支持周次区间/单双周/自定义周，弥补手动建课无法录入排课的缺口。`{week}` 为当前查看的教学周（1-30），**仅用作冲突校验基准**——在该周与已有课表（含同批录入项）时段重叠则 400 拒绝；课程不存在或未选课返回 404。仅已选课可操作。body：`{ "courseId": guid, "schedules": [{ "dayOfWeek":1, "startPeriod":1, "endPeriod":2, "startWeek":1, "endWeek":8, "weekPattern":"Odd", "customWeeks":"1,3,5", "classroom":"A101" }] }`（`weekPattern` 取 `Every/Odd/Even/Custom`，`Custom` 时 `customWeeks` 必填且须落在 `[startWeek,endWeek]` 内） | ✅ |
+| POST | `/api/courses/import/ics/confirm` | **确认导入**：把（编辑后勾选的）草稿写入 DB，生成课程+板块+排课+选课+导入历史（BR11）。可选 `firstWeekMonday`（预览接口已返回，前端回传）随课程一起落库为教学周锚点。课程身份按「名称+代码+教师+学年+学期」严格匹配（**学期比较前先归一，`第一学期` 与 `1` 视为同一学期**），命中已有课程时只补选课与缺失排课，不覆盖已有数据 | ✅ |
+| POST | `/api/courses/week/{week}/import` | **手动按周录入排课（已废弃，暂保留兼容）** ⚠️ 新代码请用 `POST /api/courses/{id}/schedules`。给已有课程追加一条或多条排课，支持周次区间/单双周/自定义周。`{week}` 为当前查看的教学周（1-30），**仅作冲突校验基准**（在该周重叠才拒绝，存在漏判），前端全部迁移后删除 | ⚠️ 废弃 |
 | GET | `/api/courses/import/history` | 导入历史（ImportHistory，按时间倒序） | ✅ |
 
 ### 3.3 待办 `/api/events`（原 `/api/ddls`，Todo）
@@ -339,6 +344,7 @@ dotnet test
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | GET | `/api/home/timeline` | 首页时间线（今日课程 + 近期待办 + 下一节课） | ✅ |
+| GET | `/api/home/agenda?days=1\|3\|7&type=&tzOffsetMinutes=480` | 首页日程：按天返回未来 N 天（1-7，前端提供 1/3/7 三档）的**课程**与**待办**，`type` 可按待办类型过滤。课程用教学周锚点换算成具体日期与节次时间；缺锚点的学期列在 `missingCalendars`，前端据此提示先导入课表 | ✅ |
 
 **响应结构**：
 ```json

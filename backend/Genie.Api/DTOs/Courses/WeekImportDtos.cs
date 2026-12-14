@@ -2,16 +2,6 @@ using Genie.Api.Enums;
 
 namespace Genie.Api.DTOs.Courses;
 
-/// <summary>
-/// 手动按周录入排课请求：给已有课程追加一条或多条排课，支持周次区间 / 单双周 / 自定义周。
-/// 路径上的 {week} 是当前查看的教学周，仅用作冲突校验基准（见控制器注释）。
-/// </summary>
-public class WeekImportRequest
-{
-    public Guid CourseId { get; set; }
-    public List<WeekScheduleInput> Schedules { get; set; } = new();
-}
-
 /// <summary>一条排课录入项。字段语义对齐 CourseSchedule / IcsScheduleDraft。</summary>
 public class WeekScheduleInput
 {
@@ -40,7 +30,17 @@ public class WeekScheduleInput
     public string? Classroom { get; set; }
 }
 
-/// <summary>按周录入排课结果。</summary>
+/// <summary>已废弃：请改用 AddSchedulesRequest（全周校验，无需基准周）。</summary>
+public class WeekImportRequest
+{
+    /// <summary>目标课程。</summary>
+    public Guid CourseId { get; set; }
+
+    /// <summary>要追加的排课列表，至少一条。</summary>
+    public List<WeekScheduleInput> Schedules { get; set; } = new();
+}
+
+/// <summary>已废弃：手动按周录入排课的响应。</summary>
 public record WeekImportResponse(
     int Week,
     Guid CourseId,
