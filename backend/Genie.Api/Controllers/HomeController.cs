@@ -1,4 +1,5 @@
 using Genie.Api.DTOs.Home;
+using Genie.Api.Enums;
 using Genie.Api.Extensions;
 using Genie.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -25,5 +26,20 @@ public class HomeController : ControllerBase
     {
         return Ok(await _homeService.GetTimelineAsync(User.GetUserId(),
             Math.Clamp(tzOffsetMinutes, -720, 840), cancellationToken));
+    }
+
+    /// <summary>
+    /// 首页日程：按天返回未来 days 天（1-7，前端提供 1/3/7 三档）的课程与待办，待办可按类型过滤。
+    /// 课程要用教学周锚点换算具体日期，缺少锚点的学期会出现在 missingCalendars 中。
+    /// </summary>
+    [HttpGet("agenda")]
+    public async Task<ActionResult<HomeAgendaResponse>> GetAgenda(
+        [FromQuery] int days = 7,
+        [FromQuery] TodoType? type = null,
+        [FromQuery] int tzOffsetMinutes = 480,
+        CancellationToken cancellationToken = default)
+    {
+        return Ok(await _homeService.GetAgendaAsync(User.GetUserId(),
+            Math.Clamp(tzOffsetMinutes, -720, 840), days, type, cancellationToken));
     }
 }
