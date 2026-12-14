@@ -24,6 +24,7 @@ import { GeniePage } from '../features/genie/GeniePage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { RemindersPage } from '../features/reminders/RemindersPage';
 import { NotFoundPage } from '../features/notfound/NotFoundPage';
+import { ReviewQueuePage } from '../features/admin/ReviewQueuePage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { session } = useSession();
@@ -41,6 +42,7 @@ function GuestOnly({ children }: { children: ReactNode }) {
 }
 
 export function AppRoutes() {
+  const { session } = useSession();
   return (
     <Routes>
       <Route
@@ -78,6 +80,10 @@ export function AppRoutes() {
         <Route path="/posts/:postId" element={<PostDetailPage />} />
         <Route path="/genie" element={<GeniePage />} />
         <Route path="/me" element={<ProfilePage />} />
+        <Route
+          path="/admin/reviews"
+          element={session?.role === 'Admin' ? <ReviewQueuePage /> : <Navigate to="/me" replace />}
+        />
         <Route path="/me/reminders" element={<RemindersPage />} />
       </Route>
 

@@ -44,6 +44,12 @@ export function ProfilePage() {
       <section className="card stack">
         <h2 className="section-title">快捷入口</h2>
         <div className={styles.links}>
+          {session?.role === 'Admin' && (
+            <Link className={styles.linkRow} to="/admin/reviews">
+              <span>AI 回答复核</span>
+              <span className={styles.linkHint}>管理员 →</span>
+            </Link>
+          )}
           <Link className={styles.linkRow} to="/me/reminders">
             <span>提醒设置</span>
             <span className={styles.linkHint}>待发送 · 规则 · 历史 →</span>
@@ -62,7 +68,7 @@ export function ProfilePage() {
       <section className="card stack">
         <h2 className="section-title">尚未接入的能力</h2>
         <p className="small muted">
-          课前提醒、按条提前量、免打扰、系统推送、课表导入、课程资料与 Canvas 入口等待后端接口就绪后再开放。
+          课前提醒、按条提前量、免打扰、系统推送、课程资料与 Canvas 入口将在后端接口就绪后开放。
         </p>
       </section>
     </div>

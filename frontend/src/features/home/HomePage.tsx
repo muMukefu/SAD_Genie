@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { homeApi } from '../../api/home';
 import { eventsApi } from '../../api/events';
+import { buttonClass } from '../../shared/components/Button';
 import { EmptyState, ErrorState, LoadingState } from '../../shared/components/States';
 import { TodoCard } from '../todos/TodoCard';
 import { formatDateTime, isWithinHalfOpenWindow, sevenDayWindow } from '../../shared/lib/datetime';
@@ -63,7 +64,12 @@ export function HomePage() {
               <h2 className={styles.heroTitle} style={{ color: 'var(--color-text)' }}>
                 今天没有排课
               </h2>
-              <p className="small">课程表导入与周课表还未接入，当前仅展示后端已有的节次快照。</p>
+              <p className="small">还没导入课表？导入后就能在首页查看当天的课程安排。</p>
+              <div className="row">
+                <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
+                  导入课表
+                </Link>
+              </div>
             </>
           )}
         </section>
