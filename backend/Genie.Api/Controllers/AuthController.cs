@@ -60,14 +60,15 @@ public class AuthController : ControllerBase
         }
 
         // 直接生成 token 返回（假实现：跳过邮箱验证）
-        var token = _tokenService.GenerateToken(user.Id, user.Email);
+        var token = _tokenService.GenerateToken(user.Id, user.Email, user.Role);
 
         return Ok(new AuthResponse
         {
             Token = token,
             UserId = user.Id,
             Email = user.Email,
-            Nickname = user.Nickname
+            Nickname = user.Nickname,
+            Role = user.Role
         });
     }
 
@@ -97,14 +98,15 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "邮箱或密码错误" });
         }
 
-        var token = _tokenService.GenerateToken(user.Id, user.Email);
+        var token = _tokenService.GenerateToken(user.Id, user.Email, user.Role);
 
         return Ok(new AuthResponse
         {
             Token = token,
             UserId = user.Id,
             Email = user.Email,
-            Nickname = user.Nickname
+            Nickname = user.Nickname,
+            Role = user.Role
         });
     }
 }

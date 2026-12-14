@@ -45,7 +45,16 @@ public class IcsImportConfirmRequest
 {
     public string Source { get; set; } = string.Empty;
     public List<IcsCourseDraft> Courses { get; set; } = new();
+
+    /// <summary>
+    /// 第一教学周周一（预览接口已返回，前端确认时回传）。
+    /// 课表只有「周几 + 第几周」，要换算具体日期必须靠它；导入时随课程一起落库。
+    /// </summary>
+    public DateOnly? FirstWeekMonday { get; set; }
 }
+
+/// <summary>某学期的教学周锚点：第一教学周周一（用于把周次换算成具体日期）。</summary>
+public record TermCalendarResponse(string AcademicYear, string Semester, DateOnly FirstWeekMonday);
 
 public record IcsImportConfirmResponse(int ImportedCount, IReadOnlyList<CourseResponse> Courses);
 

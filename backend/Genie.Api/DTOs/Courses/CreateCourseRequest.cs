@@ -18,4 +18,9 @@ public class CreateCourseRequest
 
     [Required, MaxLength(20)]
     public string Semester { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 排课安排：手动建课必须至少一条，与课程信息一起提交（课表按排课渲染，没有排课的课在课表上不可见）。
+    /// </summary>
+    public List<WeekScheduleInput> Schedules { get; set; } = new();
 }

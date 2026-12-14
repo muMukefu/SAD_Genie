@@ -585,6 +585,42 @@ namespace Genie.Api.Migrations
                     b.ToTable("ReminderRules");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.TermCalendar", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AcademicYear")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("FirstWeekMonday")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Semester")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "AcademicYear", "Semester")
+                        .IsUnique();
+
+                    b.ToTable("TermCalendars");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.Todo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -738,6 +774,8 @@ namespace Genie.Api.Migrations
 
                     b.Property<string>("ReminderSemester")
                         .HasColumnType("TEXT");
+                    b.Property<int>("Role")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("StudentId")
                         .HasMaxLength(50)
@@ -982,6 +1020,17 @@ namespace Genie.Api.Migrations
                 {
                     b.HasOne("Genie.Api.Models.User", "User")
                         .WithMany("ReminderRules")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.TermCalendar", b =>
+                {
+                    b.HasOne("Genie.Api.Models.User", "User")
+                        .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
