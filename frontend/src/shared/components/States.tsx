@@ -53,7 +53,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
 
 export function InlineError({ error }: { error: unknown }) {
   if (!error) return null;
-  const message = error instanceof Error ? error.message : '操作失败，请稍后重试';
+  const message = typeof error === 'string' ? error : error instanceof Error ? error.message : '操作失败，请稍后重试';
   return (
     <p className={styles.alert + ' ' + styles.alertError} role="alert">
       {message}

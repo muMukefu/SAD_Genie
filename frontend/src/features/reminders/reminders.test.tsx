@@ -8,6 +8,7 @@ import { remindersApi } from '../../api/reminders';
 import { coursesApi } from '../../api/courses';
 import { SettingsTab } from './SettingsTab';
 import { ReminderHost } from './ReminderHost';
+import { RemindersPage } from './RemindersPage';
 import type { ReminderDeliveryResponse } from '../../api/types';
 vi.mock('../../app/session/SessionContext', () => ({ useSession: () => ({ session: { userId: 'reminder-user' } }) }));
 const initial = { quietHoursEnabled: false, quietHoursStartHour: 22, quietHoursStartMinute: 0, quietHoursEndHour: 6, quietHoursEndMinute: 0,
@@ -18,6 +19,25 @@ function mount(element: React.ReactElement) {
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 describe('提醒设置与投递', () => {
+  it('未添加提前量时给出明确提示，添加后能保存浏览器通知规则', async () => {
+    vi.spyOn(remindersApi, 'rules').mockResolvedValue([]);
+    vi.spyOn(remindersApi, 'pending').mockResolvedValue([]);
+    const save = vi.spyOn(remindersApi, 'replaceRules').mockResolvedValue([]);
+    mount(h(RemindersPage));
+    fireEvent.click(screen.getByRole('tab', { name: '规则' }));
+    const input = await screen.findByLabelText('新增提前量（分钟）', { selector: '#rule-offset-Assignment' });
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('提醒渠道', { selector: '#rule-channel-Assignment' }), { target: { value: 'LocalNotification' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存作业规则' }));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '请先点击“添加”将提前量加入规则列表，再保存');
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: '添加' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '保存作业规则' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('Assignment', [{ offsetMinutes: 1, channel: 'LocalNotification' }]));
+    await screen.findByText('作业规则已保存');
+    fireEvent.change(screen.getByLabelText('提醒渠道', { selector: '#rule-channel-Assignment' }), { target: { value: 'InApp' } });
+    expect(screen.queryByText('作业规则已保存')).toBeNull();
+  });
   it('渠道开关保存并能配置课前规则', async () => {
     vi.spyOn(remindersApi, 'getSettings').mockResolvedValue(initial);
     vi.spyOn(coursesApi, 'list').mockResolvedValue([{ id:'course',name:'测试课程',code:null,teacher:null,academicYear:'2029-2030',semester:'1',status:'Confirmed',boardId:'board' }]);

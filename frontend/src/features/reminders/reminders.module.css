@@ -100,3 +100,24 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+.ruleSaveButton.ruleSaveButton,
+.ruleSaveButton.ruleSaveButton:hover,
+.ruleSaveButton.ruleSaveButton:active,
+.ruleSaveButton.ruleSaveButton:disabled {
+  transform: none;
+  background: var(--color-primary);
+  color: #fff;
+  transition: opacity 150ms ease;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ruleSaveButton.ruleSaveButton[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.ruleSaveStatus {
+  min-height: 1.5em;
+  font-size: 13px;
+}
+

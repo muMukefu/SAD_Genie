@@ -121,15 +121,23 @@ function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRu
   const [channel, setChannel] = useState<ReminderChannel>(initial[0]?.channel ?? 'InApp');
   const [draftOffset, setDraftOffset] = useState('30');
   const [localError, setLocalError] = useState<string | null>(null);
+  const [savedRules, setSavedRules] = useState<string | null>(null);
+  const currentRules = JSON.stringify(offsets.map((offsetMinutes) => ({ offsetMinutes, channel })));
 
   const mutation = useMutation({
-    mutationFn: () =>
-      remindersApi.replaceRules(
-        type,
-        offsets.map((offsetMinutes) => ({ offsetMinutes, channel })),
-      ),
-    onSuccess: async () => {
+    mutationFn: async (rules: { offsetMinutes: number; channel: ReminderChannel }[]) => {
+      const startedAt = performance.now();
+      try {
+        return await remindersApi.replaceRules(type, rules);
+      } finally {
+        // Keep quick requests from producing a one-frame opacity flash.
+        const remaining = 150 - (performance.now() - startedAt);
+        if (remaining > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, remaining));
+      }
+    },
+    onSuccess: async (_data, rules) => {
       setLocalError(null);
+      setSavedRules(JSON.stringify(rules));
       await queryClient.invalidateQueries({ queryKey: ['reminders', 'rules'] });
       await queryClient.invalidateQueries({ queryKey: ['reminders', 'pending'] });
     },
@@ -151,12 +159,14 @@ function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRu
   }
 
   function save() {
+    if (mutation.isPending) return;
     if (offsets.length === 0) {
-      setLocalError('至少保留一项规则');
+      setLocalError('请先点击“添加”将提前量加入规则列表，再保存');
       return;
     }
     setLocalError(null);
-    mutation.mutate();
+    setSavedRules(null);
+    mutation.mutate(offsets.map((offsetMinutes) => ({ offsetMinutes, channel })));
   }
 
   return (
@@ -186,6 +196,7 @@ function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRu
       )}
 
       <div className={styles.ruleEditor}>
+        <p className="small muted">输入提前量后点击“添加”，确认上方出现规则，再点击下方保存。</p>
         <div className="row">
           <label className="small muted" htmlFor={`rule-offset-${type}`}>
             新增提前量（分钟）
@@ -224,11 +235,12 @@ function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRu
 
       <InlineError error={localError ?? mutation.error} />
       <div className="row">
-        <Button size="sm" loading={mutation.isPending} onClick={save}>
+        <Button size="sm" className={styles.ruleSaveButton} aria-disabled={mutation.isPending || undefined} onClick={save}>
           保存{TODO_TYPE_LABELS[type]}规则
         </Button>
         <span className="small muted">保存会整体替换该类型的规则并重建现有事件提醒。</span>
       </div>
+      <div className={styles.ruleSaveStatus} role="status">{savedRules === currentRules ? `${TODO_TYPE_LABELS[type]}规则已保存` : '\u00a0'}</div>
     </section>
   );
 }
@@ -250,7 +262,7 @@ function RulesTab() {
           const initial = query.data.filter((rule) => rule.type === type);
           return (
             <RuleTypeEditor
-              key={`${type}-${initial.map((rule) => `${rule.offsetMinutes}-${rule.channel}`).join('|')}`}
+              key={type}
               type={type}
               initial={initial}
             />
