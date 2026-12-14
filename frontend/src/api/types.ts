@@ -24,6 +24,8 @@ export type ReminderChannel = 'LocalNotification' | 'Push' | 'InApp';
 export type ReminderDeliveryStatus = 'Pending' | 'Scheduled' | 'Triggered' | 'Failed' | 'Cancelled';
 
 export interface AuthResponse {
+  /** 兼容旧版登录响应和已保存的会话。 */
+  role?: 'Student' | 'Admin';
   token: string;
   userId: string;
   email: string;

@@ -44,6 +44,12 @@ export function ProfilePage() {
       <section className="card stack">
         <h2 className="section-title">快捷入口</h2>
         <div className={styles.links}>
+          {session?.role === 'Admin' && (
+            <Link className={styles.linkRow} to="/admin/reviews">
+              <span>AI 回答复核</span>
+              <span className={styles.linkHint}>管理员 →</span>
+            </Link>
+          )}
           <Link className={styles.linkRow} to="/me/reminders">
             <span>提醒设置</span>
             <span className={styles.linkHint}>待发送 · 规则 · 历史 · 设置 →</span>

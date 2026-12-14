@@ -44,6 +44,23 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 
    访问 `http://localhost:5173`。浏览器请求同源 `/api`，由 Vite 代理到后端并保留 `/api` 前缀。
 
+### 本地启用管理员复核
+
+验收 [#26](https://github.com/muMukefu/SAD_Genie/issues/26) 时，使用包含 [后端 PR #25](https://github.com/muMukefu/SAD_Genie/pull/25) 的 API 服务。联调版本为 `7c1ab89`。仅启动旧版后端时，登录响应缺少 `role`，前端会隐藏复核入口。
+
+1. 按上面的启动步骤使用独立联调库，注册一个专用测试账号，另保留一个普通学生账号。
+2. 停止后端，在同一个 PowerShell 窗口、同一个数据库配置下执行以下命令。将示例邮箱替换为刚注册的测试邮箱。
+
+   ```powershell
+   $env:ASPNETCORE_ENVIRONMENT = 'Development'
+   $env:Admin__Emails__0 = 'reviewer@example.test'
+   dotnet run --no-launch-profile --urls "http://localhost:5220"
+   ```
+
+3. 退出并重新登录测试账号，打开「我的」→「AI 回答复核」。原会话不会自动获取新角色。
+
+后端仅在 Development 启动时按邮箱提升已有账号，原密码不变。若需自动创建新账号，还需在后端本地配置 `Admin:DefaultPassword`。不要把密码写入前端环境变量或提交到仓库。移除邮箱配置不会撤销库中已授予的角色。
+
 ## 可用脚本
 
 | 命令 | 作用 |
@@ -60,7 +77,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 | 路由 | 页面 |
 | --- | --- |
 | `/login`、`/register` | 登录、普通邮箱注册；成功后回首页或经校验的站内目标 |
-| `/home` | 今日课表参考（`nextClass`）、今天安排、未来 7 天作业、入口卡片 |
+| `/home` | 今日课表参考（`nextClass`）、今天安排、未来 7 天作业。无排课时可直接进入课表导入页 |
 | `/courses`、`/courses/new` | 我的课程（本地搜索、状态徽标）、手动创建（Pending） |
 | `/courses/:courseId` | 课程详情：确认、编辑、退课、排课与课程待办 |
 | `/courses/timetable` | 周课表：学期切换、选周、单双周/自定义周过滤、冲突并排 |
@@ -68,7 +85,9 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 | `/todos`、`/todos/new`、`/todos/:id`、`/todos/:id/edit` | 待办列表（类型/状态筛选）、新建、详情、个人待办编辑 |
 | `/boards`、`/boards/:boardId`、`/boards/:boardId/new`、`/posts/:postId` | 课程板块入口、分区与分页、发帖、帖子详情与评论 |
 | `/genie` | Genie 同步查询、来源、置信度、赞/踩反馈 |
-| `/me`、`/me/reminders` | 登录信息与退出、待发送提醒、规则、历史 |
+| `/me`、`/me/reminders` | 登录信息与退出、待发送提醒、规则、历史、设置 |
+| `/me/favorites` | 当前账号收藏的课程帖子 |
+| `/admin/reviews` | AI 回答复核队列，仅管理员可从「我的」进入。学生直接访问会返回 `/me` |
 
 根路径跳转 `/home`；未知路由显示应用内 404。未登录访问业务页面会跳回登录并保留站内目标。
 
@@ -84,6 +103,18 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - **待办权限**：首版仅「个人」待办提供完成、编辑、删除；校园讲座提供订阅/退订；课程与校园共享事项只读（DTO 未返回创建者标识）。
 - **提醒**：页面可见时每分钟同步 `pending`；到点 15 分钟内的投递以站内横幅显示并回传 `triggered`，失败可重试，404 刷新清单；按用户 + 投递 ID 在 `localStorage` 去重（尽力避免多标签页重复）；规则按类型整组替换。
 - **PWA**：`public/manifest.webmanifest`、192/512 图标与 `public/sw.js`。离线仅展示应用壳与断网状态，`/api` 一律走网络。Service Worker 仅在生产构建注册。
+
+### AI 回答复核
+
+登录响应中的 `role` 随会话保存在当前标签页。只有 `Admin` 能看到入口，后端对每次复核请求独立鉴权。页面按服务器返回的顺序展示课程、帖子标题、AI 回答、负反馈次数、回答时间和可用的首次反馈时间。当前接口未提供用户身份信息。
+
+| 操作 | 请求 | 页面行为 |
+| --- | --- | --- |
+| 查看队列 | `GET /api/admin/review-queue?page=1&pageSize=10` | 从第 1 页开始，每页 10 条。支持刷新、空列表提示与加载失败重试 |
+| 通过 | `POST /api/admin/reviews/{commentId}/pass` | 恢复回答可见性 |
+| 驳回 | `POST /api/admin/reviews/{commentId}/reject` | 确认后隐藏回答，取消不提交 |
+
+操作使用回答的 `commentId`。提交期间禁用操作按钮。收到 204 后刷新队列，末页清空时回到有效页。若其他管理员已处理该回答，接口返回 404，页面会提示并重新拉取队列。
 
 ## 生产部署
 
@@ -102,7 +133,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 
 后端按当前学期的已确认排课生成未来两周的提醒，支持起止周、单双周及指定周次。重复轮询不重复生成；已触发记录不重放，排课变化、退课和关闭渠道后取消待发送记录。免打扰可将提醒顺延，但顺延后晚于上课时间的课程提醒不生成。
 
-新迁移 `AddClassRemindersAndChannels`：新增用户设置和独立的课程提醒投递表，不把课程课时伪装成待办。Development 启动自动应用；其他环境按下方数据库升级方式执行。旧账号渠道默认保持启用，课前提醒默认关闭，填写校历后再启用。
+新迁移 `AddClassRemindersAndChannels`：新增用户设置和独立的课程提醒投递表，不把课程课时伪装成待办。Development 启动自动应用；其他环境按下方数据库升级方式执行。旧账号渠道默认保持启用，课前提醒默认关闭，导入课表后可启用。
 
 验证：前端41项通过，ESLint、TypeScript、构建通过；后端134项通过、1项外部pgvector测试跳过。真实HTTP已验证旧SQLite迁移、设置保存、排课生成、幂等、推迟、触发与历史、关闭与重新开启不重放、错误校历拒绝及课程删除清理。浏览器通知调用和授权分支通过模拟浏览器API测试；操作系统通知弹窗仍需用户自行授权后体验。
 
@@ -131,7 +162,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - #16 页面内提醒、浏览器通知的开关已补齐；离线Web Push和邮件发送尚未接入。
 - #19 课前提醒已通过独立的ClassReminderPlanner补齐，在设置中选择学期，第一教学周周一自动从导入课表的校历获取。
 - 继续使用 SQLite。课堂演示可在同一个后端实例下切换账号；每位成员各自启动后端时，各自使用自己的数据库文件。
-- #26 管理员页面由另一名前端成员负责，不包含在此次修改中。
+- #26 管理员页面已随 PR #29 合入，保留管理员角色校验、复核队列与操作流程。
 
 ### 验证结果
 
@@ -140,7 +171,16 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - 本地真实 HTTP 联调通过：两账号共享帖子、作者 ID 返回、反馈逐账号持久化、本人删除帖子/评论、拒绝删除他人内容。
 - 浏览器实测通过：课程内跨分区搜索、卡片点赞、AI 举报提交、免打扰保存并刷新保留、切换账号后隐藏他人内容的删除入口；检查了帖子详情与设置页的实际显示。
 
-以下为先前验证记录，描述的是 12 月 8 日的状态。
+## 验证记录（2026-12-14）
+
+前端提交 [`0e254fe`](https://github.com/muMukefu/SAD_Genie/commit/0e254fe1aadeff46b82872867b816320135335ab) 通过 ESLint、TypeScript 检查和生产构建。Vitest 共 28 项通过，其中新增 4 项覆盖管理员、学生和旧会话的角色读取，以及复核接口的请求与 404 处理。PR #25 的 `AdminReviewTests` 专项测试 9 项通过。
+
+| 任务 | 验证方式 | 验收结果 |
+| --- | --- | --- |
+| [#17 个人中心文案](https://github.com/muMukefu/SAD_Genie/issues/17) | 组件渲染 | 「尚未接入的能力」已移除「课表导入」，其余条目保留 |
+| [#18 首页课表引导](https://github.com/muMukefu/SAD_Genie/issues/18) | 模拟有课和无课两种状态渲染 | 无课时「导入课表」链接指向 `/courses/import`，有课时显示课程信息并隐藏该链接 |
+| [#26 角色与权限](https://github.com/muMukefu/SAD_Genie/issues/26) | 浏览器与 HTTP 联调 | 管理员刷新后仍可访问。学生看不到入口，直达地址返回个人中心，请求队列收到 401 |
+| #26 复核流程 | 独立 SQLite 库，初始 13 条示例回答 | 验证了分页、通过、取消和确认驳回、重复处理返回 404、末页回退及空队列提示 |
 
 ## 验证记录（2026-12-08）
 
@@ -169,7 +209,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 src/
   app/           入口、路由、会话、Query Provider、错误边界
   api/           统一请求、DTO 类型、各领域 API
-  features/      auth / home / courses / todos / boards / genie / reminders / profile
+  features/      auth / home / courses / todos / boards / genie / reminders / profile / admin
   layouts/       登录前布局、应用布局、移动底栏与桌面导航
   shared/        通用组件、样式变量、时间/节次/标签工具
 public/          manifest、Service Worker、PWA 图标
@@ -188,4 +228,4 @@ scripts/         PWA 图标生成脚本
 - 新建、修改与导入确认提交数字学期（如 `1`），列表、详情、论坛与提醒显示中文（如“第一学期”），兼容历史中文写法。
 - 导入确认 `POST /api/courses/import/ics/confirm` 回传预览响应中的 `firstWeekMonday`。
 - 提醒设置按学年、数字学期调用 `GET /api/courses/terms/calendar`，读取 `{ academicYear, semester, firstWeekMonday }`。返回404时提示先导入对应学期课表，不回退到旧账号日期，也不要求手填。
-- 后端依赖：`feat/course-features` 分支提交 `14a7ece` 的 TermCalendars 迁移及上述接口，需与本前端一起部署；本PR不自行合并该分支。
+- 后端依赖：`feat/course-features` 分支提交 `14a7ece` 的 TermCalendars 迁移及上述接口，现已随 PR #28 合入 main，并已同步到本分支。
