@@ -8,8 +8,10 @@ export async function invalidateCourseData(queryClient: QueryClient, courseId?: 
     queryClient.invalidateQueries({ queryKey: ['todos'] }),
     queryClient.invalidateQueries({ queryKey: ['reminders'] }),
     queryClient.invalidateQueries({ queryKey: ['importHistory'] }),
-    courseId ? queryClient.invalidateQueries({ queryKey: ['courseSchedule', courseId] }) : Promise.resolve(),
-    courseId ? queryClient.invalidateQueries({ queryKey: ['courseEvents', courseId] }) : Promise.resolve(),
+    queryClient.invalidateQueries({ queryKey: courseId ? ['courseSchedule', courseId] : ['courseSchedule'] }),
+    queryClient.invalidateQueries({ queryKey: courseId ? ['courseEvents', courseId] : ['courseEvents'] }),
     queryClient.invalidateQueries({ queryKey: ['boardPosts'] }),
+    queryClient.invalidateQueries({ queryKey: ['favoritePosts'] }),
+    queryClient.invalidateQueries({ queryKey: ['post'] }),
   ]);
 }

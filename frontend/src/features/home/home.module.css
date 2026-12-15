@@ -1,0 +1,68 @@
+.shortcuts, .ranges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.shortcuts a, .ranges button, .filter {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px;
+}
+
+.shortcuts a {
+  padding: 16px 2px;
+  color: var(--color-primary-strong);
+  font-size: clamp(12px, 3.6vw, 15px);
+}
+
+.ranges {
+  padding: 4px;
+  background: var(--color-primary-weak);
+  border-radius: var(--radius-md);
+  gap: 2px;
+}
+
+.ranges button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ranges button[aria-pressed='true'] {
+  background: var(--color-primary);
+  color: white;
+}
+
+.day {
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.lesson {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.lesson:hover, .shortcuts a:hover {
+  text-decoration: none;
+  border-color: var(--color-primary);
+}
+
+.time {
+  display: grid;
+  flex: none;
+  gap: 2px;
+  color: var(--color-primary-strong);
+  border-right: 2px solid var(--color-primary-weak);
+  padding-right: 16px;
+  font-variant-numeric: tabular-nums;
+}
