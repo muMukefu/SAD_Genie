@@ -32,7 +32,14 @@ export function LikeButton({ post }: { post: PostResponse }) {
       patch(!post.likedByMe, Math.max(0, post.likeCount + (post.likedByMe ? -1 : 1)));
       return previous;
     },
-    onSuccess: (result) => patch(result.liked, result.likeCount),
+    onSuccess: (result) => {
+      patch(result.liked, result.likeCount);
+      if (!post.boardId) {
+        for (const sort of ['hot', 'recommended']) {
+          void client.invalidateQueries({ queryKey: ['boardPosts', null, { sort }] });
+        }
+      }
+    },
     onError: (_error, _variables, previous) => {
       if (previous) patch(previous.liked, previous.count);
     },

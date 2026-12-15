@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
 import type { PostZone } from '../../api/types';
 import { Button } from '../../shared/components/Button';
@@ -11,8 +11,13 @@ import { ZONE_LABELS } from '../../shared/lib/labels';
 import styles from './boards.module.css';
 
 export function PostCreatePage() {
-  const { boardId = '' } = useParams();
+  const from = useLocation().state?.from;
   const [searchParams] = useSearchParams();
+  const tags = useQuery({ queryKey: ['courseTags'], queryFn: ({ signal }) => boardsApi.tags(signal) });
+  const [courseIds, setCourseIds] = useState<string[]>(() => searchParams.getAll('courseId').slice(0, 1));
+  const [keyword, setKeyword] = useState('');
+  const matches = (tags.data ?? []).filter(t => !courseIds.includes(t.id) &&
+    (t.name + ' ' + t.code).toLowerCase().includes(keyword.trim().toLowerCase()));
   const initialZone: PostZone = searchParams.get('zone') === 'Casual' ? 'Casual' : 'QnA';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -26,15 +31,17 @@ export function PostCreatePage() {
 
   const mutation = useMutation({
     mutationFn: () =>
-      boardsApi.createPost(boardId, {
+      boardsApi.publish({
+        courseIds,
         title: title.trim(),
         content: content.trim(),
         zone,
         teachingWeek: teachingWeek ? Number(teachingWeek) : null,
       }),
     onSuccess: async (post) => {
-      await queryClient.invalidateQueries({ queryKey: ['boardPosts', boardId] });
-      navigate(`/posts/${post.id}`, { replace: true });
+      void queryClient.invalidateQueries({ queryKey: ['community'] });
+      await queryClient.invalidateQueries({ queryKey: ['boardPosts', null] });
+      navigate(`/posts/${post.id}`, { replace: true, state: { from: backTo } });
     },
     onError: (err) => setError(err),
   });
@@ -61,15 +68,15 @@ export function PostCreatePage() {
     mutation.mutate();
   }
 
-  const backTo = `/boards/${boardId}${initialZone === 'Casual' ? '?zone=Casual' : ''}`;
+  const backTo = typeof from === 'string' && /^\/boards(\?|$)/.test(from) ? from : '/boards';
 
   return (
     <div className="page">
       <PageHeader
         title="发帖"
-        subtitle="选择分区后填写标题和正文，发帖成功后可直接查看和评论。"
+        subtitle="所有登录用户都能查看帖子和评论。请勿发布个人隐私信息。"
         backTo={backTo}
-        backLabel="返回板块"
+        backLabel="返回论坛"
       />
 
       <form className={`card stack-lg ${styles.formCard}`} onSubmit={handleSubmit} noValidate>
@@ -88,6 +95,24 @@ export function PostCreatePage() {
             ))}
           </Select>
         </FormField>
+
+        <section className="stack" aria-label="课程标签">
+          <FormField label="课程标签" htmlFor="tag-search" hint="选填，最多 3 门。未选修的课程也可以添加。">
+            <TextInput id="tag-search" type="search" value={keyword} placeholder="搜索课程名或课程号"
+              disabled={courseIds.length >= 3} onChange={e => setKeyword(e.target.value)} />
+          </FormField>
+          {courseIds.length > 0 && <div className="row">{courseIds.map(id =>
+            <button type="button" key={id} className={styles.tag} onClick={() => setCourseIds(courseIds.filter(x => x !== id))}>
+              #{tags.data?.find(t => t.id === id)?.name ?? '课程标签'} ×
+            </button>)}</div>}
+          {tags.isError && <Button variant="ghost" onClick={() => void tags.refetch()}>标签加载失败，点击重试</Button>}
+          {tags.isPending && <span className="small muted">正在加载标签…</span>}
+          {tags.isSuccess && courseIds.length < 3 && <div className={styles.tagPicker}>
+            {matches.map(t => <button type="button" key={t.id} className={styles.tagOption}
+              onClick={() => { setCourseIds([...courseIds, t.id]); setKeyword(''); }}>{t.name} · {t.code}</button>)}
+            {!matches.length && <span className="small muted">暂无匹配课程，可直接发帖。</span>}
+          </div>}
+        </section>
 
         <FormField label="标题" htmlFor="post-title" required error={localErrors.title ?? fieldError(error, 'title')}>
           <TextInput

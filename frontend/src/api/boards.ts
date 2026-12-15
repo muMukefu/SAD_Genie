@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
   CommentResponse,
+  CourseTag,
   LikeResponse,
   FavoriteResponse,
   CreatePostPayload,
@@ -9,7 +10,35 @@ import type {
   PostZone,
 } from './types';
 
+interface Community {
+  hot: { id: string; count: number }[];
+  followed: string[];
+  unread: number;
+}
+
+interface Activity {
+  id: string;
+  postId: string;
+  title: string;
+  createdAt: string;
+  nickname?: string;
+  readAt?: string | null;
+  content: string | null;
+}
+
 export const boardsApi = {
+  community: (signal?: AbortSignal) => api.get<Community>('/community', undefined, signal),
+  follow: (id: string, active: boolean) => active
+    ? api.put<void>(`/community/follows/${id}`) : api.delete<void>(`/community/follows/${id}`),
+  activity: (view: 'comments' | 'messages', page: number, signal?: AbortSignal) =>
+    api.get<{ items: Activity[]; total: number }>(`/community/${view}`, { page }, signal),
+  read: (id?: string) => api.put<void>('/community/messages/read' + (id ? '?id=' + id : '')),
+  highlight: (id: string, isPinned: boolean, isFeatured: boolean) =>
+    api.put<void>(`/community/highlights/${id}`, { isPinned, isFeatured }),
+  tags: (signal?: AbortSignal) => api.get<CourseTag[]>('/course-tags', undefined, signal),
+  feed: (filters: { page: number; zone?: PostZone; sort: string; courseId?: string; search?: string }, signal?: AbortSignal) =>
+    api.get<PostsPageResponse>('/posts', { ...filters, pageSize: 10 }, signal),
+  publish: (payload: CreatePostPayload) => api.post<PostDetailResponse['post']>('/posts', payload),
   posts: (boardId: string, zone: PostZone | 'all', page: number, pageSize = 20, signal?: AbortSignal) =>
     api.get<PostsPageResponse>(`/boards/${boardId}/posts`, {
       zone: zone === 'all' ? undefined : zone,
@@ -23,8 +52,6 @@ export const boardsApi = {
   removeFavorite: (postId: string) => api.delete<FavoriteResponse>(`/posts/${postId}/favorite`),
   likePost: (postId: string) => api.post<LikeResponse>(`/posts/${postId}/like`),
   deleteComment: (commentId: string) => api.delete<void>(`/posts/comments/${commentId}`),
-  createPost: (boardId: string, payload: CreatePostPayload) =>
-    api.post<PostDetailResponse['post']>(`/boards/${boardId}/posts`, payload),
   post: (postId: string, signal?: AbortSignal) => api.get<PostDetailResponse>(`/posts/${postId}`, undefined, signal),
   comment: (postId: string, content: string) =>
     api.post<CommentResponse>(`/posts/${postId}/comments`, { content }),

@@ -100,7 +100,7 @@ public partial class GenieQueryService : IGenieQueryService
         if (result.AnswerType == GenieAnswerType.Structured
             && ContainsAny(question, "复习", "重点", "怎么准备", "如何准备", "review", "prepare"))
         {
-            result.Answer += "\n\n复习建议属于概念问答，将在后续版本由 Genie 基于课程资料生成；当前建议先在课程板块提问。";
+            result.Answer += "\n\n复习建议属于概念问答，将在后续版本由 Genie 基于课程资料生成；当前建议先在校园论坛提问。";
         }
 
         if (result.AnswerType == GenieAnswerType.Structured && result.Sources.Any(source => !source.Verified))

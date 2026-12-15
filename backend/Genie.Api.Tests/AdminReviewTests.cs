@@ -87,11 +87,11 @@ public class AdminReviewTests
     public async Task ListPending_ReturnsOnlyPendingAiAnswers()
     {
         var (db, service, admin, _, pending, post) = await SetupAsync();
-        AddCommentOnNewPost(db, post.BoardId, admin.Id, "已通过", ReviewStatus.Passed, isAi: true);
-        AddCommentOnNewPost(db, post.BoardId, admin.Id, "已驳回", ReviewStatus.Rejected, isAi: true, hidden: true);
-        AddCommentOnNewPost(db, post.BoardId, admin.Id, "未举报", ReviewStatus.None, isAi: true);
-        AddCommentOnNewPost(db, post.BoardId, admin.Id, "人工评论", ReviewStatus.Pending, isAi: false);
-        AddCommentOnNewPost(db, post.BoardId, admin.Id, "求助引导", ReviewStatus.Pending, isAi: false, isGuidance: true);
+        AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "已通过", ReviewStatus.Passed, isAi: true);
+        AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "已驳回", ReviewStatus.Rejected, isAi: true, hidden: true);
+        AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "未举报", ReviewStatus.None, isAi: true);
+        AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "人工评论", ReviewStatus.Pending, isAi: false);
+        AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "求助引导", ReviewStatus.Pending, isAi: false, isGuidance: true);
         await db.SaveChangesAsync(Ct);
 
         var page = await service.ListPendingAsync(admin.Id, 1, 20, Ct);
@@ -138,8 +138,8 @@ public class AdminReviewTests
     public async Task Pass_OnNonPendingOrMissing_ReturnsFalse()
     {
         var (db, service, admin, _, _, post) = await SetupAsync();
-        var passed = AddCommentOnNewPost(db, post.BoardId, admin.Id, "已通过", ReviewStatus.Passed, isAi: true);
-        var human = AddCommentOnNewPost(db, post.BoardId, admin.Id, "人工评论", ReviewStatus.Pending, isAi: false);
+        var passed = AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "已通过", ReviewStatus.Passed, isAi: true);
+        var human = AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "人工评论", ReviewStatus.Pending, isAi: false);
         await db.SaveChangesAsync(Ct);
 
         Assert.False(await service.PassAsync(admin.Id, passed.Id, Ct));
@@ -151,8 +151,8 @@ public class AdminReviewTests
     public async Task Reject_OnNonPendingOrMissing_ReturnsFalse()
     {
         var (db, service, admin, _, _, post) = await SetupAsync();
-        var rejected = AddCommentOnNewPost(db, post.BoardId, admin.Id, "已驳回", ReviewStatus.Rejected, isAi: true);
-        var guidance = AddCommentOnNewPost(db, post.BoardId, admin.Id, "引导", ReviewStatus.Pending, isAi: false, isGuidance: true);
+        var rejected = AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "已驳回", ReviewStatus.Rejected, isAi: true);
+        var guidance = AddCommentOnNewPost(db, post.BoardId!.Value, admin.Id, "引导", ReviewStatus.Pending, isAi: false, isGuidance: true);
         await db.SaveChangesAsync(Ct);
 
         Assert.False(await service.RejectAsync(admin.Id, rejected.Id, Ct));

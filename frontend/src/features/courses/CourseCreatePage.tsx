@@ -76,7 +76,7 @@ export function CourseCreatePage() {
     <div className="page">
       <PageHeader
         title="手动新建课程"
-        subtitle="创建后为待确认状态，核对信息并确认后才会生成板块、触发提醒。"
+        subtitle="创建后为待确认状态，核对信息并确认后才会触发提醒。"
         backTo="/courses"
         backLabel="返回课程列表"
       />

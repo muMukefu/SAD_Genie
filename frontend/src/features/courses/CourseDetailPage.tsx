@@ -14,7 +14,7 @@ import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
 import { formatPeriodLabel, formatPeriodTime, weekdayLabel } from '../../shared/lib/periods';
 import { COURSE_STATUS_LABELS } from '../../shared/lib/labels';
-import { hasUsableBoard, scheduleWeekLabel } from '../../shared/lib/weeks';
+import { scheduleWeekLabel } from '../../shared/lib/weeks';
 import { invalidateCourseData } from './invalidateCourses';
 import { TodoCard } from '../todos/TodoCard';
 import styles from './courses.module.css';
@@ -181,7 +181,6 @@ export function CourseDetailPage() {
     );
   }
 
-  const boardReady = hasUsableBoard(course);
 
   return (
     <div className="page">
@@ -195,11 +194,6 @@ export function CourseDetailPage() {
             <Link className={buttonClass('secondary', 'sm')} to="/courses/timetable">
               周课表
             </Link>
-            {boardReady ? (
-              <Link className={buttonClass('primary', 'sm')} to={`/boards/${course.boardId}`}>
-                进入课程板块
-              </Link>
-            ) : null}
           </>
         }
       />
@@ -208,7 +202,7 @@ export function CourseDetailPage() {
         <div className={`card ${styles.notice}`} role="status">
           <strong>已加入课程，请核对后确认。</strong>
           <span className="small muted">
-            {course.status === 'Pending' ? '确认后会生成课程板块并开放提醒。' : '课程已确认，可直接使用板块。'}
+            {course.status === 'Pending' ? '确认后可开启课前提醒。' : '课程已确认。'}
           </span>
         </div>
       ) : null}
@@ -264,7 +258,7 @@ export function CourseDetailPage() {
           </div>
         </div>
         {course.status === 'Pending' ? (
-          <p className="small muted">课程待确认，确认后板块与提醒才会生效；排课可先行核对。</p>
+          <p className="small muted">课程待确认，确认后提醒才会生效；排课可先行核对。</p>
         ) : null}
         <InlineError error={deleteSlot.error} />
         {schedule.isPending ? <LoadingState label="正在加载排课…" /> : null}
@@ -330,7 +324,7 @@ export function CourseDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         title="退出这门课程？"
-        description={`移除个人排课和后续提醒。将删除的关联待办：${course.linkedTodos?.join("、") || "无"}。公共板块和独立待办保留。`}
+        description={`移除个人排课和后续提醒。将删除的关联待办：${course.linkedTodos?.join("、") || "无"}。论坛帖子和独立待办保留。`}
         confirmLabel="确认退课"
         danger
         busy={remove.isPending}

@@ -20,7 +20,7 @@ import { EmptyState, InlineError, LoadingState } from '../../shared/components/S
 import { errorMessage } from '../../shared/lib/errors';
 import { COURSE_STATUS_LABELS } from '../../shared/lib/labels';
 import { MAX_PERIOD, weekdayLabel } from '../../shared/lib/periods';
-import { WEEK_PATTERN_LABELS, hasUsableBoard, parseCustomWeeks } from '../../shared/lib/weeks';
+import { WEEK_PATTERN_LABELS, parseCustomWeeks } from '../../shared/lib/weeks';
 import { invalidateCourseData } from './invalidateCourses';
 import styles from './import.module.css';
 
@@ -645,11 +645,6 @@ export function ImportPage() {
                       <Link className={buttonClass('ghost', 'sm')} to={`/courses/${course.id}`}>
                         课程详情
                       </Link>
-                      {hasUsableBoard(course) ? (
-                        <Link className={buttonClass('ghost', 'sm')} to={`/boards/${course.boardId}`}>
-                          课程板块
-                        </Link>
-                      ) : null}
                     </div>
                   </div>
                 ))}

@@ -18,6 +18,9 @@ public class GenieDbContext : DbContext
     public DbSet<ClassReminderDelivery> ClassReminderDeliveries => Set<ClassReminderDelivery>();
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
     public DbSet<CourseBoard> CourseBoards => Set<CourseBoard>();
+    public DbSet<CourseFollow> CourseFollows => Set<CourseFollow>();
+    public DbSet<PostHighlight> PostHighlights => Set<PostHighlight>();
+    public DbSet<ForumActivity> ForumActivities => Set<ForumActivity>();
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<PostFavorite> PostFavorites => Set<PostFavorite>();
     public DbSet<PostLike> PostLikes => Set<PostLike>();
@@ -155,8 +158,33 @@ public class GenieDbContext : DbContext
             entity.HasIndex(board => board.CourseOfferingId).IsUnique();
         });
 
+        modelBuilder.Entity<CourseFollow>(entity =>
+        {
+            entity.HasKey(f => new { f.UserId, f.CourseOfferingId });
+            entity.HasOne<User>().WithMany().HasForeignKey(f => f.UserId);
+            entity.HasOne<CourseOffering>().WithMany().HasForeignKey(f => f.CourseOfferingId);
+        });
+        modelBuilder.Entity<PostHighlight>(entity =>
+        {
+            entity.HasKey(h => h.PostId);
+            entity.HasOne<Post>().WithOne(p => p.Highlight).HasForeignKey<PostHighlight>(h => h.PostId);
+        });
+        modelBuilder.Entity<ForumActivity>(entity =>
+        {
+            entity.HasIndex(a => new { a.PostId, a.ReadAt, a.CreatedAt });
+            entity.HasOne(a => a.Comment).WithMany().HasForeignKey(a => a.CommentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PostCourseTag>(entity =>
+        {
+            entity.HasKey(t => new { t.PostId, t.CourseOfferingId });
+            entity.HasIndex(t => new { t.CourseOfferingId, t.PostId });
+            entity.HasOne(t => t.CourseOffering).WithMany().HasForeignKey(t => t.CourseOfferingId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Post>(entity =>
         {
+            entity.HasIndex(p => new { p.BoardId, p.CreatedAt, p.Id });
             entity.HasOne(post => post.Board)
                 .WithMany(board => board.Posts)
                 .HasForeignKey(post => post.BoardId)

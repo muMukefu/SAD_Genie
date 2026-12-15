@@ -37,7 +37,7 @@ export function HomePage() {
         <Link className={buttonClass('secondary', 'sm')} to="/genie">✦ 问问 Genie</Link>
       </header>
       <nav className={styles.shortcuts} aria-label="快捷入口">
-        <Link to="/courses">课程与板块</Link>
+        <Link to="/courses">我的课程</Link>
         <Link to="/courses/new">＋ 新建课程</Link>
         <Link to="/todos/new">＋ 新建待办</Link>
       </nav>

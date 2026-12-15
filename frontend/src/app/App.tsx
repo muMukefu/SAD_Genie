@@ -76,6 +76,7 @@ export function AppRoutes() {
         <Route path="/todos/:id" element={<TodoDetailPage />} />
         <Route path="/todos/:id/edit" element={<TodoEditPage />} />
         <Route path="/boards" element={<BoardListPage />} />
+        <Route path="/boards/new" element={<PostCreatePage />} />
         <Route path="/boards/:boardId" element={<BoardPage />} />
         <Route path="/boards/:boardId/new" element={<PostCreatePage />} />
         <Route path="/posts/:postId" element={<PostDetailPage />} />

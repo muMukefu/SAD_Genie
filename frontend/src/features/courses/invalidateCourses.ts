@@ -11,6 +11,7 @@ export async function invalidateCourseData(queryClient: QueryClient, courseId?: 
     queryClient.invalidateQueries({ queryKey: ['importHistory'] }),
     queryClient.invalidateQueries({ queryKey: courseId ? ['courseSchedule', courseId] : ['courseSchedule'] }),
     queryClient.invalidateQueries({ queryKey: courseId ? ['courseEvents', courseId] : ['courseEvents'] }),
+    queryClient.invalidateQueries({ queryKey: ['courseTags'] }),
     queryClient.invalidateQueries({ queryKey: ['boardPosts'] }),
     queryClient.invalidateQueries({ queryKey: ['favoritePosts'] }),
     queryClient.invalidateQueries({ queryKey: ['post'] }),

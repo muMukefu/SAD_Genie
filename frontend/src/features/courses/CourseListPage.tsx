@@ -1,4 +1,4 @@
-import { semesterLabel, hasUsableBoard } from '../../shared/lib/weeks';
+import { semesterLabel } from '../../shared/lib/weeks';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { invalidateCourseData } from './invalidateCourses';
@@ -44,7 +44,7 @@ export function CourseListPage() {
     <div className="page">
       <PageHeader
         title="我的课程"
-        subtitle="手动建课需核对后确认；确认后自动生成板块并开放发帖。"
+        subtitle="管理个人课程和排课，确认后可开启课前提醒。"
         actions={
           <>
             <Link className={buttonClass('secondary', 'sm')} to="/courses/timetable">
@@ -114,7 +114,7 @@ export function CourseListPage() {
       <ConfirmDialog
         open={confirming}
         title={`确认退选 ${chosen.length} 门课程？`}
-        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。将删除的关联待办：${chosen.flatMap(c => c.linkedTodos ?? []).join("、") || "无"}。公共板块保留。`}
+        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。将删除的关联待办：${chosen.flatMap(c => c.linkedTodos ?? []).join("、") || "无"}。论坛帖子保留。`}
         confirmLabel="确认退课"
         danger
         busy={batch.isPending}
@@ -148,7 +148,6 @@ export function CourseListPage() {
       {courses.length > 0 ? (
         <div className="grid-2">
           {courses.map((course) => {
-            const boardReady = hasUsableBoard(course);
             return (
               <article key={course.id} className={`card ${styles.courseCard}`}>
                 <div className="row-between">
@@ -175,13 +174,6 @@ export function CourseListPage() {
                   <Link className={buttonClass('secondary', 'sm')} to={`/courses/${course.id}`}>
                     课程详情
                   </Link>
-                  {boardReady ? (
-                    <Link className={buttonClass('ghost', 'sm')} to={`/boards/${course.boardId}`}>
-                      进入板块
-                    </Link>
-                  ) : (
-                    <span className="small muted">确认课程后开放板块</span>
-                  )}
                 </div>
               </article>
             );

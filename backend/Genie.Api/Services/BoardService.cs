@@ -20,6 +20,10 @@ public enum DeleteCommentResult
 
 public interface IBoardService
 {
+    Task<PostsPageResponse> FeedAsync(Guid userId, string? search, Guid? courseId, PostZone? zone,
+        bool recommended, int page, int pageSize, CancellationToken ct, string? mode = null);
+    Task<PostResponse> PublishAsync(Guid userId, CreatePostRequest request, CancellationToken ct);
+    Task<List<CourseTagResponse>> TagsAsync(string? search, CancellationToken ct);
     Task<PostsPageResponse?> GetPostsAsync(Guid userId, Guid boardId, PostZone? zone, int page, int pageSize,
         CancellationToken cancellationToken);
     Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page, int pageSize,
@@ -42,6 +46,93 @@ public class BoardService : IBoardService
 
     public BoardService(GenieDbContext db) => _db = db;
 
+    public Task<List<CourseTagResponse>> TagsAsync(string? search, CancellationToken ct)
+    {
+        var keyword = search?.Trim() ?? "";
+        return _db.CourseOfferings.AsNoTracking()
+            .Where(c => c.Status == CourseStatus.Confirmed && c.Code != null &&
+                (c.Name.Contains(keyword) || c.Code.Contains(keyword)))
+            .OrderBy(c => c.Name).ThenBy(c => c.Code)
+            .Select(c => new CourseTagResponse(c.Id, c.Name, c.Code!)).ToListAsync(ct);
+    }
+
+    public async Task<PostsPageResponse> FeedAsync(Guid userId, string? search, Guid? courseId,
+        PostZone? zone, bool recommended, int page, int pageSize, CancellationToken ct, string? mode = null)
+    {
+        var posts = _db.Posts.AsNoTracking().Where(p => p.BoardId == null);
+        var now = DateTime.Now;
+        var day = now.AddDays(-1);
+        var three = now.AddDays(-3);
+        var week = now.AddDays(-7);
+        var month = now.AddDays(-30);
+        if (mode == "mine") posts = posts.Where(p => p.AuthorId == userId);
+        if (mode == "featured") posts = posts.Where(p => p.Highlight != null && p.Highlight.IsFeatured);
+        if (mode == "hot") posts = posts.Where(p => p.CreatedAt >= week);
+        if (zone.HasValue) posts = posts.Where(p => p.Zone == zone);
+        if (courseId.HasValue) posts = posts.Where(p => p.Tags.Any(t => t.CourseOfferingId == courseId));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var key = search.Trim();
+            posts = posts.Where(p => p.Title.Contains(key) || p.Content.Contains(key) ||
+                p.Tags.Any(t => t.CourseOffering.Name.Contains(key) || t.CourseOffering.Code!.Contains(key)));
+        }
+        var count = await posts.CountAsync(ct);
+        var mine = _db.Enrollments.Where(e => e.UserId == userId && e.IsConfirmed &&
+            e.Status == EnrollmentStatus.Active).Select(e => e.CourseOfferingId);
+        var follows = _db.CourseFollows.Where(f => f.UserId == userId).Select(f => f.CourseOfferingId);
+        var candidates = posts.Select(p => new
+        {
+            Post = p,
+            Pin = p.Highlight != null && p.Highlight.IsPinned,
+            Freshness = p.CreatedAt >= day ? 30 : p.CreatedAt >= three ? 24 :
+                p.CreatedAt >= week ? 18 : p.CreatedAt >= month ? 9 : 0,
+            Heat = p.ReplyCount * 3 + p.Likes.Count + 2 * _db.PostFavorites.Count(f => f.PostId == p.Id),
+            Enrolled = p.Tags.Any(t => mine.Contains(t.CourseOfferingId)),
+            Followed = p.Tags.Any(t => follows.Contains(t.CourseOfferingId))
+        });
+        var sorted = mode == "hot"
+            ? candidates.OrderByDescending(x => x.Heat * x.Freshness)
+            : candidates.OrderByDescending(x => x.Pin)
+                .ThenByDescending(x => recommended
+                    ? (x.Enrolled ? 40 : 0) + x.Freshness + (x.Heat > 20 ? 20 : x.Heat) + (x.Followed ? 10 : 0)
+                    : 0);
+        var ordered = sorted.ThenByDescending(x => x.Post.CreatedAt).ThenByDescending(x => x.Post.Id);
+        var items = await Project(ordered.Select(x => x.Post)
+            .Skip((page - 1) * pageSize).Take(pageSize), userId).ToListAsync(ct);
+        return new PostsPageResponse(items, count, page, pageSize);
+    }
+
+    private IQueryable<PostResponse> Project(IQueryable<Post> posts, Guid userId) =>
+        posts.Select(p => new PostResponse(p.Id, p.BoardId, p.Title, p.Content, p.Zone,
+            p.TeachingWeek, p.ReplyCount, p.Author.Nickname, p.CreatedAt,
+            p.Likes.Count, p.Likes.Any(l => l.UserId == userId), p.AuthorId,
+            _db.PostFavorites.Any(f => f.PostId == p.Id && f.UserId == userId),
+            _db.PostFavorites.Count(f => f.PostId == p.Id),
+            p.Tags.OrderBy(t => t.CourseOffering.Name)
+                .Select(t => new CourseTagResponse(t.CourseOfferingId, t.CourseOffering.Name, t.CourseOffering.Code!)).ToList())
+        {
+            IsPinned = p.Highlight != null && p.Highlight.IsPinned,
+            IsFeatured = p.Highlight != null && p.Highlight.IsFeatured
+        });
+
+    public async Task<PostResponse> PublishAsync(Guid userId, CreatePostRequest request, CancellationToken ct)
+    {
+        var ids = request.CourseIds;
+        if (ids.Length > 3 || ids.Distinct().Count() != ids.Length || !Enum.IsDefined(request.Zone) ||
+            (ids.Length > 0 && await _db.CourseOfferings.CountAsync(c => ids.Contains(c.Id) &&
+                c.Status == CourseStatus.Confirmed && c.Code != null, ct) != ids.Length))
+            throw new global::Genie.Api.Common.DomainException("请选择有效分区，课程标签最多三个且不能重复");
+        var post = new Post
+        {
+            AuthorId = userId, Title = request.Title.Trim(), Content = request.Content.Trim(),
+            Zone = request.Zone, TeachingWeek = request.TeachingWeek,
+            Tags = ids.Select(id => new PostCourseTag { CourseOfferingId = id }).ToList()
+        };
+        _db.Posts.Add(post);
+        await _db.SaveChangesAsync(ct);
+        return await Project(_db.Posts.Where(p => p.Id == post.Id), userId).SingleAsync(ct);
+    }
+
     public async Task<PostsPageResponse?> GetPostsAsync(Guid userId, Guid boardId, PostZone? zone, int page,
         int pageSize, CancellationToken cancellationToken)
     {
@@ -55,17 +146,8 @@ public class BoardService : IBoardService
             .Where(post => post.BoardId == boardId && (zone == null || post.Zone == zone));
         var total = await query.CountAsync(cancellationToken);
 
-        var items = await query
-            .OrderByDescending(post => post.CreatedAt)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
-                post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
-                _db.PostLikes.Count(like => like.PostId == post.Id),
-                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId,
-                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId),
-                _db.PostFavorites.Count(favorite => favorite.PostId == post.Id)))
-            .ToListAsync(cancellationToken);
+        var items = await Project(query.OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize), userId).ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
     }
@@ -93,29 +175,21 @@ public class BoardService : IBoardService
         return await _db.Posts.AsNoTracking()
             .Where(item => item.Id == post.Id)
             .Select(item => new PostResponse(item.Id, item.BoardId, item.Title, item.Content, item.Zone,
-                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId, false, 0))
+                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId, false, 0, null))
             .SingleAsync(cancellationToken);
     }
 
     public async Task<PostDetailResponse?> GetPostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
     {
-        var post = await _db.Posts.AsNoTracking()
-            .Include(item => item.Board)
-            .Where(item => item.Id == postId)
-            .Select(item => new
-            {
-                item.Id, item.AuthorId, item.BoardId, item.Title, item.Content, item.Zone, item.TeachingWeek, item.ReplyCount,
-                AuthorNickname = item.Author.Nickname, item.CreatedAt,
-                item.Board.CourseOfferingId,
-                LikeCount = _db.PostLikes.Count(like => like.PostId == item.Id),
-                FavoriteCount = _db.PostFavorites.Count(favorite => favorite.PostId == item.Id),
-                FavoritedByMe = _db.PostFavorites.Any(favorite => favorite.PostId == item.Id && favorite.UserId == userId),
-                LikedByMe = _db.PostLikes.Any(like => like.PostId == item.Id && like.UserId == userId)
-            })
+        var post = await Project(_db.Posts.AsNoTracking().Where(p => p.Id == postId), userId)
             .SingleOrDefaultAsync(cancellationToken);
-        if (post is null)
-            return null;
-        await EnsureEnrolledAsync(userId, post.CourseOfferingId, cancellationToken);
+        if (post == null) return null;
+        if (post.BoardId is Guid boardId)
+        {
+            var courseId = await _db.CourseBoards.Where(b => b.Id == boardId)
+                .Select(b => b.CourseOfferingId).SingleAsync(cancellationToken);
+            await EnsureEnrolledAsync(userId, courseId, cancellationToken);
+        }
 
         // BR10 / R11：AI 回答按置信度分级隐藏（<0.7 需 1 次、0.7–0.85 需 2 次、≥0.85 需 3 次负反馈），
         // 人工评论保持原有门槛（<2）。
@@ -146,9 +220,7 @@ public class BoardService : IBoardService
             .ToListAsync(cancellationToken);
 
         return new PostDetailResponse(
-            new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
-                post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt,
-                post.LikeCount, post.LikedByMe, post.AuthorId, post.FavoritedByMe, post.FavoriteCount),
+            post,
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
@@ -161,7 +233,7 @@ public class BoardService : IBoardService
         var post = await _db.Posts.AsNoTracking().Include(item => item.Board)
             .SingleOrDefaultAsync(item => item.Id == postId, cancellationToken)
             ?? throw new KeyNotFoundException("帖子不存在");
-        await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
+        if (post.Board != null) await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
 
         var comment = new Comment
         {
@@ -177,6 +249,8 @@ public class BoardService : IBoardService
         if (updated == 0)
             throw new KeyNotFoundException("帖子不存在");
         _db.Comments.Add(comment);
+        if (post.BoardId == null && post.AuthorId != userId)
+            _db.ForumActivities.Add(new ForumActivity { ActorId = userId, PostId = postId, Comment = comment });
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -214,17 +288,8 @@ public class BoardService : IBoardService
             query = query.Where(post => post.Title.Contains(keyword) || post.Content.Contains(keyword));
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(post => post.CreatedAt)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
-                post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
-                _db.PostLikes.Count(like => like.PostId == post.Id),
-                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId,
-                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId),
-                _db.PostFavorites.Count(favorite => favorite.PostId == post.Id)))
-            .ToListAsync(cancellationToken);
+        var items = await Project(query.OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize), userId).ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
     }
@@ -252,7 +317,7 @@ public class BoardService : IBoardService
             .Include(item => item.Board)
             .SingleOrDefaultAsync(item => item.Id == postId, cancellationToken)
             ?? throw new KeyNotFoundException("帖子不存在");
-        await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
+        if (post.Board != null) await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
 
         var existing = await _db.PostLikes.SingleOrDefaultAsync(
             like => like.UserId == userId && like.PostId == postId, cancellationToken);
@@ -260,11 +325,16 @@ public class BoardService : IBoardService
         if (existing is not null)
         {
             _db.PostLikes.Remove(existing);
+            if (post.BoardId == null && post.AuthorId != userId)
+                _db.ForumActivities.RemoveRange(await _db.ForumActivities.Where(a =>
+                    a.PostId == postId && a.ActorId == userId && a.CommentId == null).ToListAsync(cancellationToken));
             liked = false;
         }
         else
         {
             _db.PostLikes.Add(new PostLike { UserId = userId, PostId = postId });
+            if (post.BoardId == null && post.AuthorId != userId)
+                _db.ForumActivities.Add(new ForumActivity { ActorId = userId, PostId = postId });
             liked = true;
         }
         try

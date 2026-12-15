@@ -46,16 +46,28 @@ public class PostsController : ControllerBase
             : NotFound();
     }
 
-    /// <summary>
-    /// 搜索帖子：关键词模糊匹配标题/正文，限定 boardId，分页结构与板块列表一致。
-    /// </summary>
+    [HttpGet("/api/course-tags")]
+    public Task<List<CourseTagResponse>> Tags([FromQuery] string? search, CancellationToken ct)
+        => _boardService.TagsAsync(search, ct);
+
+    [HttpPost]
+    public async Task<ActionResult<PostResponse>> Publish(CreatePostRequest request, CancellationToken ct)
+    {
+        var post = await _boardService.PublishAsync(User.GetUserId(), request, ct);
+        return CreatedAtAction(nameof(GetPost), new { postId = post.Id }, post);
+    }
+
     [HttpGet]
-    public async Task<ActionResult<PostsPageResponse>> SearchPosts([FromQuery] Guid boardId,
+    public async Task<ActionResult<PostsPageResponse>> SearchPosts([FromQuery] Guid? boardId,
+        [FromQuery] Guid? courseId, [FromQuery] string? sort,
         [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         [FromQuery] PostZone? zone = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _boardService.SearchPostsAsync(User.GetUserId(), boardId, search,
+        if (!boardId.HasValue)
+            return Ok(await _boardService.FeedAsync(User.GetUserId(), search, courseId, zone,
+                sort == "recommended", Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken, sort));
+        var result = await _boardService.SearchPostsAsync(User.GetUserId(), boardId.Value, search,
             Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken, zone);
         return result is null ? NotFound() : Ok(result);
     }

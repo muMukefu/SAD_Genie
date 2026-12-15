@@ -55,11 +55,11 @@ export function ProfilePage() {
             <span className={styles.linkHint}>待发送 · 规则 · 历史 · 设置 →</span>
           </Link>
           <Link className={styles.linkRow} to="/boards">
-            <span>课程板块</span>
+            <span>校园论坛</span>
             <span className={styles.linkHint}>学习问答 · 闲聊分享 →</span>
           </Link>
           <Link className={styles.linkRow} to="/me/favorites">
-            <span>我的收藏</span><span className={styles.linkHint}>收藏的课程帖子 →</span>
+            <span>我的收藏</span><span className={styles.linkHint}>收藏的论坛帖子 →</span>
           </Link>
           <Link className={styles.linkRow} to="/genie">
             <span>Genie 查询</span>

@@ -125,14 +125,19 @@ export interface FavoriteResponse {
   favoriteCount: number;
 }
 
+export interface CourseTag { id: string; name: string; code: string }
+
 export interface PostResponse {
+  isPinned?: boolean;
+  isFeatured?: boolean;
+  tags?: CourseTag[];
   favoriteCount: number;
   favoritedByMe: boolean;
   authorId: string;
   likeCount: number;
   likedByMe: boolean;
   id: string;
-  boardId: string;
+  boardId: string | null;
   title: string;
   content: string;
   zone: PostZone;
@@ -300,6 +305,7 @@ export interface TodoPayload {
 }
 
 export interface CreatePostPayload {
+  courseIds?: string[];
   title: string;
   content: string;
   zone: PostZone;

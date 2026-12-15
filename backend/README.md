@@ -23,14 +23,14 @@
 - `Hangfire 定时任务 reminder-sweep`：每 5 分钟后台遗漏校验（幂等）；
 - `Genie 结构化检索`：安排/DDL/地点类问题走数据库 + 固定模板，附来源与最后确认时间；
 - `Genie 概念问答`：RAG + 加权置信度，板块 QnA 帖子为语料，不足阈值拒答；
-- `共享课程板块`：发帖/评论（QnA 帖子即 Genie 检索语料）；
+- [校园公共论坛一期](../docs/public-forum-phase1.md) 支持全站公开问答、闲聊、课程标签和推荐。原板块仅用于受限旧讨论。
 - Controller / Service / Data 三层结构。
 
 ## 概念问答（通道二）
 
 `POST /api/genie/query` 中的概念问题走 RAG 管线：
 
-匹配课程 → 检索板块 QnA 帖子（2-gram 关键词评分 + 新鲜度衰减）→ 加权置信度
+匹配标签 → 检索可见 QnA 帖子（2-gram 关键词评分 + 新鲜度衰减）→ 加权置信度
 （CourseMatch / RetrievalRelevance / SourceCoverage / SourceFreshness / SourceAgreement，
 权重在 `appsettings.json` 的 `Genie:ConceptWeights`，自动归一化，随评测校准）→
 达阈值（`Genie:ConceptThreshold`，默认 0.7）生成带引用回答，否则明确拒答并推荐提问对象。

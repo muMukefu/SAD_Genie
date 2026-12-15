@@ -31,9 +31,9 @@ public sealed class GenieAgentJob(
     public async Task<GenieTriggerState> GetTriggerStateAsync(Guid postId, Guid userId,
         CancellationToken cancellationToken)
     {
-        // 用 404 避免向其他用户透露帖子的存在。离开课程的发帖者也不能触发。
+        // 用 404 避免向其他用户透露帖子的存在。受限旧帖仍需有效选课。
         var authorPosts = db.Posts.Where(post => post.AuthorId == userId && post.Id == postId);
-        if (!await WithActiveAuthorEnrollment(db, authorPosts).AnyAsync(cancellationToken))
+        if (!await VisibleToAuthor(db, authorPosts).AnyAsync(cancellationToken))
             return GenieTriggerState.NotFound;
 
         return await EligiblePosts(db).AnyAsync(post => post.Id == postId, cancellationToken)
@@ -78,8 +78,9 @@ public sealed class GenieAgentJob(
                 post.Title,
                 post.Content,
                 post.TeachingWeek,
-                CourseId = post.Board.CourseOfferingId,
-                CourseName = post.Board.CourseOffering.Name
+                LegacyCourse = (Guid?)post.Board!.CourseOfferingId,
+                Tags = post.Tags.Select(t => new { t.CourseOfferingId, t.CourseOffering.Name }).ToList(),
+                LegacyName = post.Board!.CourseOffering.Name
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (post is null)
@@ -87,7 +88,9 @@ public sealed class GenieAgentJob(
 
         var question = $"{post.Title}\n{post.Content}";
         var topK = Math.Clamp(configuration.GetValue("Genie:RetrievalTopK", 5), 2, 20);
-        var matches = await retriever.RetrieveAsync(post.AuthorId, question, [post.CourseId], topK,
+        var courseIds = post.LegacyCourse is Guid legacy ? new[] { legacy }
+            : post.Tags.Select(t => t.CourseOfferingId).ToArray();
+        var matches = await retriever.RetrieveAsync(post.AuthorId, question, courseIds, topK,
             cancellationToken, excludedPostId: postId);
         var evidence = matches.Where(item => item.PostId != Guid.Empty && item.PostId != postId
                 && !string.IsNullOrWhiteSpace(item.Content))
@@ -104,11 +107,8 @@ public sealed class GenieAgentJob(
         var outcome = GenieAgentOutcome.InsufficientEvidence;
         if (evidence.Length >= 2 && double.IsFinite(confidence) && confidence >= threshold)
         {
-            var pendingCount = await db.Todos.CountAsync(todo => todo.CourseOfferingId == post.CourseId
-                && todo.Status == TodoStatus.Published
-                && (todo.Scope == EventScope.Course || todo.OwnerUserId == post.AuthorId), cancellationToken);
-            var context = $"课程：{post.CourseName}\n教学周：{post.TeachingWeek?.ToString() ?? "未提供"}"
-                + $"\n该课程未完成待办数量：{pendingCount}";
+            var labels = post.LegacyName ?? string.Join("、", post.Tags.Select(t => t.Name));
+            var context = $"课程标签：{labels}\n教学周：{post.TeachingWeek?.ToString() ?? "未提供"}";
             (answer, outcome) = await TryGenerateAsync(postId, $"{question}\n\n{context}", evidence, run,
                 cancellationToken);
         }
@@ -163,13 +163,13 @@ public sealed class GenieAgentJob(
         }
     }
 
-    internal static IQueryable<Post> EligiblePosts(GenieDbContext db) => WithActiveAuthorEnrollment(db, db.Posts)
+    internal static IQueryable<Post> EligiblePosts(GenieDbContext db) => VisibleToAuthor(db, db.Posts)
         .Where(post => post.Zone == PostZone.QnA && !post.HasHumanReply && !post.Author.AIDisabled
             && !post.Comments.Any(comment => comment.IsAIAnswer || comment.IsGenieGuidance || comment.AuthorId != null));
 
-    private static IQueryable<Post> WithActiveAuthorEnrollment(GenieDbContext db, IQueryable<Post> posts) =>
-        posts.Where(post => db.Enrollments.Any(enrollment => enrollment.UserId == post.AuthorId
-            && enrollment.CourseOfferingId == post.Board.CourseOfferingId
+    private static IQueryable<Post> VisibleToAuthor(GenieDbContext db, IQueryable<Post> posts) =>
+        posts.Where(post => post.BoardId == null || db.Enrollments.Any(enrollment => enrollment.UserId == post.AuthorId
+            && enrollment.CourseOfferingId == post.Board!.CourseOfferingId
             && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active));
 
     private async Task<(GeneratedAnswer? Answer, GenieAgentOutcome Outcome)> TryGenerateAsync(Guid postId,
