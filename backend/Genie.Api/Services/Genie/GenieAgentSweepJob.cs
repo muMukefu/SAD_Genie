@@ -68,7 +68,7 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
                        select new { UserId = todo.OwnerUserId!.Value, At = todo.DueTime ?? todo.StartTime, todo.Priority };
         var course = from enrollment in db.Enrollments.AsNoTracking()
                      join todo in todos on (Guid?)enrollment.CourseOfferingId equals todo.CourseOfferingId
-                     where enrollment.Status == EnrollmentStatus.Active && authorIds.Contains(enrollment.UserId)
+                     where enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active && authorIds.Contains(enrollment.UserId)
                          && todo.Scope == EventScope.Course
                      select new { enrollment.UserId, At = todo.DueTime ?? todo.StartTime, todo.Priority };
 

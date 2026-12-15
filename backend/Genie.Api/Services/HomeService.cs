@@ -83,13 +83,12 @@ public class HomeService : IHomeService
         // 1) 课程：本人选课的所有排课 + 该学期的教学周锚点
         var schedules = await _db.CourseSchedules
             .AsNoTracking()
-            .Where(schedule => _db.Enrollments.Any(enrollment => enrollment.UserId == userId
-                && enrollment.CourseOfferingId == schedule.CourseOfferingId
-                && enrollment.Status == EnrollmentStatus.Active))
+            .Where(schedule => schedule.Enrollment.UserId == userId && schedule.Enrollment.IsConfirmed
+                    && schedule.Enrollment.Status == EnrollmentStatus.Active)
             .Select(schedule => new
             {
                 schedule.Id,
-                schedule.CourseOfferingId,
+                schedule.Enrollment.CourseOfferingId,
                 schedule.DayOfWeek,
                 schedule.StartPeriod,
                 schedule.EndPeriod,
@@ -98,16 +97,16 @@ public class HomeService : IHomeService
                 schedule.WeekPattern,
                 schedule.CustomWeeks,
                 schedule.Classroom,
-                CourseName = schedule.CourseOffering.Name,
-                Teacher = schedule.CourseOffering.Teacher,
-                AcademicYear = schedule.CourseOffering.AcademicYear,
-                Semester = schedule.CourseOffering.Semester
+                CourseName = schedule.Enrollment.DisplayName ?? schedule.Enrollment.CourseOffering.Name,
+                Teacher = schedule.Enrollment.TeacherNote ?? schedule.Enrollment.CourseOffering.Teacher,
+                AcademicYear = schedule.Enrollment.CourseOffering.AcademicYear,
+                Semester = schedule.Enrollment.CourseOffering.Semester
             })
             .ToListAsync(cancellationToken);
 
         var anchors = (await _db.TermCalendars
                 .AsNoTracking()
-                .Where(calendar => calendar.UserId == userId)
+                .Where(calendar => calendar.FirstWeekMonday != default && calendar.UserId == userId)
                 .ToListAsync(cancellationToken))
             .ToDictionary(calendar => (calendar.AcademicYear, calendar.Semester),
                 calendar => calendar.FirstWeekMonday);
@@ -200,24 +199,8 @@ public class HomeService : IHomeService
     private async Task<NextClassResponse?> GetNextClassAsync(Guid userId, DateTimeOffset dayStart,
         CancellationToken cancellationToken)
     {
-        var dayOfWeek = ((int)dayStart.DayOfWeek + 6) % 7 + 1; // 周一=1 … 周日=7
-        const string note = "节次到时间的映射由前端节次表配置；周次奇偶与单双周校验将在配置学期开始周后支持";
-
-        return await _db.CourseSchedules
-            .AsNoTracking()
-            .Where(schedule => schedule.DayOfWeek == dayOfWeek
-                && _db.Enrollments.Any(enrollment => enrollment.UserId == userId
-                    && enrollment.CourseOfferingId == schedule.CourseOfferingId
-                    && enrollment.Status == EnrollmentStatus.Active))
-            .OrderBy(schedule => schedule.StartPeriod)
-            .Select(schedule => new NextClassResponse(
-                schedule.CourseOfferingId,
-                schedule.CourseOffering.Name,
-                schedule.DayOfWeek,
-                schedule.StartPeriod,
-                schedule.EndPeriod,
-                schedule.Classroom,
-                note))
-            .FirstOrDefaultAsync(cancellationToken);
+        var rows = await PersonalSchedule.OnDateAsync(_db, userId, DateOnly.FromDateTime(dayStart.Date), cancellationToken);
+        return rows.Select(s => new NextClassResponse(s.CourseId, s.Name, s.DayOfWeek, s.StartPeriod, s.EndPeriod,
+            s.Classroom, "节次到时间的映射由前端节次表配置")).FirstOrDefault();
     }
 }

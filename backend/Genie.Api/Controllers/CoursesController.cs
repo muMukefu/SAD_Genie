@@ -1,4 +1,6 @@
-﻿using Genie.Api.DTOs.Courses;
+using Genie.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Genie.Api.DTOs.Courses;
 using Genie.Api.DTOs.Events;
 using Genie.Api.Enums;
 using Genie.Api.Extensions;
@@ -20,6 +22,27 @@ public class CoursesController : ControllerBase
     {
         _courseService = courseService;
         _eventService = eventService;
+    }
+
+    [HttpGet("lookup")]
+    public async Task<IActionResult> Lookup([FromServices] GenieDbContext db, [FromQuery] string code, CancellationToken ct)
+    {
+        var course = await db.CourseOfferings.AsNoTracking().Include(c => c.OfficialSlots)
+            .SingleOrDefaultAsync(c => c.Code == code.Trim(), ct);
+        if (course == null) return NoContent();
+        var schedules = course.OfficialSlots.GroupBy(s => new { s.DayOfWeek, s.StartPeriod, s.EndPeriod, s.Classroom })
+            .Select(g => new { g.Key.DayOfWeek, g.Key.StartPeriod, g.Key.EndPeriod, g.Key.Classroom,
+                StartWeek = g.Min(s => s.Week), EndWeek = g.Max(s => s.Week), WeekPattern = WeekPattern.Custom,
+                CustomWeeks = string.Join(",", g.Select(s => s.Week).Order()) });
+        return Ok(new { course.Name, course.Teacher, course.AcademicYear, course.Semester, schedules });
+    }
+
+    [HttpGet("terms/version")]
+    public async Task<IActionResult> Version([FromServices] GenieDbContext db, string academicYear, string semester, CancellationToken ct)
+    {
+        var user = User.GetUserId();
+        return Ok(await db.TermCalendars.Where(t => t.UserId == user && t.AcademicYear == academicYear &&
+            t.Semester == semester).Select(t => t.ScheduleRevision).SingleOrDefaultAsync(ct));
     }
 
     [HttpGet]
@@ -78,7 +101,7 @@ public class CoursesController : ControllerBase
     }
 
     /// <summary>
-    /// 更新课程（部分更新，null 字段不修改）。仅已选课成员可操作。
+    /// 编辑本人显示名与教师备注，显式 null 恢复默认值。
     /// </summary>
     [HttpPut("{courseId:guid}")]
     public async Task<ActionResult<CourseResponse>> Update(Guid courseId, [FromBody] UpdateCourseRequest request, CancellationToken cancellationToken)
@@ -88,7 +111,7 @@ public class CoursesController : ControllerBase
     }
 
     /// <summary>
-    /// 删除/退课：当前用户退课；若退课后无人选课则级联清理课程本体。
+    /// 归档本人选课并删除关联个人待办，保留公共课程。
     /// </summary>
     [HttpDelete("{courseId:guid}")]
     public async Task<IActionResult> Delete(Guid courseId, CancellationToken cancellationToken)
@@ -205,14 +228,18 @@ public class CoursesController : ControllerBase
     }
 
     /// <summary>
-    /// 确认导入：把预览并编辑后的课程草稿写入 DB（生成课程+板块+排课+选课+导入历史）。
+    /// 核对来源、本人课次变更及退课关联删除清单，返回短期确认令牌。
     /// </summary>
+    [HttpPost("import/plan")]
+    public async Task<ActionResult<ImportPlan>> Plan(IcsImportConfirmRequest request, CancellationToken ct)
+        => Ok(await _courseService.PlanAsync(User.GetUserId(), request, ct));
+
     [HttpPost("import/ics/confirm")]
     public async Task<ActionResult<IcsImportConfirmResponse>> ConfirmImport(
         IcsImportConfirmRequest request, CancellationToken cancellationToken)
     {
-        if (request.Courses.Count == 0)
-            return BadRequest(new ProblemDetails { Title = "没有可导入的课程" });
+        if (request.Token == Guid.Empty)
+            return BadRequest(new ProblemDetails { Title = "请先预览并核对同步清单" });
 
         var result = await _courseService.ConfirmIcsImportAsync(User.GetUserId(), request, cancellationToken);
         return Ok(result);
@@ -221,8 +248,7 @@ public class CoursesController : ControllerBase
     /// <summary>
     /// 手动按周录入排课（UC3 手动维护课表的排课部分）：给已有课程追加一条或多条排课，
     /// 支持周次区间 / 单双周 / 自定义周，弥补手动建课无法录入排课的缺口。
-    /// 路径 {week} 是当前查看的教学周（1-30），仅用作冲突校验基准——
-    /// 在该周与已有课表（含同批录入项）时段重叠将返回 400 拒绝。仅已选课成员可操作。
+    /// 保留旧路由，检查整个学期的全部有效周次。
     /// </summary>
     /// <remarks>
     /// 已废弃：请改用 POST /api/courses/{courseId}/schedules（全周冲突校验，无需基准周）。

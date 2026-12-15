@@ -36,7 +36,7 @@ export function ConfirmDialog({
     <dialog ref={ref} className={styles.dialog} onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }} onClose={() => open && onCancel()}>
       <div className={styles.dialogBody}>
         <h2 className="section-title">{title}</h2>
-        <p className="muted">{description}</p>
+        <p className="muted" style={{whiteSpace: 'pre-line', maxHeight: '48vh', overflowY: 'auto'}}>{description}</p>
         <div className={styles.dialogActions}>
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
             取消

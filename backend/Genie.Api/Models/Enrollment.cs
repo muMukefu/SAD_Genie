@@ -9,6 +9,13 @@ namespace Genie.Api.Models;
 /// </summary>
 public class Enrollment
 {
+    public string? DisplayName { get; set; }
+    public string? TeacherNote { get; set; }
+    public bool IsConfirmed { get; set; } = true;
+    [ConcurrencyCheck] public int Revision { get; set; }
+    public ICollection<CourseSchedule> Schedules { get; set; } = new List<CourseSchedule>();
+    public ImportSnapshot? Snapshot { get; set; }
+
     [Key]
     public Guid Id { get; set; }
 

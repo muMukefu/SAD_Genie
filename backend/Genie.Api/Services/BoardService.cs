@@ -236,7 +236,7 @@ public class BoardService : IBoardService
             .Include(enrollment => enrollment.CourseOffering)
             .ThenInclude(course => course.CourseBoard)
             .Where(enrollment => enrollment.UserId == userId
-                && enrollment.Status == EnrollmentStatus.Active
+                && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active
                 && enrollment.CourseOffering.CourseBoard != null)
             .Select(enrollment => new BoardSummaryResponse(
                 enrollment.CourseOffering.CourseBoard!.Id,
@@ -312,7 +312,7 @@ public class BoardService : IBoardService
     {
         var enrolled = await _db.Enrollments.AnyAsync(enrollment => enrollment.UserId == userId
             && enrollment.CourseOfferingId == courseOfferingId
-            && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
+            && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
         if (!enrolled)
             throw new UnauthorizedAccessException("请先加入该课程");
     }

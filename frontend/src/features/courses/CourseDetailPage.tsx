@@ -1,4 +1,4 @@
-import { normalizeSemester, semesterLabel } from '../../shared/lib/weeks';
+import { semesterLabel } from '../../shared/lib/weeks';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -19,20 +19,17 @@ import { invalidateCourseData } from './invalidateCourses';
 import { TodoCard } from '../todos/TodoCard';
 import styles from './courses.module.css';
 
-const EDIT_CODE_MAX_LENGTH = 20;
+
 
 function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [originalCourse] = useState(course);
   const [name, setName] = useState(originalCourse.name);
-  const [code, setCode] = useState(originalCourse.code ?? '');
   const [teacher, setTeacher] = useState(originalCourse.teacher ?? '');
-  const [academicYear, setAcademicYear] = useState(originalCourse.academicYear);
-  const [semester, setSemester] = useState(semesterLabel(originalCourse.semester));
   const [localError, setLocalError] = useState<Error | null>(null);
 
   const mutation = useMutation({
-    mutationFn: (payload: UpdateCoursePayload) => coursesApi.update(course.id, payload),
+    mutationFn: (payload: UpdateCoursePayload) => coursesApi.update(originalCourse, payload),
     onSuccess: async () => {
       await invalidateCourseData(queryClient, course.id);
       onDone();
@@ -42,20 +39,9 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mutation.isPending) return;
-    if (!name.trim() || !academicYear.trim() || !semester.trim()) {
-      setLocalError(new Error('课程名称、学年、学期不能为空'));
-      return;
-    }
     const payload: UpdateCoursePayload = {};
-    if (name.trim() !== originalCourse.name.trim()) payload.name = name.trim();
-    if (code.trim() !== (originalCourse.code ?? '').trim()) payload.code = code.trim();
-    if (teacher.trim() !== (originalCourse.teacher ?? '').trim()) payload.teacher = teacher.trim();
-    if (academicYear.trim() !== originalCourse.academicYear.trim()) payload.academicYear = academicYear.trim();
-    if (semester.trim() !== originalCourse.semester.trim()) payload.semester = normalizeSemester(semester);
-    if (typeof payload.code === 'string' && payload.code.length > EDIT_CODE_MAX_LENGTH) {
-      setLocalError(new Error(`课程代码最多允许 ${EDIT_CODE_MAX_LENGTH} 个字符`));
-      return;
-    }
+    if (name.trim() !== originalCourse.name.trim()) payload.displayName = name.trim() || null;
+    if (teacher.trim() !== (originalCourse.teacher ?? '').trim()) payload.teacherNote = teacher.trim() || null;
     if (Object.keys(payload).length === 0) {
       setLocalError(new Error('没有需要保存的改动'));
       return;
@@ -66,13 +52,12 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
 
   return (
     <form className="card stack-lg" onSubmit={handleSubmit} noValidate>
-      <h2 className="section-title">编辑课程信息</h2>
+      <h2 className="section-title">编辑个人显示信息</h2>
       <InlineError error={localError ?? mutation.error} />
 
-      <FormField label="课程名称" htmlFor="edit-name" required>
+      <FormField label="个人课程名称" htmlFor="edit-name">
         <TextInput
           id="edit-name"
-          required
           maxLength={100}
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -80,36 +65,8 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
       </FormField>
 
       <div className={styles.filters}>
-        <FormField label="学年" htmlFor="edit-year" required hint="最多 9 字符，例如 2026-2027">
-          <TextInput
-            id="edit-year"
-            required
-            maxLength={9}
-            value={academicYear}
-            onChange={(event) => setAcademicYear(event.target.value)}
-          />
-        </FormField>
-        <FormField label="学期" htmlFor="edit-semester" required>
-          <TextInput
-            id="edit-semester"
-            required
-            maxLength={20}
-            value={semester}
-            onChange={(event) => setSemester(event.target.value)}
-          />
-        </FormField>
-      </div>
-
-      <div className={styles.filters}>
-        <FormField label="课程代码" htmlFor="edit-code" hint={`修改时最多 ${EDIT_CODE_MAX_LENGTH} 个字符，留空表示清空`}>
-          <TextInput
-            id="edit-code"
-            maxLength={EDIT_CODE_MAX_LENGTH}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-          />
-        </FormField>
-        <FormField label="授课教师" htmlFor="edit-teacher" hint="留空表示清空">
+        <p>课程号 {course.code} · {course.officialName ?? course.name} · {course.officialTeacher ?? '教师未提供'}</p>
+        <FormField label="教师备注" htmlFor="edit-teacher" hint="留空恢复正式信息">
           <TextInput
             id="edit-teacher"
             maxLength={100}
@@ -119,7 +76,7 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
         </FormField>
       </div>
 
-      <p className="small muted">只提交发生改动的字段；把教师或课程代码清空会传空字符串。</p>
+      <p className="small muted">仅对你生效。重新同步后将使用最新来源信息。</p>
 
       <div className="row">
         <Button type="submit" loading={mutation.isPending}>
@@ -144,7 +101,7 @@ export function CourseDetailPage() {
   const [slot, setSlot] = useState<CourseScheduleResponse | 'new' | null>(null);
   const [deleting, setDeleting] = useState<CourseScheduleResponse | null>(null);
   const deleteSlot = useMutation({
-    mutationFn: (id: string) => coursesApi.deleteSchedule(courseId, id),
+    mutationFn: (id: string) => coursesApi.deleteSchedule(course!, id),
     onSettled: async () => {
       setDeleting(null);
       await invalidateCourseData(queryClient, courseId);
@@ -168,14 +125,14 @@ export function CourseDetailPage() {
   });
 
   const confirm = useMutation({
-    mutationFn: () => coursesApi.confirm(courseId),
+    mutationFn: () => coursesApi.confirm(course!),
     onSuccess: async () => {
       await invalidateCourseData(queryClient);
     },
   });
 
   const remove = useMutation({
-    mutationFn: () => coursesApi.remove(courseId),
+    mutationFn: () => coursesApi.remove(course!),
     onSuccess: async () => {
       await invalidateCourseData(queryClient);
       navigate('/courses', { replace: true });
@@ -373,7 +330,7 @@ export function CourseDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         title="退出这门课程？"
-        description="退课后课程会从你的个人课表移除；如果你是最后一名成员，课程及板块内容也会被清理。"
+        description={`移除个人排课和后续提醒。将删除的关联待办：${course.linkedTodos?.join("、") || "无"}。公共板块和独立待办保留。`}
         confirmLabel="确认退课"
         danger
         busy={remove.isPending}
@@ -396,8 +353,8 @@ export function CourseDetailPage() {
           initial={slot === 'new' ? undefined : slot}
           courseName={course.name}
           onSave={async (item) => {
-            if (slot === 'new') await coursesApi.addSchedule(courseId, item);
-            else await coursesApi.updateSchedule(courseId, slot.id, item);
+            if (slot === 'new') await coursesApi.addSchedule(course!, item);
+            else await coursesApi.updateSchedule(course!, slot.id, item);
             await invalidateCourseData(queryClient, courseId);
           }}
           onClose={() => setSlot(null)}

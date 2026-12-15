@@ -37,7 +37,7 @@ public static class TestDb
     /// </summary>
     public static async Task<CourseOffering> CreateCourseAsync(GenieDbContext db, Guid userId, string name)
     {
-        var course = new CourseOffering { Name = name, AcademicYear = "2026-2027", Semester = "1" };
+        var course = new CourseOffering { Code = Guid.NewGuid().ToString("N"), Name = name, AcademicYear = "2026-2027", Semester = "1" };
         var board = new CourseBoard { Name = name, CourseOffering = course };
         var enrollment = new Enrollment
         {

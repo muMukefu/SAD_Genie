@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json.Serialization;
 using Genie.Api.Data;
 using Genie.Api.Enums;
@@ -17,6 +17,7 @@ using Hangfire;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddHttpContextAccessor();
 
 // Windows 非管理员环境下默认 EventLog Provider 可能导致请求失败，统一使用控制台/调试日志。
 builder.Logging.ClearProviders();

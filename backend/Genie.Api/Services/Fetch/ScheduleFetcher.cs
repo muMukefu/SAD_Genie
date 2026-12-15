@@ -85,7 +85,16 @@ internal class ScheduleFetcher : IScheduleFetcher
 
         // 3) 课表 → 离散展开 → 聚合
         var courses = await _schedule.GetStudentTimetableAsync(client, session, resolvedCalendarId);
+        var periods = TongjiPeriodTable.Periods.Select(p => p.No).ToHashSet();
+        if (courses.Any(c => string.IsNullOrWhiteSpace(c.CourseCode) || string.IsNullOrWhiteSpace(c.CourseName)
+            || c.TimeTableList is not { Count: > 0 } || c.TimeTableList.Any(t =>
+                t.DayOfWeek is not (>= 1 and <= 7) || t.TimeStart is not int start ||
+                !periods.Contains(start) || !periods.Contains(t.TimeEnd ?? start) ||
+                t.Weeks is not { Count: > 0 } || t.Weeks.Any(w => w is < 1 or > 30))))
+            throw new InvalidOperationException("教务课表数据不完整，已停止同步");
         var events = TongjiCleaner.ExpandToEvents(courses, firstMonday, holidays);
+        if (courses.Any(c => !events.Any(e => e.Code == c.CourseCode?.Trim())))
+            throw new InvalidOperationException("有课程未能解析出有效课次，已停止同步");
         var drafts = IcsCourseAggregator.Aggregate(events, ay, sm);
 
         return new IcsParseResult

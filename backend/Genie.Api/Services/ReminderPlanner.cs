@@ -75,15 +75,19 @@ public class ReminderPlanner : IReminderPlanner
             if (!plannedTimes.Add((scheduledTime, plan.Channel)))
                 continue;
 
-            var alreadyExists = await _db.ReminderDeliveries.AnyAsync(delivery =>
+            var existing = await _db.ReminderDeliveries.SingleOrDefaultAsync(delivery =>
                 delivery.EventId == campusEvent.Id
                 && delivery.UserId == userId
                 && delivery.ScheduledTime == scheduledTime
-                && delivery.Channel == plan.Channel
-                && delivery.Status != ReminderDeliveryStatus.Cancelled,
+                && delivery.Channel == plan.Channel,
                 cancellationToken);
 
-            if (!alreadyExists)
+            if (existing?.Status == ReminderDeliveryStatus.Cancelled)
+            {
+                existing.Status = ReminderDeliveryStatus.Pending;
+                existing.ReminderRuleId = plan.RuleId;
+            }
+            else if (existing == null)
             {
                 _db.ReminderDeliveries.Add(new ReminderDelivery
                 {
@@ -118,7 +122,7 @@ public class ReminderPlanner : IReminderPlanner
                 return Array.Empty<Guid>();
             return await _db.Enrollments
                 .Where(enrollment => enrollment.CourseOfferingId == courseId
-                    && enrollment.Status == EnrollmentStatus.Active)
+                    && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active)
                 .Select(enrollment => enrollment.UserId)
                 .ToListAsync(cancellationToken);
         }

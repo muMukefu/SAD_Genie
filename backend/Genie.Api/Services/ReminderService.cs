@@ -1,3 +1,4 @@
+using Genie.Api.Common;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Reminders;
 using Genie.Api.Enums;
@@ -169,7 +170,7 @@ public class ReminderService : IReminderService
     public async Task<IReadOnlyList<ReminderDeliveryResponse>> GetLogsAsync(
         Guid userId, Guid? eventId, int limit, CancellationToken cancellationToken)
     {
-        var items = await _db.ReminderDeliveries
+        var items = await _db.ReminderDeliveries.IgnoreQueryFilters()
             .AsNoTracking()
             .Where(delivery => delivery.UserId == userId
                 && (delivery.Status == ReminderDeliveryStatus.Triggered
@@ -229,7 +230,22 @@ public class ReminderService : IReminderService
         {
             user.ClassRemindersEnabled = request.ClassRemindersEnabled.Value;
             user.ReminderAcademicYear = request.ReminderAcademicYear;
-            user.ReminderSemester = request.ReminderSemester;
+            user.ReminderSemester = string.IsNullOrWhiteSpace(request.ReminderSemester) ? null :
+                SemesterNormalizer.Normalize(request.ReminderSemester);
+            if (request.FirstWeekMonday is DateOnly anchor && !string.IsNullOrWhiteSpace(user.ReminderAcademicYear)
+                && !string.IsNullOrWhiteSpace(user.ReminderSemester))
+            {
+                var term = await _db.TermCalendars.SingleOrDefaultAsync(t => t.UserId == userId &&
+                    t.AcademicYear == user.ReminderAcademicYear && t.Semester == user.ReminderSemester, cancellationToken);
+                if (term == null)
+                    term = _db.TermCalendars.Add(new TermCalendar { UserId = userId,
+                        AcademicYear = user.ReminderAcademicYear, Semester = user.ReminderSemester }).Entity;
+                if (term.FirstWeekMonday != anchor)
+                {
+                    term.FirstWeekMonday = anchor;
+                    term.ScheduleRevision++;
+                }
+            }
             user.FirstWeekMonday = request.FirstWeekMonday;
             user.ClassReminderOffsetMinutes = request.ClassReminderOffsetMinutes;
             user.ClassReminderChannel = request.ClassReminderChannel;
@@ -267,7 +283,7 @@ public class ReminderService : IReminderService
                     || (campusEvent.CourseOfferingId != null
                         && _db.Enrollments.Any(enrollment => enrollment.UserId == userId
                             && enrollment.CourseOfferingId == campusEvent.CourseOfferingId
-                            && enrollment.Status == EnrollmentStatus.Active))
+                            && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active))
                     || _db.EventSubscriptions.Any(subscription => subscription.EventId == campusEvent.Id
                         && subscription.UserId == userId
                         && subscription.Status == EventSubscriptionStatus.Active)))

@@ -1,7 +1,7 @@
 # 济你太美 Genie — 数据库设计与 API 接口清单
 
-> **v1.3 评审稿 · 2026-12-15**　现状基线为 `main@783ed8e`。本次只修订课程、选课、课表及相关提醒的设计。
-> [SRS v1.1](docs/SRS_extracted.md) · [设计 R14](docs/Assignment2_Design.md#r14) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
+> **v1.4 评审稿 · 2026-12-15**　现状基线为 `main@08f96f2`。本次只修订课程、选课、课表、关联待办及提醒的设计。
+> [SRS v1.2](docs/SRS_extracted.md) · [设计 R14](docs/Assignment2_Design.md#r14) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
 > §1.1 和 §3.2 记录现状。§1.1.1 与 §3.2.1 是拟议变更，尚无对应迁移或后端实现。下表的 ✅ 仅说明现有接口可用。
 >
 > **实现状态图例**：
@@ -141,10 +141,34 @@ erDiagram
     User ||--o{ Enrollment : owns
     CourseOffering ||--o{ Enrollment : groups
     Enrollment ||--o{ CourseSchedule : owns
-    Enrollment ||--o{ ImportSnapshot : tracks
+    Enrollment ||--o| ImportSnapshot : tracks
     CourseOffering ||--o| CourseBoard : hosts
     CourseBoard ||--o{ Post : contains
-    CourseOffering o|--o{ Todo : relates
+    CourseOffering ||--o{ OfficialSlot : defines
+    CourseOffering o|--o{ Todo : publishes
+    Enrollment o|--o{ Todo : links
+    CourseOffering {
+        guid Id PK
+        string Code UK
+        string Name
+        string Teacher
+    }
+    OfficialSlot {
+        guid Id PK
+        guid CourseOfferingId FK
+        int Week
+        int DayOfWeek
+        int StartPeriod
+        int EndPeriod
+        string Classroom
+    }
+    Todo {
+        guid LinkedEnrollmentId FK "nullable, personal only"
+        guid CourseOfferingId FK "nullable, course scope"
+    }
+    TermCalendar {
+        long ScheduleRevision
+    }
     CourseSchedule ||--o{ ClassReminderDelivery : triggers
     User ||--o{ ClassReminderDelivery : receives
     User ||--o{ TermCalendar : owns
@@ -156,10 +180,12 @@ erDiagram
         string TeacherNote
         bool IsConfirmed
         int Revision
+        string Status
     }
     CourseSchedule {
         guid Id PK
         guid EnrollmentId FK
+        bool IsDeleted
         int DayOfWeek
         int StartPeriod
         int EndPeriod
@@ -173,19 +199,24 @@ erDiagram
         guid Id PK
         guid EnrollmentId FK
         string Source
+        string SourceKey
         string ConfirmedSlots
     }
 ```
 
 | 实体 | 目标约束及用途 |
 |---|---|
-| CourseOffering | 保留公共课程名、教师、代码、学年和归一化学期。拟增可空的 `SourceSystem`、`SectionKey`。两者齐全时对来源、教学班标识、学年、学期建唯一索引。普通成员不能改公共字段 |
-| Enrollment | 保留 `(UserId, CourseOfferingId)` 唯一约束。`DisplayName`、`TeacherNote` 可空，空值回退公共信息。`IsConfirmed` 控制本人生效，`Status` 控制成员资格。`Revision` 用于个人信息及排课的并发校验 |
-| CourseSchedule | `EnrollmentId` 为非空外键，替代 `CourseOfferingId`。经选课取得用户及课程，按 `(EnrollmentId, DayOfWeek, StartPeriod)` 建查询索引。原周次字段保留，重叠校验在同一用户、同一学期内展开生效周执行 |
-| ImportSnapshot | 新增本人上次确认的来源课次基线。`(EnrollmentId, Source)` 唯一，`ConfirmedSlots` 仅存规范化课次 JSON。与本次来源和本人实际排课比较，识别手改和删除。导入审计仍用 ImportHistory，不存登录凭据 |
-| TermCalendar | 沿用 `(UserId, AcademicYear, Semester)` 唯一键，按本人 `FirstWeekMonday` 计算课次日期 |
-| ClassReminderDelivery | 保留 `(ScheduleId, UserId, ClassStartTime, Channel)` 唯一约束。写入前核对收件人与排课所属用户一致。改课时取消该用户失效的待发送记录，再按本人规则生成 |
-| CourseBoard、Todo | 继续关联公共课程。板块按有效且已确认的成员关系授权。课程公共通知仍面向成员，个人待办按所有者授权 |
+| CourseOffering | `Id` 保留为技术主键。**课程号 `Code` 必填且全局唯一**，去首尾空格、保留前导零，单列唯一索引。同号唯一确定课程名、教师、学年学期及正式上课安排。仅可信教务来源可更新正式资料。`Status` 只管理公共课程生命周期 |
+| OfficialSlot | 保存课程号对应的正式课次。按课程、周、星期、起止节次唯一，教室为属性。多人选课引用同一套正式安排，个人调整不回写此表 |
+| Enrollment | 保留 `(UserId, CourseOfferingId)` 唯一。退课归档，重新选回时复用关系、版本递增，旧待办不恢复。`DisplayName`、`TeacherNote` 可空，空值回退正式资料。`Status` 管成员资格，`IsConfirmed` 管个人确认，只有 Active 且已确认才生效。`Revision` 管本人选课及排课版本 |
+| CourseSchedule | 非空外键 `EnrollmentId` 替代 `CourseOfferingId`。索引为 `(EnrollmentId, DayOfWeek, StartPeriod)`。保留原周次字段，按本人同学期展开校验。失效行标记 `IsDeleted=true`，不参与查询、冲突检测或提醒调度 |
+| ImportSnapshot | 每条选课至多一份当前基线，`EnrollmentId` 唯一。`Source` 区分教务与 ICS，`SourceKey` 区分具体日历或来源，使用稳定标识，不存凭据。`ConfirmedSlots` 存上次同步的来源课次 JSON。来源接管时替换基线，审计另存 ImportHistory |
+| TermCalendar | `(UserId, AcademicYear, Semester)` 唯一，统一按本人 `FirstWeekMonday` 计算日期。增加 `ScheduleRevision`，初值 0。首次写入按唯一键建行，尚无校历时允许锚点为空，不推算具体日期 |
+| ClassReminderDelivery | 收件人必须与排课所属用户相同。排课外键改为 Restrict，保留原唯一键。另按用户、课程、实际开课时间和渠道校验投递唯一性，排课 ID 变化时复用原投递。已发送记录保留，取消失效的待发送及稍后提醒 |
+| CourseBoard | 公共课程最多一个板块，按有效且已确认的成员关系授权。最后一名成员退课也保留板块及帖子 |
+| Todo | 新增可空外键 `LinkedEnrollmentId → Enrollment.Id` 并建索引，仅 Personal 可填，所有者必须等于选课用户。空值表示独立待办。Course 范围公共通知仍用 `CourseOfferingId`，两种关联互斥，关联个人课程不改变可见范围 |
+
+**删除边界**　换号、退课、批量退课及完整来源移除课程统一走选课归档事务。以本人 ID、Personal 范围和原 `LinkedEnrollmentId` 限定级联删除。先取消相关待发送提醒，已发送历史保留必要快照并解除对待办的强依赖，再删除命中的个人待办。归档属于状态变更，由服务在事务内执行级联。禁止通过删除公共课程实现换课。同号调课只更新课次及课前提醒。
 
 **迁移与回滚（批准后执行）**
 
@@ -390,18 +421,22 @@ erDiagram
 
 沿用 §3.2 路径。服务端从登录身份取得用户，按用户和课程查本人有效选课，再按选课和排课 ID 定位课次。客户端不得指定归属。无登录返回 401，未选课或课次不属于本人统一返回 404。并发版本不符返回 409 并要求刷新。写入与版本递增在同一事务完成。
 
+所有课表写入（含确认、旧接口、批量退课、导入）提交 `scheduleRevision` 及已有选课的 `revision`。事务内按用户和学期以预期版本为条件更新学期行，受影响行数为零则回滚并返回 409。取得写入权后复核选课版本、待删待办清单和最终课表全部有效周次。关联、解绑、改绑也须与退课串行校验，避免预览后误删。整批成功才提交版本和基线，返回新版本。
+
 | 操作 | 目标行为 |
 |---|---|
-| 列表、建课、选课、确认 | 返回公共 ID、公共资料和本人显示值、确认状态、版本。选课只建立本人关系，不从其他学生复制课次。确认只激活本人的安排 |
-| `PUT /api/courses/{id}` | 只接受 `displayName`、`teacherNote` 和 `revision`。省略表示保留，显式 null 清除覆盖。旧客户端发送公共字段时拒绝写入并提示升级，不能静默改名 |
+| 列表、建课、选课、确认 | 按课程号唯一匹配，缺号须补齐。返回公共 ID、正式资料、本人显示值、确认状态及两级版本。选课只建立本人关系，不从其他学生复制课次。确认只激活本人的安排 |
+| `PUT /api/courses/{id}` | 只接受 `displayName`、`teacherNote`、`revision` 和 `scheduleRevision`。省略表示保留，显式 null 清除覆盖。旧客户端发送公共字段时拒绝写入并提示升级，不能静默改名 |
 | `GET /api/courses/{id}/schedule`、排课新增、编辑、删除及旧按周导入 | 仅返回或改动本人排课。写入携带本人选课版本，修改时只排除本人的目标记录。校验本人同学期全部周次及同批冲突 |
-| 教务与 ICS 预览、确认 | 仅展示公共候选和本人差异。确认时复核版本并按 R14 幂等写入。未明确处理的手动改动不覆盖，取消预览不落库 |
-| 单门和批量退课 | 终止本人选课、移除本人有效排课与导入基线、取消本人后续提醒。不得级联清理公共课程和讨论区 |
+| 教务与 ICS 预览、确认 | 预览绑定账号、学期、来源标识和内容摘要，展示本人差异及关联待办删除清单。整批确认后按 R14 用最新来源覆盖本人手改，恢复手删课次，自动退出完整来源已移除的课程。取消、数据不完整或预览失效不写入 |
+| 单门和批量退课 | 归档本人选课、停用课次、移除导入基线、删除仍关联原选课的个人待办并取消相应后续提醒。不得级联清理公共课程和讨论区 |
 | 首页、周课表、课前提醒、Genie | 统一经本人有效且已确认的选课读取课次。提醒历史及稍后提醒同样校验收件人 |
 
-评审时需确定旧客户端升级安排、教学班标识可用性及历史数据核对责任人。未经批准不变更当前接口。
+评审时需确定旧客户端升级安排、课程号缺失时的补录提示及历史数据核对责任人。未经批准不变更当前接口。
 
 ### 3.3 待办 `/api/events`（原 `/api/ddls`，Todo）
+
+**目标变更（待审）**　个人待办新增、编辑和查询支持 `linkedEnrollmentId`。新增时省略或传 null 表示不关联。编辑时省略保留现状，传 null 解绑，传本人有效且已确认的选课 ID 绑定或改绑。服务端按登录用户校验归属，越权或无效选课返回 404，不写入。前端“关联课程”开关由该键是否为空决定，选择器展示课程号和课程名。下表标记仅表示现有接口可用。
 
 > 路径为 `/api/events`，实体为 `Todo`。`type` / `priority` 为枚举字符串。
 

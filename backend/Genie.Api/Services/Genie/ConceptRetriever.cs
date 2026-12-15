@@ -37,7 +37,7 @@ public class KeywordConceptRetriever : IConceptRetriever
         if (questionTerms.Count == 0)
             return Array.Empty<RetrievedPost>();
 
-        var enrolled = _db.Enrollments.Where(entry => entry.UserId == userId && entry.Status == EnrollmentStatus.Active)
+        var enrolled = _db.Enrollments.Where(entry => entry.UserId == userId && entry.IsConfirmed && entry.Status == EnrollmentStatus.Active)
             .Select(entry => entry.CourseOfferingId);
         var posts = _db.Posts.AsNoTracking()
             .Where(post => post.Zone == PostZone.QnA

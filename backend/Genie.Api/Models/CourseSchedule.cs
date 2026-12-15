@@ -9,8 +9,8 @@ public class CourseSchedule
     [Key]
     public Guid Id { get; set; }
 
-    [ForeignKey(nameof(CourseOffering))]
-    public Guid CourseOfferingId { get; set; }
+    public Guid EnrollmentId { get; set; }
+    public bool IsDeleted { get; set; }
 
     [Range(1, 7)]
     public int DayOfWeek { get; set; }
@@ -38,5 +38,5 @@ public class CourseSchedule
     [MaxLength(100)]
     public string? Classroom { get; set; }
 
-    public CourseOffering CourseOffering { get; set; } = null!;
+    public Enrollment Enrollment { get; set; } = null!;
 }

@@ -25,8 +25,8 @@ public class CourseMatcher : ICourseMatcher
         CancellationToken cancellationToken)
     {
         var enrolled = await _db.Enrollments.AsNoTracking()
-            .Where(enrollment => enrollment.UserId == userId && enrollment.Status == EnrollmentStatus.Active)
-            .Select(enrollment => new { enrollment.CourseOffering.Id, enrollment.CourseOffering.Name, enrollment.CourseOffering.Code })
+            .Where(enrollment => enrollment.UserId == userId && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active)
+            .Select(enrollment => new { enrollment.CourseOffering.Id, Name = enrollment.DisplayName ?? enrollment.CourseOffering.Name, enrollment.CourseOffering.Code })
             .ToListAsync(cancellationToken);
 
         return enrolled

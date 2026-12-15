@@ -19,7 +19,7 @@ public sealed class GenieCommentFeedbackService(GenieDbContext db)
             .Where(comment => comment.Id == commentId && comment.IsAIAnswer && !comment.IsGenieGuidance)
             .Where(comment => db.Enrollments.Any(enrollment => enrollment.UserId == userId
                 && enrollment.CourseOfferingId == comment.Post.Board.CourseOfferingId
-                && enrollment.Status == EnrollmentStatus.Active))
+                && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active))
             .SingleOrDefaultAsync(cancellationToken);
         if (answer is null)
             return false;

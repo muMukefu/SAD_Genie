@@ -10,4 +10,10 @@ public record CourseResponse(
     string AcademicYear,
     string Semester,
     CourseStatus Status,
-    Guid BoardId);
+    Guid BoardId,
+    Guid EnrollmentId = default,
+    int Revision = 0,
+    long ScheduleRevision = 0,
+    string? OfficialName = null,
+    string? OfficialTeacher = null,
+    string[]? LinkedTodos = null);

@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { coursesApi } from '../../api/courses';
 import { useState, type FormEvent } from 'react';
 import type { TodoPayload, TodoPriority, TodoResponse, TodoStatus, TodoType } from '../../api/types';
 import { Button } from '../../shared/components/Button';
@@ -17,6 +19,9 @@ interface TodoFormProps {
 }
 
 export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, onCancel }: TodoFormProps) {
+  const [linked, setLinked] = useState(Boolean(initial?.linkedEnrollmentId));
+  const [enrollment, setEnrollment] = useState(initial?.linkedEnrollmentId ?? '');
+  const courses = useQuery({queryKey: ['courses'], queryFn: ({signal}) => coursesApi.list(signal), enabled: linked});
   const [type, setType] = useState<TodoType>(initial?.type ?? 'Assignment');
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -30,6 +35,7 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
 
   function validate(): boolean {
     const next: Record<string, string> = {};
+    if (linked && !enrollment) next.link = '请选择关联课程';
     if (!title.trim()) next.title = '请填写标题';
     if (title.trim().length > 200) next.title = '标题最多 200 个字符';
     if (!startTime && !dueTime) next.time = '开始时间与截止时间至少填写一个';
@@ -53,6 +59,7 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
       location: location.trim() || null,
       priority,
       courseOfferingId: null,
+      linkedEnrollmentId: linked ? enrollment : null,
       sourceType: 'Manual',
       ...(initial ? { status } : {}),
     });
@@ -77,6 +84,16 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
         </Select>
       </FormField>
 
+      <label><input type="checkbox" checked={linked} onChange={e => setLinked(e.target.checked)} /> 关联课程</label>
+      {linked && <FormField label="选择课程" htmlFor="todo-course" required
+        hint="换课或退课时将删除此待办。同一课程调整时间或教室时保留。"
+        error={localErrors.link ?? (courses.error ? errorMessage(courses.error) : undefined)}>
+        <Select id="todo-course" value={enrollment} onChange={e => setEnrollment(e.target.value)}>
+          <option value="">请选择已确认课程</option>
+          {courses.data?.filter(c => c.status === 'Confirmed' && c.enrollmentId).map(c =>
+            <option key={c.id} value={c.enrollmentId}>{c.code} · {c.name}</option>)}
+        </Select>
+      </FormField>}
       <FormField label="标题" htmlFor="todo-title" required error={localErrors.title ?? fieldError(error, 'title')}>
         <TextInput
           id="todo-title"
