@@ -1,3 +1,4 @@
+import { semesterLabel } from '../../shared/lib/weeks';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -102,7 +103,7 @@ export function CourseListPage() {
                   </Badge>
                 </div>
                 <div className={styles.meta}>
-                  <span>{course.academicYear} · {course.semester}</span>
+                  <span>{course.academicYear} · {semesterLabel(course.semester)}</span>
                   {course.code ? <span>课程代码 {course.code}</span> : null}
                   {course.teacher ? <span>教师 {course.teacher}</span> : null}
                 </div>

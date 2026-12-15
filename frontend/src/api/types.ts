@@ -92,7 +92,38 @@ export interface HomeTimelineResponse {
   nextClass: NextClassResponse | null;
 }
 
+export interface LikeResponse {
+  liked: boolean;
+  likeCount: number;
+}
+
+export interface ReminderSettings {
+  inAppRemindersEnabled?: boolean;
+  localNotificationsEnabled?: boolean;
+  classRemindersEnabled?: boolean;
+  reminderAcademicYear?: string | null;
+  reminderSemester?: string | null;
+  firstWeekMonday?: string | null;
+  classReminderOffsetMinutes?: number;
+  classReminderChannel?: ReminderChannel;
+  quietHoursEnabled: boolean;
+  quietHoursStartHour: number;
+  quietHoursStartMinute: number;
+  quietHoursEndHour: number;
+  quietHoursEndMinute: number;
+}
+
+export interface FavoriteResponse {
+  favorited: boolean;
+  favoriteCount: number;
+}
+
 export interface PostResponse {
+  favoriteCount: number;
+  favoritedByMe: boolean;
+  authorId: string;
+  likeCount: number;
+  likedByMe: boolean;
   id: string;
   boardId: string;
   title: string;
@@ -112,6 +143,9 @@ export interface PostsPageResponse {
 }
 
 export interface CommentResponse {
+  authorId: string | null;
+  isGenieGuidance?: boolean;
+  feedbackSubmitted: boolean;
   id: string;
   authorNickname: string | null;
   isAIAnswer: boolean;
@@ -146,6 +180,9 @@ export interface GenieQueryResponse {
 }
 
 export interface ReminderDeliveryResponse {
+  kind?: 'Todo' | 'Class';
+  courseOfferingId?: string | null;
+  classStartTime?: string | null;
   id: string;
   eventId: string;
   eventTitle: string;

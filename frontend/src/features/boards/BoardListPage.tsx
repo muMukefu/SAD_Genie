@@ -1,3 +1,4 @@
+import { semesterLabel } from '../../shared/lib/weeks';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { coursesApi } from '../../api/courses';
@@ -49,7 +50,7 @@ export function BoardListPage() {
                   </Badge>
                 </div>
                 <p className="small muted">
-                  {course.academicYear} · {course.semester}
+                  {course.academicYear} · {semesterLabel(course.semester)}
                   {course.teacher ? ` · ${course.teacher}` : ''}
                 </p>
                 <div className="row">

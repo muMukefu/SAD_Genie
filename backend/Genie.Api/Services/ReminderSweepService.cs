@@ -29,6 +29,9 @@ public class ReminderSweepService : IReminderSweepService
 
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
+        var classPlanner = new ClassReminderPlanner(_db);
+        var users = await _db.Users.Select(item => item.Id).ToListAsync(cancellationToken);
+        foreach (var userId in users) await classPlanner.SyncAsync(userId, cancellationToken);
         // 1) 已完成/已取消事件：撤销全部待触发提醒。
         var staleEventIds = await _db.Todos
             .Where(campusEvent => campusEvent.Status == TodoStatus.Completed

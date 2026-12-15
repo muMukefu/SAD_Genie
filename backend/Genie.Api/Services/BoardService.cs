@@ -23,7 +23,7 @@ public interface IBoardService
     Task<PostsPageResponse?> GetPostsAsync(Guid userId, Guid boardId, PostZone? zone, int page, int pageSize,
         CancellationToken cancellationToken);
     Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page, int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, PostZone? zone = null);
     Task<IReadOnlyList<BoardSummaryResponse>> GetMyBoardsAsync(Guid userId, CancellationToken cancellationToken);
     Task<PostResponse> CreatePostAsync(Guid userId, Guid boardId, CreatePostRequest request,
         CancellationToken cancellationToken);
@@ -62,7 +62,9 @@ public class BoardService : IBoardService
             .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
                 _db.PostLikes.Count(like => like.PostId == post.Id),
-                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId)))
+                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId,
+                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId),
+                _db.PostFavorites.Count(favorite => favorite.PostId == post.Id)))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);
@@ -91,7 +93,7 @@ public class BoardService : IBoardService
         return await _db.Posts.AsNoTracking()
             .Where(item => item.Id == post.Id)
             .Select(item => new PostResponse(item.Id, item.BoardId, item.Title, item.Content, item.Zone,
-                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false))
+                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId, false, 0))
             .SingleAsync(cancellationToken);
     }
 
@@ -102,10 +104,12 @@ public class BoardService : IBoardService
             .Where(item => item.Id == postId)
             .Select(item => new
             {
-                item.Id, item.BoardId, item.Title, item.Content, item.Zone, item.TeachingWeek, item.ReplyCount,
+                item.Id, item.AuthorId, item.BoardId, item.Title, item.Content, item.Zone, item.TeachingWeek, item.ReplyCount,
                 AuthorNickname = item.Author.Nickname, item.CreatedAt,
                 item.Board.CourseOfferingId,
                 LikeCount = _db.PostLikes.Count(like => like.PostId == item.Id),
+                FavoriteCount = _db.PostFavorites.Count(favorite => favorite.PostId == item.Id),
+                FavoritedByMe = _db.PostFavorites.Any(favorite => favorite.PostId == item.Id && favorite.UserId == userId),
                 LikedByMe = _db.PostLikes.Any(like => like.PostId == item.Id && like.UserId == userId)
             })
             .SingleOrDefaultAsync(cancellationToken);
@@ -128,6 +132,8 @@ public class BoardService : IBoardService
             .Select(comment => new
             {
                 comment.Id,
+                comment.AuthorId,
+                FeedbackSubmitted = _db.GenieCommentFeedbacks.Any(feedback => feedback.CommentId == comment.Id && feedback.UserId == userId),
                 AuthorNickname = comment.Author != null ? comment.Author.Nickname : null,
                 comment.IsAIAnswer,
                 comment.IsGenieGuidance,
@@ -142,11 +148,11 @@ public class BoardService : IBoardService
         return new PostDetailResponse(
             new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.AuthorNickname, post.CreatedAt,
-                post.LikeCount, post.LikedByMe),
+                post.LikeCount, post.LikedByMe, post.AuthorId, post.FavoritedByMe, post.FavoriteCount),
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
-                ReadCitations(comment.AISources))).ToList());
+                ReadCitations(comment.AISources), comment.AuthorId, comment.FeedbackSubmitted)).ToList());
     }
 
     public async Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
@@ -177,7 +183,7 @@ public class BoardService : IBoardService
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
                 .SingleAsync(cancellationToken)),
-            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt);
+            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt, AuthorId: userId);
     }
 
     public async Task<bool> DeletePostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
@@ -192,7 +198,7 @@ public class BoardService : IBoardService
     }
 
     public async Task<PostsPageResponse?> SearchPostsAsync(Guid userId, Guid boardId, string? search, int page,
-        int pageSize, CancellationToken cancellationToken)
+        int pageSize, CancellationToken cancellationToken, PostZone? zone = null)
     {
         var board = await _db.CourseBoards.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == boardId, cancellationToken);
@@ -202,7 +208,8 @@ public class BoardService : IBoardService
         await EnsureEnrolledAsync(userId, board.CourseOfferingId, cancellationToken);
 
         var keyword = search?.Trim();
-        var query = _db.Posts.AsNoTracking().Where(post => post.BoardId == boardId);
+        var query = _db.Posts.AsNoTracking()
+            .Where(post => post.BoardId == boardId && (zone == null || post.Zone == zone));
         if (!string.IsNullOrEmpty(keyword))
             query = query.Where(post => post.Title.Contains(keyword) || post.Content.Contains(keyword));
 
@@ -214,7 +221,9 @@ public class BoardService : IBoardService
             .Select(post => new PostResponse(post.Id, post.BoardId, post.Title, post.Content, post.Zone,
                 post.TeachingWeek, post.ReplyCount, post.Author.Nickname, post.CreatedAt,
                 _db.PostLikes.Count(like => like.PostId == post.Id),
-                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId)))
+                _db.PostLikes.Any(like => like.PostId == post.Id && like.UserId == userId), post.AuthorId,
+                _db.PostFavorites.Any(favorite => favorite.PostId == post.Id && favorite.UserId == userId),
+                _db.PostFavorites.Count(favorite => favorite.PostId == post.Id)))
             .ToListAsync(cancellationToken);
 
         return new PostsPageResponse(items, total, page, pageSize);

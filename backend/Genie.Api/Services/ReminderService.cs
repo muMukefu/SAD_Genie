@@ -22,10 +22,12 @@ public class ReminderService : IReminderService
 {
     private readonly GenieDbContext _db;
     private readonly IReminderPlanner _reminderPlanner;
+    private readonly ClassReminderPlanner _classes;
 
     public ReminderService(GenieDbContext db, IReminderPlanner reminderPlanner)
     {
         _db = db;
+        _classes = new ClassReminderPlanner(db);
         _reminderPlanner = reminderPlanner;
     }
 
@@ -52,14 +54,29 @@ public class ReminderService : IReminderService
             .ToListAsync(cancellationToken);
 
         // SQLite 不支持 DateTimeOffset 排序，MVP 数据量小，内存排序。
-        return items.OrderBy(item => item.ScheduledTime).ToList();
+        await _classes.SyncAsync(userId, cancellationToken);
+        var user = await _db.Users.AsNoTracking().SingleAsync(item => item.Id == userId, cancellationToken);
+        return items.Concat(await _classes.ListAsync(userId, false, cancellationToken))
+            .Where(item => ReminderPolicy.IsEnabled(user, item.Channel)).OrderBy(item => item.ScheduledTime).ToList();
     }
 
     public async Task<bool> MarkTriggeredAsync(Guid userId, Guid deliveryId, CancellationToken cancellationToken)
     {
-        var delivery = await _db.ReminderDeliveries
+        var delivery = await _db.ReminderDeliveries.Include(item => item.User)
             .SingleOrDefaultAsync(item => item.Id == deliveryId && item.UserId == userId, cancellationToken);
-        if (delivery is null || delivery.Status is not (ReminderDeliveryStatus.Pending or ReminderDeliveryStatus.Scheduled))
+        if (delivery is null)
+        {
+            await _classes.SyncAsync(userId, cancellationToken);
+            var lesson = await _db.ClassReminderDeliveries.Include(item => item.User)
+                .SingleOrDefaultAsync(item => item.Id == deliveryId && item.UserId == userId, cancellationToken);
+            if (lesson is null || lesson.Status is not (ReminderDeliveryStatus.Pending or ReminderDeliveryStatus.Scheduled)
+                || !ReminderPolicy.IsEnabled(lesson.User, lesson.Channel)) return false;
+            lesson.Status = ReminderDeliveryStatus.Triggered;
+            lesson.ActualTime = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        if (!ReminderPolicy.IsEnabled(delivery.User, delivery.Channel) || delivery.Status is not (ReminderDeliveryStatus.Pending or ReminderDeliveryStatus.Scheduled))
             return false;
 
         delivery.Status = ReminderDeliveryStatus.Triggered;
@@ -113,12 +130,25 @@ public class ReminderService : IReminderService
 
     public async Task<bool> SnoozeAsync(Guid userId, Guid deliveryId, int snoozeMinutes, CancellationToken cancellationToken)
     {
-        var delivery = await _db.ReminderDeliveries
+        var delivery = await _db.ReminderDeliveries.Include(item => item.User)
             .SingleOrDefaultAsync(item => item.Id == deliveryId && item.UserId == userId, cancellationToken);
-        if (delivery is null || delivery.Status is not (ReminderDeliveryStatus.Pending or ReminderDeliveryStatus.Scheduled))
-            return false;
+        if (delivery is null)
+        {
+            await _classes.SyncAsync(userId, cancellationToken);
+            var lesson = await _db.ClassReminderDeliveries.Include(item => item.User)
+                .SingleOrDefaultAsync(item => item.Id == deliveryId && item.UserId == userId, cancellationToken);
+            if (lesson is null || lesson.Status is not (ReminderDeliveryStatus.Pending or ReminderDeliveryStatus.Scheduled)
+                || !ReminderPolicy.IsEnabled(lesson.User, lesson.Channel)) return false;
+            var next = ReminderPolicy.ApplyQuietHours(lesson.User, DateTimeOffset.UtcNow.AddMinutes(snoozeMinutes));
+            if (next >= lesson.ClassStartTime) return false;
+            lesson.ScheduledTime = next;
+            await _db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        if (!ReminderPolicy.IsEnabled(delivery.User, delivery.Channel)
+            || delivery.Status is not (ReminderDeliveryStatus.Pending or ReminderDeliveryStatus.Scheduled)) return false;
 
-        delivery.ScheduledTime = DateTimeOffset.UtcNow.AddMinutes(snoozeMinutes);
+        delivery.ScheduledTime = ReminderPolicy.ApplyQuietHours(delivery.User, DateTimeOffset.UtcNow.AddMinutes(snoozeMinutes));
         delivery.Status = ReminderDeliveryStatus.Pending;
         try
         {
@@ -155,7 +185,7 @@ public class ReminderService : IReminderService
                 delivery.Status))
             .ToListAsync(cancellationToken);
 
-        return items
+        return items.Concat(eventId is null ? await _classes.ListAsync(userId, true, cancellationToken) : Array.Empty<ReminderDeliveryResponse>())
             .OrderByDescending(item => item.ScheduledTime)
             .Take(limit)
             .ToList();
@@ -193,15 +223,28 @@ public class ReminderService : IReminderService
         user.QuietHoursEnabled = request.QuietHoursEnabled;
         user.QuietHoursStartMinute = startMinute;
         user.QuietHoursEndMinute = endMinute;
+        user.InAppRemindersEnabled = request.InAppRemindersEnabled ?? user.InAppRemindersEnabled;
+        user.LocalNotificationsEnabled = request.LocalNotificationsEnabled ?? user.LocalNotificationsEnabled;
+        if (request.ClassRemindersEnabled.HasValue)
+        {
+            user.ClassRemindersEnabled = request.ClassRemindersEnabled.Value;
+            user.ReminderAcademicYear = request.ReminderAcademicYear;
+            user.ReminderSemester = request.ReminderSemester;
+            user.FirstWeekMonday = request.FirstWeekMonday;
+            user.ClassReminderOffsetMinutes = request.ClassReminderOffsetMinutes;
+            user.ClassReminderChannel = request.ClassReminderChannel;
+        }
         user.UpdatedAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
+        changed = changed || request.InAppRemindersEnabled.HasValue || request.LocalNotificationsEnabled.HasValue;
         if (changed)
         {
             foreach (var type in Enum.GetValues<TodoType>())
                 await RebuildAffectedEventsAsync(userId, type, cancellationToken);
         }
 
+        await _classes.SyncAsync(userId, cancellationToken);
         return ToSettingsResponse(user);
     }
 
@@ -210,7 +253,10 @@ public class ReminderService : IReminderService
         user.QuietHoursStartMinute / 60,
         user.QuietHoursStartMinute % 60,
         user.QuietHoursEndMinute / 60,
-        user.QuietHoursEndMinute % 60);
+        user.QuietHoursEndMinute % 60,
+        user.InAppRemindersEnabled, user.LocalNotificationsEnabled, user.ClassRemindersEnabled,
+        user.ReminderAcademicYear, user.ReminderSemester, user.FirstWeekMonday,
+        user.ClassReminderOffsetMinutes, user.ClassReminderChannel);
 
     private async Task RebuildAffectedEventsAsync(Guid userId, TodoType type, CancellationToken cancellationToken)
     {

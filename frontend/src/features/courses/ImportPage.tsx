@@ -1,3 +1,4 @@
+import { normalizeSemester, semesterLabel } from '../../shared/lib/weeks';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -108,7 +109,7 @@ function toPayload(course: DraftCourse): IcsCourseDraft {
     code: course.code.trim() || null,
     teacher: course.teacher.trim() || null,
     academicYear: course.academicYear.trim(),
-    semester: course.semester.trim(),
+    semester: normalizeSemester(course.semester),
     schedules: course.schedules.map(({ key: _key, ...schedule }) => ({
       ...schedule,
       customWeeks: schedule.weekPattern === 'Custom' ? parseCustomWeeks(schedule.customWeeks).join(',') : null,
@@ -203,7 +204,7 @@ export function ImportPage() {
   function applyPreview(result: IcsImportPreviewResponse, overrides: TermOverrides = {}) {
     setPreview(result);
     setPreviewYear(overrides.academicYear ?? result.academicYear);
-    setPreviewSemester(overrides.semester ?? result.semester);
+    setPreviewSemester(semesterLabel(overrides.semester ?? result.semester));
     setDrafts(toDrafts(result, overrides));
     setLocalError(null);
     setConfirmResult(null);
@@ -351,7 +352,7 @@ export function ImportPage() {
     setConfirmError(null);
     setConfirming(true);
     try {
-      const result = await coursesApi.confirmImport(preview.source, selectedDrafts.map(toPayload));
+      const result = await coursesApi.confirmImport(preview.source, selectedDrafts.map(toPayload), preview.firstWeekMonday);
       setConfirmResult(result);
       await invalidateCourseData(queryClient);
     } catch (error) {
@@ -668,7 +669,7 @@ export function ImportPage() {
                 <FormField label="学期" htmlFor={`${course.key}-semester`} required>
                   <TextInput
                     id={`${course.key}-semester`}
-                    value={course.semester}
+                    value={semesterLabel(course.semester)}
                     onChange={(event) => patchDraft(course.key, { semester: event.target.value })}
                   />
                 </FormField>

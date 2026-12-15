@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json.Serialization;
 using Genie.Api.Data;
 using Genie.Api.Enums;
@@ -103,6 +103,7 @@ builder.Services.AddScoped<GenieCommentFeedbackService>();
 builder.Services.AddScoped<GenieAgentStatsService>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
+builder.Services.AddScoped<PostFavoriteService>();
 builder.Services.AddScoped<IAdminReviewService, AdminReviewService>();
 builder.Services.AddScoped<IIcsParser, IcsParser>();
 

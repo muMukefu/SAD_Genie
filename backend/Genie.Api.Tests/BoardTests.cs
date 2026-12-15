@@ -41,6 +41,7 @@ public class BoardTests
         Assert.Equal(2, page!.Total);
         Assert.Equal(2, page.Items.Count);
         Assert.All(page.Items, post => Assert.Equal(user.Nickname, post.AuthorNickname));
+        Assert.All(page.Items, post => Assert.Equal(user.Id, post.AuthorId));
         Assert.Equal("第三次作业讨论", page.Items[0].Title); // 按时间倒序
     }
 
@@ -54,10 +55,14 @@ public class BoardTests
             new CreateCommentRequest { Content = "可以结合依赖注入理解。" }, CancellationToken.None);
 
         Assert.Equal(user.Nickname, comment.AuthorNickname);
+        Assert.Equal(user.Id, comment.AuthorId);
         var detail = await boards.GetPostAsync(user.Id, post.Id, CancellationToken.None);
         Assert.NotNull(detail);
         Assert.Equal(1, detail!.Post.ReplyCount);
         Assert.Single(detail.Comments);
+        Assert.Equal(user.Id, detail.Post.AuthorId);
+        Assert.Equal(user.Id, detail.Comments[0].AuthorId);
+        Assert.False(detail.Comments[0].FeedbackSubmitted);
         Assert.Contains("依赖注入", detail.Comments[0].Content);
 
         var updated = await db.Posts.AsNoTracking().SingleAsync(item => item.Id == post.Id);
@@ -99,4 +104,24 @@ public class BoardTests
         Assert.False(await boards.DeletePostAsync(other.Id, post.Id, CancellationToken.None));
         Assert.NotNull(await boards.GetPostAsync(owner.Id, post.Id, CancellationToken.None));
     }
+    [Fact]
+    public async Task SearchPosts_FiltersZoneBeforeCountingAndPaging()
+    {
+        var (db, boards, user, _, boardId) = await CreateUserWithBoardAsync("分区搜索");
+        await using var disposable = db;
+        for (var i = 0; i < 11; i++)
+            await boards.CreatePostAsync(user.Id, boardId, PostRequest($"事务问答{i}"), CancellationToken.None);
+        await boards.CreatePostAsync(user.Id, boardId,
+            new CreatePostRequest { Title = "事务闲聊", Content = "测试", Zone = PostZone.Casual }, CancellationToken.None);
+        var first = await boards.SearchPostsAsync(user.Id, boardId, "事务", 1, 10, CancellationToken.None, PostZone.QnA);
+        var second = await boards.SearchPostsAsync(user.Id, boardId, "事务", 2, 10, CancellationToken.None, PostZone.QnA);
+        var casual = await boards.SearchPostsAsync(user.Id, boardId, "事务", 1, 10, CancellationToken.None, PostZone.Casual);
+        Assert.Equal(11, first!.Total);
+        Assert.Equal(10, first.Items.Count);
+        Assert.Single(second!.Items);
+        Assert.All(first.Items.Concat(second.Items), post => Assert.Equal(PostZone.QnA, post.Zone));
+        Assert.Equal(1, casual!.Total);
+        Assert.Equal(PostZone.Casual, Assert.Single(casual.Items).Zone);
+    }
+
 }

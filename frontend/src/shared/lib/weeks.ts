@@ -56,10 +56,22 @@ export interface TermOption {
   label: string;
 }
 
+/** Canonical API semester; preserve unrecognized custom values. */
+export function normalizeSemester(semester: string): string {
+  const value = semester.trim();
+  const aliases: Record<string, string> = {};
+  ['一', '二', '三', '四'].forEach((word, index) => {
+    const number = String(index + 1);
+    for (const alias of [number, `0${number}`, `第${word}学期`, `第${number}学期`, word]) aliases[alias] = number;
+  });
+  return aliases[value] ?? value;
+}
+
 const SEMESTER_ALIASES: Record<string, string> = {
   '1': '第一学期',
   '2': '第二学期',
   '3': '第三学期',
+  '4': '第四学期',
   '第一学期': '第一学期',
   '第二学期': '第二学期',
   '第三学期': '第三学期',
@@ -68,19 +80,19 @@ const SEMESTER_ALIASES: Record<string, string> = {
 
 /** 将数字学期和历史写法转换成统一的展示名称。 */
 export function semesterLabel(semester: string): string {
-  const value = semester.trim();
+  const value = normalizeSemester(semester);
   return Object.hasOwn(SEMESTER_ALIASES, value) ? SEMESTER_ALIASES[value] : value;
 }
 
 export function termKey(academicYear: string, semester: string): string {
-  return JSON.stringify([academicYear.trim(), semesterLabel(semester)]);
+  return JSON.stringify([academicYear.trim(), normalizeSemester(semester)]);
 }
 
 export function buildTermOptions(courses: Pick<CourseResponse, 'academicYear' | 'semester'>[]): TermOption[] {
   const map = new Map<string, TermOption>();
   for (const course of courses) {
     const year = course.academicYear.trim();
-    const semester = course.semester.trim();
+    const semester = normalizeSemester(course.semester);
     if (!year || !semester) continue;
     const key = termKey(year, semester);
     if (!map.has(key)) {

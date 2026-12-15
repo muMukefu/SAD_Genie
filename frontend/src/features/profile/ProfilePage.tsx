@@ -52,11 +52,14 @@ export function ProfilePage() {
           )}
           <Link className={styles.linkRow} to="/me/reminders">
             <span>提醒设置</span>
-            <span className={styles.linkHint}>待发送 · 规则 · 历史 →</span>
+            <span className={styles.linkHint}>待发送 · 规则 · 历史 · 设置 →</span>
           </Link>
           <Link className={styles.linkRow} to="/boards">
             <span>课程板块</span>
             <span className={styles.linkHint}>学习问答 · 闲聊分享 →</span>
+          </Link>
+          <Link className={styles.linkRow} to="/me/favorites">
+            <span>我的收藏</span><span className={styles.linkHint}>收藏的课程帖子 →</span>
           </Link>
           <Link className={styles.linkRow} to="/genie">
             <span>Genie 查询</span>
@@ -68,7 +71,7 @@ export function ProfilePage() {
       <section className="card stack">
         <h2 className="section-title">尚未接入的能力</h2>
         <p className="small muted">
-          课前提醒、按条提前量、免打扰、系统推送、课程资料与 Canvas 入口将在后端接口就绪后开放。
+          按条设置提前量、关闭网页后的离线推送、邮件通知、课程资料与 Canvas 入口尚未接入。
         </p>
       </section>
     </div>

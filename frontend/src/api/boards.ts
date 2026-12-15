@@ -1,6 +1,8 @@
 import { api } from './client';
 import type {
   CommentResponse,
+  LikeResponse,
+  FavoriteResponse,
   CreatePostPayload,
   PostDetailResponse,
   PostsPageResponse,
@@ -14,6 +16,13 @@ export const boardsApi = {
       page,
       pageSize,
     }, signal),
+  searchPosts: (boardId: string, keyword: string, page: number, pageSize = 20, signal?: AbortSignal, zone?: PostZone) =>
+    api.get<PostsPageResponse>('/posts', { boardId, search: keyword, zone, page, pageSize }, signal),
+  favorites: (page: number, signal?: AbortSignal) => api.get<PostsPageResponse>('/posts/favorites', { page, pageSize: 10 }, signal),
+  addFavorite: (postId: string) => api.put<FavoriteResponse>(`/posts/${postId}/favorite`),
+  removeFavorite: (postId: string) => api.delete<FavoriteResponse>(`/posts/${postId}/favorite`),
+  likePost: (postId: string) => api.post<LikeResponse>(`/posts/${postId}/like`),
+  deleteComment: (commentId: string) => api.delete<void>(`/posts/comments/${commentId}`),
   createPost: (boardId: string, payload: CreatePostPayload) =>
     api.post<PostDetailResponse['post']>(`/boards/${boardId}/posts`, payload),
   post: (postId: string, signal?: AbortSignal) => api.get<PostDetailResponse>(`/posts/${postId}`, undefined, signal),

@@ -14,7 +14,10 @@ public record PostResponse(
     string AuthorNickname,
     DateTime CreatedAt,
     int LikeCount = 0,
-    bool LikedByMe = false);
+    bool LikedByMe = false,
+    Guid AuthorId = default,
+    bool FavoritedByMe = false,
+    int FavoriteCount = 0);
 
 public record PostsPageResponse(
     IReadOnlyList<PostResponse> Items,
@@ -45,7 +48,9 @@ public record CommentResponse(
     string Content,
     DateTime CreatedAt,
     bool IsGenieGuidance = false,
-    IReadOnlyList<GeniePostCitation>? AISources = null);
+    IReadOnlyList<GeniePostCitation>? AISources = null,
+    Guid? AuthorId = null,
+    bool FeedbackSubmitted = false);
 
 public record GeniePostCitation(Guid PostId, string Title, string SourceUrl);
 
@@ -68,3 +73,5 @@ public class CreateCommentRequest
     [Required, MaxLength(2000)]
     public string Content { get; set; } = string.Empty;
 }
+
+public record FavoriteResponse(bool Favorited, int FavoriteCount);

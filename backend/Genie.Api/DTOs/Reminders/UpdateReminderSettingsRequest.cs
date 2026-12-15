@@ -7,6 +7,15 @@ namespace Genie.Api.DTOs.Reminders;
 /// </summary>
 public class UpdateReminderSettingsRequest : IValidatableObject
 {
+    public bool? InAppRemindersEnabled { get; set; }
+    public bool? LocalNotificationsEnabled { get; set; }
+    public bool? ClassRemindersEnabled { get; set; }
+    [MaxLength(20)] public string? ReminderAcademicYear { get; set; }
+    [MaxLength(20)] public string? ReminderSemester { get; set; }
+    public DateOnly? FirstWeekMonday { get; set; }
+    [Range(0, 1440)] public int ClassReminderOffsetMinutes { get; set; } = 15;
+    public global::Genie.Api.Enums.ReminderChannel ClassReminderChannel { get; set; } = global::Genie.Api.Enums.ReminderChannel.InApp;
+
     public bool QuietHoursEnabled { get; set; }
 
     /// <summary>
@@ -35,6 +44,14 @@ public class UpdateReminderSettingsRequest : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (ClassRemindersEnabled == true)
+        {
+            if (string.IsNullOrWhiteSpace(ReminderAcademicYear) || string.IsNullOrWhiteSpace(ReminderSemester)
+                || FirstWeekMonday is null || FirstWeekMonday.Value.DayOfWeek != DayOfWeek.Monday)
+                yield return new ValidationResult("启用课前提醒需选择学期，并填写第一教学周的周一日期");
+            if (ClassReminderChannel is not (global::Genie.Api.Enums.ReminderChannel.InApp or global::Genie.Api.Enums.ReminderChannel.LocalNotification))
+                yield return new ValidationResult("课前提醒仅支持页面内提醒或浏览器通知");
+        }
         var start = QuietHoursStartHour * 60 + QuietHoursStartMinute;
         var end = QuietHoursEndHour * 60 + QuietHoursEndMinute;
 

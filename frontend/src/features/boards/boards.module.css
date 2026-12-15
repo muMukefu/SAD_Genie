@@ -4,6 +4,10 @@
   gap: 8px;
 }
 
+.zoneControls {
+  scroll-margin-top: 80px;
+}
+
 .postCard {
   display: flex;
   flex-direction: column;
@@ -89,4 +93,24 @@
 .zoneNote {
   font-size: 13px;
   color: var(--color-muted);
+}
+
+.likeButton {
+  min-width: 96px;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 100ms ease;
+  font-variant-numeric: tabular-nums;
+}
+
+.likeButton:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .likeButton {
+    transition: none;
+  }
+
+  .likeButton:active {
+    transform: none;
+  }
 }

@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement as h, createRef } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { boardsApi } from '../../api/boards';
+import { coursesApi } from '../../api/courses';
+import { genieApi } from '../../api/genie';
+import { remindersApi } from '../../api/reminders';
+import type { CommentResponse, PostResponse } from '../../api/types';
+import { BoardPage } from './BoardPage';
+import { LikeButton } from './LikeButton';
+import { FavoriteButton } from './FavoriteButton';
+import { FavoritesPage } from './FavoritesPage';
+import { CommentActions, PostDeleteButton } from './PostActions';
+import { SettingsTab } from '../reminders/SettingsTab';
+
+vi.mock('../../app/session/SessionContext', () => ({ useSession: () => ({ session: { userId: 'u1' } }) }));
+const post: PostResponse = { id: 'p1', boardId: 'b1', authorId: 'u1', title: '数据库讨论', content: '正文', zone: 'QnA', teachingWeek: 1, replyCount: 2, authorNickname: '同学', createdAt: '2026-12-13T10:00:00Z', likeCount: 2, likedByMe: false, favoritedByMe: false, favoriteCount: 0 };
+const comment: CommentResponse = { id: 'c1', authorId: 'u1', authorNickname: '同学', isAIAnswer: false, confidence: null, reviewStatus: 'None', content: '回复', createdAt: post.createdAt, feedbackSubmitted: false };
+const settings = { quietHoursEnabled: true, quietHoursStartHour: 23, quietHoursStartMinute: 15, quietHoursEndHour: 7, quietHoursEndMinute: 30 };
+function mount(element: React.ReactElement, path = '/boards/b1') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  client.setQueryData(['post', post.id], { post, comments: [comment] });
+  render(h(QueryClientProvider, { client }, h(MemoryRouter, { initialEntries: [path] }, h(Routes, null,
+    h(Route, { path: '/boards/:boardId', element }),
+    h(Route, { path: '/posts/:postId', element }),
+  ))));
+  return client;
+}
+beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('论坛操作', () => {
+  it('搜索当前分区，翻页沿用关键词，切换分区重置页码', async () => {
+    vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
+    const normal = vi.spyOn(boardsApi, 'posts').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 10 });
+    const search = vi.spyOn(boardsApi, 'searchPosts').mockImplementation(async (_id, _keyword, page) => ({ items: [{ ...post, id: `s${page}`, title: `搜索结果${page}` }], total: 11, page, pageSize: 10 }));
+    mount(h(BoardPage));
+    await screen.findByText(post.title);
+    fireEvent.change(screen.getByLabelText('搜索当前分区帖子'), { target: { value: '事务' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await screen.findByText('搜索结果1');
+    expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal), 'QnA');
+    expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await screen.findByText('搜索结果2');
+    expect(screen.queryByText('搜索结果1')).toBeNull();
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    const target = vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts[0] as HTMLElement;
+    expect(target.contains(screen.getByRole('tab', { name: '学习问答' }))).toBe(true);
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'instant', block: 'start' });
+    expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+    await screen.findByText('搜索结果1');
+    expect(screen.getByRole('button', { name: '上一页' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '第 2 页' }));
+    await screen.findByText('搜索结果2');
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(search).toHaveBeenCalledWith('b1', '事务', 2, 10, expect.any(AbortSignal), 'QnA');
+    fireEvent.click(screen.getByRole('tab', { name: '闲聊分享' }));
+    await waitFor(() => expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal), 'Casual'));
+    fireEvent.click(screen.getByRole('button', { name: '清空搜索' }));
+    await screen.findByText(post.title);
+    expect(normal).toHaveBeenCalled();
+  });
+  it('点赞失败恢复原点赞数与状态，不重复发送请求', async () => {
+    let reject!: (error: Error) => void;
+    const like = vi.spyOn(boardsApi, 'likePost').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+    const client = mount(h(LikeButton, { post }));
+    fireEvent.click(screen.getByRole('button', { name: '点赞 · 2' }));
+    await waitFor(() => expect(like).toHaveBeenCalledTimes(1));
+    const pendingButton = screen.getByRole('button');
+    expect(pendingButton.getAttribute('aria-busy')).toBe('true');
+    expect(pendingButton.getAttribute('aria-disabled')).toBe('true');
+    expect(pendingButton.querySelector('[aria-hidden]')).toBeNull();
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.likeCount).toBe(3);
+    fireEvent.click(screen.getByRole('button'));
+    expect(like).toHaveBeenCalledTimes(1);
+    reject(new Error('网络失败'));
+    await screen.findByText('网络失败');
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post).toMatchObject({ likeCount: 2, likedByMe: false });
+  });
+  it('点赞后直接显示新状态，无需等待动画结束即可再次操作', async () => {
+    vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
+    vi.spyOn(boardsApi, 'posts').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 10 });
+    const like = vi.spyOn(boardsApi, 'likePost').mockResolvedValue({ liked: true, likeCount: 3 });
+    mount(h(BoardPage));
+    const button = await screen.findByRole('button', { name: '点赞 · 2' });
+    fireEvent.click(button);
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
+    expect(button.textContent).toContain('已赞 · 3');
+    expect(like).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
+  });
+  it('删除成功后等待卡片淡出再移除帖子缓存，动画期间不重复删除', async () => {
+    const remove = vi.spyOn(boardsApi, 'removePost').mockResolvedValue(undefined);
+    let finish!: () => void;
+    const animate = vi.fn(() => ({ finished: new Promise<void>((resolve) => { finish = resolve; }) }));
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
+    const cardRef = createRef<HTMLElement>();
+    const client = mount(h('article', { ref: cardRef }, h(PostDeleteButton, { post, backTo: '/boards/b1', cardRef })), '/posts/p1');
+    fireEvent.click(screen.getByRole('button', { name: '删除帖子' }));
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child')!);
+    await waitFor(() => expect(animate).toHaveBeenCalledWith([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.98)' }], { duration: 160, easing: 'ease-out', fill: 'forwards' }));
+    expect(client.getQueryData(['post', 'p1'])).toBeDefined();
+    expect(remove).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(client.getQueryData(['post', 'p1'])).toBeUndefined());
+  });
+  it('收藏失败时回滚状态，等待期间防止重复提交', async () => {
+    let reject!: (error: Error) => void;
+    const add = vi.spyOn(boardsApi, 'addFavorite').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+    const client = mount(h(FavoriteButton, { post }));
+    const button = screen.getByRole('button', { name: /^收藏 ·/ });
+    fireEvent.click(button);
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(true);
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoriteCount).toBe(1);
+    fireEvent.click(button);
+    expect(add).toHaveBeenCalledTimes(1);
+    reject(new Error('收藏失败'));
+    await screen.findByText('收藏失败');
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoriteCount).toBe(0);
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(false);
+  });
+  it('已收藏可取消，收藏操作不会改变点赞状态', async () => {
+    const remove = vi.spyOn(boardsApi, 'removeFavorite').mockResolvedValue({ favorited: false, favoriteCount: 0 });
+    const client = mount(h(FavoriteButton, { post: { ...post, favoritedByMe: true } }));
+    client.setQueryData(['post', 'p1'], { post: { ...post, favoritedByMe: true, likedByMe: true }, comments: [] });
+    fireEvent.click(screen.getByRole('button', { name: /^已收藏 ·/ }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('p1'));
+    await waitFor(() => expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.favoritedByMe).toBe(false));
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.likedByMe).toBe(true);
+  });
+  it('我的收藏分页，取消末页最后一条后返回有效页码', async () => {
+    let removed = false;
+    const list = vi.spyOn(boardsApi, 'favorites').mockImplementation(async (page) => ({
+      items: page === 2 && removed ? [] : [{ ...post, id: page === 2 ? 'p2' : 'p1', title: `收藏页${page}`, favoritedByMe: true }],
+      total: removed ? 10 : 11, page, pageSize: 10,
+    }));
+    vi.spyOn(boardsApi, 'removeFavorite').mockImplementation(async () => { removed = true; return { favorited: false, favoriteCount: 0 }; });
+    mount(h(FavoritesPage));
+    await screen.findByText('收藏页1');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await screen.findByText('收藏页2');
+    expect(screen.queryByText('收藏页1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^已收藏 ·/ }));
+    await screen.findByText('收藏页1');
+    expect(list).toHaveBeenCalledWith(1, expect.any(AbortSignal));
+    await waitFor(() => expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true));
+  });
+  it('他人的帖子和评论不显示删除按钮，即使昵称相同', () => {
+    mount(h('div', null, h(PostDeleteButton, { post: { ...post, authorId: 'u2' }, backTo: '/boards/b1' }), h(CommentActions, { comment: { ...comment, authorId: 'u2' }, post, onNotice: vi.fn() })));
+    expect(screen.queryByRole('button', { name: '删除帖子' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '删除评论' })).toBeNull();
+  });
+  it('取消删除不发请求，确认删除评论后更新列表与回复数', async () => {
+    const remove = vi.spyOn(boardsApi, 'deleteComment').mockResolvedValue(undefined);
+    const client = mount(h(CommentActions, { comment, post, onNotice: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: '删除评论' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '删除评论' }));
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child')!);
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('c1'));
+    await waitFor(() => expect(client.getQueryData<{ comments: unknown[] }>(['post', 'p1'])?.comments).toEqual([]));
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.replyCount).toBe(1);
+  });
+  it('AI 举报提交后禁用点踩和举报，并保存反馈状态', async () => {
+    const feedback = vi.spyOn(genieApi, 'commentFeedback').mockResolvedValue(undefined);
+    const ai = { ...comment, authorId: null, isAIAnswer: true };
+    const client = mount(h(CommentActions, { comment: ai, post, onNotice: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: '举报' }));
+    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
+    await waitFor(() => expect(feedback).toHaveBeenCalledWith('c1', 'Report'));
+    await waitFor(() => expect(client.getQueryData<{ comments: CommentResponse[] }>(['post', 'p1'])?.comments[0].feedbackSubmitted).toBe(true));
+  });
+  it('刷新后已反馈的回答禁用两个反馈按钮，引导评论没有反馈按钮', () => {
+    mount(h('div', null,
+      h(CommentActions, { comment: { ...comment, isAIAnswer: true, feedbackSubmitted: true }, post, onNotice: vi.fn() }),
+      h(CommentActions, { comment: { ...comment, id: 'guidance', isAIAnswer: true, isGenieGuidance: true }, post, onNotice: vi.fn() })));
+    expect(screen.getByRole('button', { name: '已反馈' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getAllByRole('button', { name: '举报' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '举报' }).hasAttribute('disabled')).toBe(true);
+  });
+});
+describe('免打扰设置', () => {
+  it('从接口加载并保存跨午夜时段，保留分钟', async () => {
+    vi.spyOn(remindersApi, 'getSettings').mockResolvedValue(settings);
+    const save = vi.spyOn(remindersApi, 'updateSettings').mockImplementation(async (payload) => payload);
+    mount(h(SettingsTab));
+    const start = await screen.findByLabelText('开始时间');
+    fireEvent.change(start, { target: { value: '22:45' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await screen.findByText('提醒设置已保存');
+    expect(save).toHaveBeenCalledWith({ ...settings, quietHoursStartHour: 22, quietHoursStartMinute: 45 });
+  });
+  it('拒绝相同时段，保存失败恢复已保存值', async () => {
+    vi.spyOn(remindersApi, 'getSettings').mockResolvedValue(settings);
+    const save = vi.spyOn(remindersApi, 'updateSettings').mockRejectedValue(new Error('保存失败'));
+    mount(h(SettingsTab));
+    const start = await screen.findByLabelText('开始时间');
+    fireEvent.change(start, { target: { value: '07:30' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await screen.findByText('免打扰开始与结束时间不能相同');
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(start, { target: { value: '22:45' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await screen.findByText('保存失败');
+    expect((start as HTMLInputElement).value).toBe('23:15');
+  });
+});

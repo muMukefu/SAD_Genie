@@ -1,3 +1,4 @@
+import { normalizeSemester } from '../../shared/lib/weeks';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -17,7 +18,7 @@ export function CourseCreatePage() {
   const [code, setCode] = useState('');
   const [teacher, setTeacher] = useState('');
   const [academicYear, setAcademicYear] = useState('2026-2027');
-  const [semester, setSemester] = useState(SEMESTERS[0]);
+  const [semester, setSemester] = useState(normalizeSemester(SEMESTERS[0]));
   const [error, setError] = useState<unknown>(null);
 
   const mutation = useMutation({
@@ -27,7 +28,7 @@ export function CourseCreatePage() {
         code: code.trim() || null,
         teacher: teacher.trim() || null,
         academicYear: academicYear.trim(),
-        semester,
+        semester: normalizeSemester(semester),
       }),
     onSuccess: async (course) => {
       await queryClient.invalidateQueries({ queryKey: ['courses'] });
@@ -92,7 +93,7 @@ export function CourseCreatePage() {
               onChange={(event) => setSemester(event.target.value)}
             >
               {SEMESTERS.map((item) => (
-                <option key={item} value={item}>
+                <option key={item} value={normalizeSemester(item)}>
                   {item}
                 </option>
               ))}

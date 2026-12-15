@@ -1,12 +1,15 @@
 import { api } from './client';
 import type {
   ReminderDeliveryResponse,
+  ReminderSettings,
   ReminderRuleItem,
   ReminderRuleResponse,
   TodoType,
 } from './types';
 
 export const remindersApi = {
+  getSettings: (signal?: AbortSignal) => api.get<ReminderSettings>('/reminders/settings', undefined, signal),
+  updateSettings: (payload: ReminderSettings) => api.put<ReminderSettings>('/reminders/settings', payload),
   pending: (signal?: AbortSignal) => api.get<ReminderDeliveryResponse[]>('/reminders/pending', undefined, signal),
   triggered: (deliveryId: string) => api.post<void>(`/reminders/${deliveryId}/triggered`),
   snooze: (deliveryId: string, snoozeMinutes: number) =>

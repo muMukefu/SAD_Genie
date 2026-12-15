@@ -372,6 +372,19 @@ dotnet test
 >
 > **提醒设置（免打扰）契约**：`GET` / `PUT` `/api/reminders/settings` 均使用对象 `{ "quietHoursEnabled": bool, "quietHoursStartHour": int, "quietHoursStartMinute": int, "quietHoursEndHour": int, "quietHoursEndMinute": int }`（默认 `22:00–06:00`）。小时取值 0～23、分钟取值 0～59，开始与结束不能相同；结束时间早于开始时间表示跨午夜窗口。落在窗口内的提醒计划会**顺延到窗口结束**（不丢弃）；规则上的 `RespectQuietHours=false` 时该条规则不参与顺延。时区由服务端按 +08:00 解释，不出现在接口中。
 
+#### 3.5.1 提醒渠道与课前提醒（2026-12-14）
+
+`GET/PUT /api/reminders/settings` 新增：
+
+- `inAppRemindersEnabled`、`localNotificationsEnabled`：页面内和浏览器通知开关。旧账号默认true；Push/邮件传输服务未实现。
+- `classRemindersEnabled`：默认false；`reminderAcademicYear`、`reminderSemester`选择课程学期。
+- `firstWeekMonday`：ISO日期，必须为第一教学周周一；启用时必填。
+- `classReminderOffsetMinutes`：0–1440，默认15；`classReminderChannel`为InApp或LocalNotification。
+
+待发送与历史响应扩展 `kind`（Todo/Class）、`courseOfferingId`、`classStartTime`。Class类型的`eventId`为排课ID，前端应使用courseOfferingId进入课程，不应跳到待办详情。
+
+原有triggered和snooze端点同时处理课程和待办记录，均校验当前账号。课程推迟时间必须早于上课时间。课程记录存于ClassReminderDeliveries，以ScheduleId/UserId/ClassStartTime/Channel唯一；后台扫描与待发送查询同步未来两周计划，遵守当前学期、确认状态、活跃选课、周次与免打扰。已触发记录不重复创建。
+
 ### 3.6 论坛 `/api/boards` & `/api/posts`
 
 | 方法 | 路径 | 说明 | 状态 |
@@ -395,6 +408,22 @@ dotnet test
 | GET | `/api/admin/review-queue?page=&pageSize=` | 待复核 AI 回答列表（仅 `IsAIAnswer && ReviewStatus=Pending`），含置信度、负反馈数、所属帖子/课程、首条反馈时间，分页 | ✅ |
 | POST | `/api/admin/reviews/{commentId}/pass` | 复核通过：恢复可见（`IsHidden=false`），标记 `Passed` | ✅ |
 | POST | `/api/admin/reviews/{commentId}/reject` | 复核驳回：软删除（`IsHidden=true` + `Rejected`，保留负样本） | ✅ |
+
+#### 3.6.1 帖子收藏（2026-12-14）
+
+收藏与点赞分别保存。所有接口需登录，仅能操作当前账号的收藏；收藏课程帖子需已加入该课程。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| PUT | `/api/posts/{postId}/favorite` | 收藏，重复请求不新增记录，返回 `{ favorited, favoriteCount }` |
+| DELETE | `/api/posts/{postId}/favorite` | 取消收藏，重复请求不改变状态，返回 `{ favorited, favoriteCount }` |
+| GET | `/api/posts/favorites?page=1&pageSize=10` | 我的收藏，返回 `{ items, total, page, pageSize }`，按收藏时间倒序 |
+
+帖子列表、搜索、收藏列表与详情的 PostResponse 包含 `favoritedByMe`（当前账号是否已收藏）及 `favoriteCount`（所有账号的收藏总数）。
+
+新增 `PostFavorites` 表：`UserId`、`PostId` 为联合主键，`CreatedAt` 为 UTC 收藏时间；UserId 与 PostId 均有外键级联删除。收藏列表只返回当前仍有课程访问权限的帖子。取消收藏不改变点赞状态。
+
+数据库升级使用 `AddPostFavorites` 迁移；Development 环境启动时自动应用。
 
 ### 3.7 Genie `/api/genie`
 

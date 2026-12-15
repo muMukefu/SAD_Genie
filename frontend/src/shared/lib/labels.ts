@@ -57,8 +57,8 @@ export const ZONE_LABELS: Record<PostZone, string> = {
 };
 
 export const REMINDER_CHANNEL_LABELS: Record<ReminderChannel, string> = {
-  LocalNotification: '本地通知',
-  Push: '推送',
+  LocalNotification: '浏览器通知',
+  Push: '离线推送（未接入）',
   InApp: '站内提醒',
 };
 

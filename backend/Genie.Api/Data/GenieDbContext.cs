@@ -15,9 +15,11 @@ public class GenieDbContext : DbContext
     public DbSet<Todo> Todos => Set<Todo>();
     public DbSet<EventSubscription> EventSubscriptions => Set<EventSubscription>();
     public DbSet<ReminderRule> ReminderRules => Set<ReminderRule>();
+    public DbSet<ClassReminderDelivery> ClassReminderDeliveries => Set<ClassReminderDelivery>();
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
     public DbSet<CourseBoard> CourseBoards => Set<CourseBoard>();
     public DbSet<Post> Posts => Set<Post>();
+    public DbSet<PostFavorite> PostFavorites => Set<PostFavorite>();
     public DbSet<PostLike> PostLikes => Set<PostLike>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
@@ -30,6 +32,10 @@ public class GenieDbContext : DbContext
     {
         modelBuilder.Entity<User>(entity =>
         {
+            entity.Property(user => user.InAppRemindersEnabled).HasDefaultValue(true).HasSentinel(true);
+            entity.Property(user => user.LocalNotificationsEnabled).HasDefaultValue(true).HasSentinel(true);
+            entity.Property(user => user.ClassReminderOffsetMinutes).HasDefaultValue(15);
+            entity.Property(user => user.ClassReminderChannel).HasDefaultValue(ReminderChannel.InApp).HasSentinel(ReminderChannel.InApp);
             entity.HasIndex(user => user.Email).IsUnique();
             entity.HasIndex(user => user.StudentId).IsUnique().HasFilter("StudentId IS NOT NULL");
         });
@@ -125,6 +131,13 @@ public class GenieDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
+        modelBuilder.Entity<ClassReminderDelivery>(entity =>
+        {
+            entity.HasIndex(item => new { item.ScheduleId, item.UserId, item.ClassStartTime, item.Channel }).IsUnique();
+            entity.HasOne(item => item.Schedule).WithMany().HasForeignKey(item => item.ScheduleId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<CourseBoard>(entity =>
         {
             entity.HasIndex(board => board.CourseOfferingId).IsUnique();
@@ -154,6 +167,16 @@ public class GenieDbContext : DbContext
             entity.HasOne(like => like.Post)
                 .WithMany(post => post.Likes)
                 .HasForeignKey(like => like.PostId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PostFavorite>(entity =>
+        {
+            entity.HasKey(item => new { item.UserId, item.PostId });
+            entity.HasIndex(item => item.PostId);
+            entity.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.Post).WithMany().HasForeignKey(item => item.PostId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

@@ -40,6 +40,7 @@ public class ReminderPlanner : IReminderPlanner
             return;
         }
 
+        var user = await _db.Users.AsNoTracking().SingleAsync(item => item.Id == userId, cancellationToken);
         var configuredRules = await _db.ReminderRules
             .Where(rule => rule.UserId == userId && rule.Type == campusEvent.Type && rule.Enabled)
             .ToListAsync(cancellationToken);
@@ -53,7 +54,7 @@ public class ReminderPlanner : IReminderPlanner
             : DefaultOffsets(campusEvent.Type)
                 .Select(offset => (
                     OffsetMinutes: offset,
-                    Channel: ReminderChannel.LocalNotification,
+                    Channel: user.LocalNotificationsEnabled ? ReminderChannel.LocalNotification : ReminderChannel.InApp,
                     RuleId: (Guid?)null,
                     RespectQuietHours: true));
 
@@ -62,6 +63,7 @@ public class ReminderPlanner : IReminderPlanner
 
         foreach (var plan in plans)
         {
+            if (!ReminderPolicy.IsEnabled(user, plan.Channel)) continue;
             var scheduledTime = anchor.Value.AddMinutes(-plan.OffsetMinutes);
             if (plan.RespectQuietHours && quietHours is not null)
                 scheduledTime = ShiftOutOfQuietHours(scheduledTime, quietHours);
