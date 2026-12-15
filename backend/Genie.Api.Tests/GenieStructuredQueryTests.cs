@@ -1,9 +1,11 @@
 using Genie.Api.Data;
+using Genie.Api.DTOs.Courses;
 using Genie.Api.DTOs.Events;
 using Genie.Api.Enums;
 using Genie.Api.Models;
 using Genie.Api.Services;
 using Genie.Api.Services.Genie;
+using Genie.Api.Services.Ics;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -281,5 +283,362 @@ public class GenieStructuredQueryTests
     public void Classifier_RoutesEnglishPhrasesToStructuredIntents(string question, GenieIntent expected)
     {
         Assert.Equal(expected, new RuleBasedGenieIntentClassifier().Classify(question));
+    }
+
+    // 15) 口语化课表问法：时间短语 + "课"（回归：这些问法曾全部落入 Unknown 被拒答）
+    [Theory]
+    [InlineData("明天有啥课", GenieIntent.NextClass)]
+    [InlineData("明天有课吗", GenieIntent.NextClass)]
+    [InlineData("明天几节课", GenieIntent.NextClass)]
+    [InlineData("明天课程安排", GenieIntent.NextClass)]
+    [InlineData("明天的课", GenieIntent.NextClass)]
+    [InlineData("明天上课吗", GenieIntent.NextClass)]
+    public void Classifier_RoutesColloquialTimetableQuestions(string question, GenieIntent expected)
+    {
+        Assert.Equal(expected, new RuleBasedGenieIntentClassifier().Classify(question));
+    }
+
+    // 16) 课程简称能命中，且不会把其它科目的考试混进来
+    [Fact]
+    public async Task ExamQuery_AbbreviationMatchesOnlyThatCourse()
+    {
+        var (db, genie, user, mathCourse) = CreateUserWithCourse("高等数学");
+        var other = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
+        await CreateExamAsync(db, user.Id, mathCourse, "数学期末考试", DateTimeOffset.UtcNow.AddDays(10));
+        await CreateExamAsync(db, user.Id, other, "数据库期末考试", DateTimeOffset.UtcNow.AddDays(10));
+
+        var response = await genie.QueryAsync(user.Id, "高数考试什么时候", TZ_CN, CancellationToken.None);
+
+        Assert.Equal(GenieIntent.ExamQuery, response.Intent);
+        Assert.Contains("数学期末考试", response.Answer);
+        Assert.DoesNotContain("数据库期末考试", response.Answer);
+    }
+
+    // 17) 没提课程名时反问，而不是把全部课程的考试混在一起回答
+    [Fact]
+    public async Task ExamQuery_WithoutCourseName_AsksWhichCourse()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        await CreateExamAsync(db, user.Id, course, "期末考试", DateTimeOffset.UtcNow.AddDays(10));
+
+        var response = await genie.QueryAsync(user.Id, "考试什么时候", TZ_CN, CancellationToken.None);
+
+        Assert.Contains("你想查哪门课的考试", response.Answer);
+        Assert.Contains("《数据库系统》", response.Answer);
+        Assert.DoesNotContain("期末考试：", response.Answer);
+    }
+
+    // 18) 整周课表要覆盖整周，不能只查范围首日（回归：这周/下周只返回周一）
+    [Fact]
+    public async Task WeekQuestion_CoversEveryWeekday()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        db.CourseSchedules.AddRange(
+            new CourseSchedule
+            {
+                CourseOfferingId = course.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+                StartWeek = 1, EndWeek = 16, Classroom = "A101"
+            },
+            new CourseSchedule
+            {
+                CourseOfferingId = course.Id, DayOfWeek = 3, StartPeriod = 3, EndPeriod = 4,
+                StartWeek = 1, EndWeek = 16, Classroom = "B202"
+            });
+        await db.SaveChangesAsync();
+
+        var response = await genie.QueryAsync(user.Id, "这周有什么课", TZ_CN, CancellationToken.None);
+
+        Assert.Equal(GenieIntent.NextClass, response.Intent);
+        Assert.Contains("周一", response.Answer);
+        Assert.Contains("周三", response.Answer);
+        var nextWeek = await genie.QueryAsync(user.Id, "下周有什么课", TZ_CN, CancellationToken.None);
+        Assert.Contains("周一", nextWeek.Answer);
+        Assert.Contains("周三", nextWeek.Answer);
+    }
+
+    // 19) 退课类问题不应被"时间 + 课"规则当成查课表
+    [Fact]
+    public async Task DropCourseQuestion_IsNotTimetable()
+    {
+        var (_, genie, user, _) = CreateUserWithCourse("数据库系统");
+
+        var response = await genie.QueryAsync(user.Id, "明天可以退课吗", TZ_CN, CancellationToken.None);
+
+        Assert.Equal(GenieIntent.Unknown, response.Intent);
+        Assert.Equal(GenieAnswerType.Refused, response.AnswerType);
+    }
+
+    // 20) 同时存在《高等数学A》《高等数学B》时，输入全名应只命中一门
+    [Fact]
+    public async Task ExamQuery_FullName_ResolvesAmbiguity()
+    {
+        var (db, genie, user, courseA) = CreateUserWithCourse("高等数学A");
+        var courseB = await TestDb.CreateCourseAsync(db, user.Id, "高等数学B");
+        await CreateExamAsync(db, user.Id, courseA, "数学A期末考试", DateTimeOffset.UtcNow.AddDays(10));
+        await CreateExamAsync(db, user.Id, courseB, "数学B期末考试", DateTimeOffset.UtcNow.AddDays(10));
+
+        var response = await genie.QueryAsync(user.Id, "高等数学A考试什么时候", TZ_CN, CancellationToken.None);
+
+        Assert.Contains("数学A期末考试", response.Answer);
+        Assert.DoesNotContain("数学B期末考试", response.Answer);
+    }
+
+    // 21) 点名了课程但没匹配上时，DDL 不能退化成全部课程
+    [Fact]
+    public async Task DdlQuery_UnmatchedCourse_AsksWhichCourse()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var events = new TodoService(db, new ReminderPlanner(db));
+        await events.CreateAsync(user.Id, new CreateTodoRequest
+        {
+            Type = TodoType.Assignment, Scope = EventScope.Course, Title = "数据库作业",
+            DueTime = DateTimeOffset.UtcNow.AddDays(2), CourseOfferingId = course.Id
+        }, CancellationToken.None);
+
+        var response = await genie.QueryAsync(user.Id, "操作系统的DDL什么时候", TZ_CN, CancellationToken.None);
+
+        Assert.Contains("你想查哪门课的作业", response.Answer);
+        Assert.DoesNotContain("数据库作业", response.Answer);
+    }
+
+    // 22) "大后天"按请求时区计算日界，不受服务器时区影响
+    [Fact]
+    public async Task DdlAfterTomorrow_UsesRequestTimeZone()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var requestedOffset = TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow) == TimeSpan.FromHours(8) ? 0 : TZ_CN;
+        var offset = TimeSpan.FromMinutes(requestedOffset);
+        var localNow = DateTimeOffset.UtcNow.ToOffset(offset);
+        var today = new DateTimeOffset(localNow.Year, localNow.Month, localNow.Day, 0, 0, 0, offset);
+        var inWindow = today.AddDays(3);
+        var closingMinute = today.AddDays(4).AddMinutes(-1);
+        var outWindow = inWindow.AddMinutes(-1);
+
+        var events = new TodoService(db, new ReminderPlanner(db));
+        await events.CreateAsync(user.Id, new CreateTodoRequest
+        {
+            Type = TodoType.Assignment, Scope = EventScope.Course, Title = "目标日作业",
+            DueTime = inWindow, CourseOfferingId = course.Id
+        }, CancellationToken.None);
+        await events.CreateAsync(user.Id, new CreateTodoRequest
+        {
+            Type = TodoType.Assignment, Scope = EventScope.Course, Title = "前一日作业",
+            DueTime = outWindow, CourseOfferingId = course.Id
+        }, CancellationToken.None);
+        await events.CreateAsync(user.Id, new CreateTodoRequest
+        {
+            Type = TodoType.Assignment, Scope = EventScope.Course, Title = "目标日末尾作业",
+            DueTime = closingMinute, CourseOfferingId = course.Id
+        }, CancellationToken.None);
+
+        var response = await genie.QueryAsync(user.Id, "大后天有什么作业", requestedOffset, CancellationToken.None);
+
+        Assert.Contains("目标日作业", response.Answer);
+        Assert.Contains("目标日末尾作业", response.Answer);
+        Assert.DoesNotContain("前一日作业", response.Answer);
+    }
+
+    [Fact]
+    public async Task ExamQuery_ResolvesEachMentionAndDiscardsOverlappingAliases()
+    {
+        var (db, genie, user, discreteA) = CreateUserWithCourse("离散数学A");
+        var discreteB = await TestDb.CreateCourseAsync(db, user.Id, "离散数学B");
+        var database = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
+        database.Code = "CS210";
+        await db.SaveChangesAsync();
+        var date = DateTimeOffset.UtcNow.AddDays(5);
+        await CreateExamAsync(db, user.Id, discreteA, "A卷", date);
+        await CreateExamAsync(db, user.Id, discreteB, "B卷", date);
+        await CreateExamAsync(db, user.Id, database, "数据库考试卷", date);
+
+        foreach (var query in new[] { "离散数学A和数据库考试什么时候", "离散A和CS210考试什么时候" })
+        {
+            var response = await genie.QueryAsync(user.Id, query, TZ_CN, CancellationToken.None);
+            Assert.Contains("A卷", response.Answer);
+            Assert.Contains("数据库考试卷", response.Answer);
+            Assert.DoesNotContain("B卷", response.Answer);
+        }
+        var ambiguous = await genie.QueryAsync(user.Id, "离散考试什么时候", TZ_CN, CancellationToken.None);
+        Assert.Contains("可能对应多门课", ambiguous.Answer);
+    }
+
+    [Fact]
+    public async Task DdlQuery_UsesMultipleDatesAndCourseMentionsInEitherOrder()
+    {
+        var (db, genie, user, database) = CreateUserWithCourse("数据库系统");
+        var math = await TestDb.CreateCourseAsync(db, user.Id, "高等数学");
+        var other = await TestDb.CreateCourseAsync(db, user.Id, "大学英语");
+        var todo = new TodoService(db, new ReminderPlanner(db));
+        var date = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.FromHours(8));
+        foreach (var (course, title, due) in new[]
+                 {
+                     (database, "库作业", date), (math, "数学作业", date.AddDays(2)),
+                     (database, "中间日作业", date.AddDays(1)), (other, "英语作业", date),
+                     (database, "另一日的库作业", date.AddDays(2)), (math, "另一日的数学作业", date)
+                 })
+            await todo.CreateAsync(user.Id, TestDb.CourseEventRequest(TodoType.Assignment, title, course.Id, dueTime: due),
+                CancellationToken.None);
+
+        var response = await genie.QueryAsync(user.Id, "2026-12-18和2026-12-20有什么DDL，数据库和高数的", TZ_CN, CancellationToken.None);
+        Assert.Contains("库作业", response.Answer);
+        Assert.Contains("数学作业", response.Answer);
+        Assert.DoesNotContain("英语作业", response.Answer);
+        Assert.DoesNotContain("中间日作业", response.Answer);
+        var paired = await genie.QueryAsync(user.Id, "2026-12-18的数据库和2026-12-20的高数分别有什么作业", TZ_CN, CancellationToken.None);
+        Assert.Contains("库作业", paired.Answer);
+        Assert.Contains("数学作业", paired.Answer);
+        Assert.DoesNotContain("另一日的", paired.Answer);
+        var global = await genie.QueryAsync(user.Id, "2026-12-18有什么作业", TZ_CN, CancellationToken.None);
+        Assert.Contains("英语作业", global.Answer);
+        var range = await genie.QueryAsync(user.Id, "2026-12-18到2026-12-20数据库系统DDL", TZ_CN, CancellationToken.None);
+        Assert.Contains("中间日作业", range.Answer);
+        Assert.DoesNotContain("英语作业", range.Answer);
+        var unknown = await genie.QueryAsync(user.Id, "2026-12-18的DDL什么时候截止，操作系统那门课的", TZ_CN, CancellationToken.None);
+        Assert.Contains("你想查哪门课的作业", unknown.Answer);
+        Assert.DoesNotContain("库作业", unknown.Answer);
+    }
+
+    [Theory]
+    [InlineData("周五有什么作业")]
+    [InlineData("明日有什么作业")]
+    public async Task DdlQuery_DoesNotTreatDateAsCourse(string question)
+    {
+        var (_, genie, user, _) = CreateUserWithCourse("数据库系统");
+        var response = await genie.QueryAsync(user.Id, question, TZ_CN, CancellationToken.None);
+        Assert.Contains("没有截止的作业", response.Answer);
+    }
+
+    [Fact]
+    public async Task Ddl_PunctuationPreservesCourseDatePairs()
+    {
+        var (db, genie, user, math) = CreateUserWithCourse("高等数学");
+        var database = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
+        var todo = new TodoService(db, new ReminderPlanner(db));
+        var today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(TZ_CN));
+        foreach (var course in new[] { math, database })
+        foreach (var day in new[] { 1, 2 })
+            await todo.CreateAsync(user.Id, TestDb.CourseEventRequest(TodoType.Assignment,
+                course.Name + day, course.Id, dueTime: today.AddDays(day)), CancellationToken.None);
+
+        var reply = await genie.QueryAsync(user.Id, "明天高数和后天数据库，分别有什么作业", TZ_CN, default);
+        Assert.Contains("高等数学1", reply.Answer);
+        Assert.Contains("数据库系统2", reply.Answer);
+        Assert.DoesNotContain("高等数学2", reply.Answer);
+        Assert.DoesNotContain("数据库系统1", reply.Answer);
+    }
+
+    [Fact]
+    public async Task Ddl_WeekdayListInheritsNextWeek()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var todo = new TodoService(db, new ReminderPlanner(db));
+        var monday = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(TZ_CN)).AddDays(8 - TodayWeekdayCn());
+        foreach (var day in new[] { -3, 2, 3, 4 })
+            await todo.CreateAsync(user.Id, TestDb.CourseEventRequest(TodoType.Assignment,
+                $"任务{day}", course.Id, dueTime: monday.AddDays(day)), default);
+
+        var reply = await genie.QueryAsync(user.Id, "下周三和周五有什么作业", TZ_CN, default);
+        Assert.Contains("任务2", reply.Answer);
+        Assert.Contains("任务4", reply.Answer);
+        Assert.DoesNotContain("任务-3", reply.Answer);
+        Assert.DoesNotContain("任务3", reply.Answer);
+    }
+
+    [Theory]
+    [InlineData("明天操作系统有课吗")]
+    [InlineData("明天和后天有什么课")]
+    public async Task Timetable_RespectsNamedCourseAndAllDays(string question)
+    {
+        var (db, genie, user, math) = CreateUserWithCourse("高等数学");
+        for (var day = 1; day <= 3; day++)
+            db.CourseSchedules.Add(new CourseSchedule
+            {
+                CourseOfferingId = math.Id, DayOfWeek = (TodayWeekdayCn() - 1 + day) % 7 + 1,
+                StartWeek = 1, EndWeek = 16, StartPeriod = 1, EndPeriod = 2, Classroom = $"教室{day}"
+            });
+        await db.SaveChangesAsync();
+        var reply = await genie.QueryAsync(user.Id, question, TZ_CN, default);
+        if (question.Contains("操作系统"))
+        {
+            Assert.Contains("未匹配", reply.Answer);
+            Assert.DoesNotContain("教室1", reply.Answer);
+            return;
+        }
+        Assert.Contains("教室1", reply.Answer);
+        Assert.Contains("教室2", reply.Answer);
+        Assert.DoesNotContain("教室3", reply.Answer);
+    }
+
+    [Fact]
+    public async Task Ddl_AdjacentCourseCodeDisambiguatesSameName()
+    {
+        var (db, genie, user, math) = CreateUserWithCourse("高等数学");
+        var old = await TestDb.CreateCourseAsync(db, user.Id, "高等数学");
+        math.Code = "MA102";
+        old.Code = "MA101";
+        old.AcademicYear = "2025-2026";
+        await db.SaveChangesAsync();
+        var todo = new TodoService(db, new ReminderPlanner(db));
+        foreach (var course in new[] { math, old })
+            await todo.CreateAsync(user.Id, TestDb.CourseEventRequest(TodoType.Assignment,
+                course.Code!, course.Id, dueTime: DateTimeOffset.UtcNow.AddDays(1)), default);
+        foreach (var question in new[] { "明天高等数学 MA102 有什么作业", "明天MA102高等数学有什么作业" })
+        {
+            var reply = await genie.QueryAsync(user.Id, question, TZ_CN, default);
+            Assert.Contains("MA102", reply.Answer);
+            Assert.DoesNotContain("MA101", reply.Answer);
+        }
+    }
+
+    [Fact]
+    public async Task Timetable_UsesImportedCalendarAndSupportsParityAndCustomWeeks()
+    {
+        var (db, genie, _) = GenieTestFactory.Create();
+        var user = await TestDb.CreateUserAsync(db, "calendar@test.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var import = new IcsImportConfirmRequest
+        {
+            Source = "ics",
+            Courses = new()
+            {
+                new IcsCourseDraft("数据库系统", null, null, "2026-2027", "1", new[]
+                {
+                    new IcsScheduleDraft(1, 1, 2, 1, 4, WeekPattern.Odd, null, "单周教室"),
+                    new IcsScheduleDraft(1, 1, 2, 1, 4, WeekPattern.Even, null, "双周教室"),
+                    new IcsScheduleDraft(3, 3, 4, 1, 4, WeekPattern.Custom, "3", "自定义周教室")
+                }, Array.Empty<string>())
+            }
+        };
+        await courses.ConfirmIcsImportAsync(user.Id, import, CancellationToken.None);
+        var unanchored = await genie.QueryAsync(user.Id, "2026-09-21有什么课", TZ_CN, CancellationToken.None);
+        Assert.Contains("缺少学期起始日期", unanchored.Answer);
+        Assert.Contains("第 1–4 周的单周", unanchored.Answer);
+        var explicitWeek = await genie.QueryAsync(user.Id, "第三教学周周一的课", TZ_CN, CancellationToken.None);
+        Assert.Contains("单周教室", explicitWeek.Answer);
+        Assert.DoesNotContain("双周教室", explicitWeek.Answer);
+
+        var enrollment = await db.Enrollments.SingleAsync(item => item.UserId == user.Id);
+        enrollment.Status = EnrollmentStatus.Archived;
+        await db.SaveChangesAsync();
+        import.FirstWeekMonday = new DateOnly(2026, 9, 7);
+        var imported = await courses.ConfirmIcsImportAsync(user.Id, import, CancellationToken.None);
+        Assert.Equal(1, imported.ImportedCount);
+        Assert.Single(await db.Enrollments.Where(enrollment => enrollment.UserId == user.Id).ToListAsync());
+        Assert.Equal(EnrollmentStatus.Active, enrollment.Status);
+
+        var third = await genie.QueryAsync(user.Id, "2026-09-21至2026-09-27有什么课", TZ_CN, CancellationToken.None);
+        Assert.Contains("单周教室", third.Answer);
+        Assert.Contains("自定义周教室", third.Answer);
+        Assert.DoesNotContain("双周教室", third.Answer);
+
+        var fourth = await genie.QueryAsync(user.Id, "第4教学周有什么课", TZ_CN, CancellationToken.None);
+        Assert.Contains("双周教室", fourth.Answer);
+        Assert.DoesNotContain("单周教室", fourth.Answer);
+        Assert.DoesNotContain("自定义周教室", fourth.Answer);
+        var afterTerm = await genie.QueryAsync(user.Id, "2026-10-05有什么课", TZ_CN, CancellationToken.None);
+        Assert.Contains("没有课", afterTerm.Answer);
+        var custom = await genie.QueryAsync(user.Id, "特殊周的课表", TZ_CN, CancellationToken.None);
+        Assert.Contains("自定义周教室", custom.Answer);
+        Assert.DoesNotContain("双周教室", custom.Answer);
     }
 }

@@ -811,6 +811,9 @@ public class CourseService : ICourseService
         var responses = new List<CourseResponse>();
         int imported = 0;
         var enrollmentSource = request.Source == "urp" ? EnrollmentSource.Urp : EnrollmentSource.ICS;
+        if (request.FirstWeekMonday is DateOnly monday
+            && (monday.DayOfWeek != DayOfWeek.Monday || monday > DateOnly.MaxValue.AddDays(-210)))
+            throw new DomainException("第一教学周的起始日期必须是有效的周一");
 
         // 同一批草稿里身份相同的先合并成一门课：EF 查询看不到尚未 SaveChanges 的新实体，
         // 逐条查库会把同一门课重复建成多条。
@@ -859,10 +862,9 @@ public class CourseService : ICourseService
                 _db.CourseBoards.Add(new CourseBoard { Name = course.Name, CourseOffering = course });
             }
 
-            var alreadyEnrolled = await _db.Enrollments.AnyAsync(e => e.UserId == userId
-                && e.CourseOfferingId == course.Id
-                && e.Status == EnrollmentStatus.Active, cancellationToken);
-            if (!alreadyEnrolled)
+            var enrollment = await _db.Enrollments.FirstOrDefaultAsync(e => e.UserId == userId
+                && e.CourseOfferingId == course.Id, cancellationToken);
+            if (enrollment is null)
             {
                 _db.Enrollments.Add(new Enrollment
                 {
@@ -871,6 +873,11 @@ public class CourseService : ICourseService
                     Status = EnrollmentStatus.Active,
                     Source = enrollmentSource
                 });
+            }
+            else if (enrollment.Status != EnrollmentStatus.Active)
+            {
+                enrollment.Status = EnrollmentStatus.Active;
+                enrollment.Source = enrollmentSource;
             }
 
             // 排课按「周几+节次+周次+周模式+教室」判定是否已存在：只补本次草稿里缺失的时间槽，
@@ -1006,7 +1013,7 @@ public class CourseService : ICourseService
     }
 
     /// <summary>某条排课在指定教学周是否生效（与前端 weeks.ts 的判定保持一致）。</summary>
-    private static bool IsActiveInWeek(int startWeek, int endWeek, WeekPattern pattern, string? customWeeks, int week)
+    internal static bool IsActiveInWeek(int startWeek, int endWeek, WeekPattern pattern, string? customWeeks, int week)
     {
         if (week < startWeek || week > endWeek) return false;
         switch (pattern)
@@ -1030,7 +1037,7 @@ public class CourseService : ICourseService
             schedule.CustomWeeks ?? string.Empty, schedule.Classroom ?? string.Empty);
 
     /// <summary>解析逗号/中文逗号/空白分隔的自定义周次，去重排序，忽略非法值（1-60）。</summary>
-    private static List<int> ParseCustomWeeks(string? value)
+    internal static List<int> ParseCustomWeeks(string? value)
     {
         var weeks = new HashSet<int>();
         if (!string.IsNullOrWhiteSpace(value))
