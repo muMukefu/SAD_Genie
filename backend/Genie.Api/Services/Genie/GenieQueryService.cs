@@ -127,16 +127,17 @@ public partial class GenieQueryService : IGenieQueryService
         var range = ParseTimeRange(question, tzOffsetMinutes);
         var courses = await _courseMatcher.MatchAsync(userId, question, cancellationToken);
 
-        var query = VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
+        var query = VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering).Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering)
             .Where(item => item.Type == TodoType.Exam && item.Status == TodoStatus.Published);
         if (courses.Count == 1)
         {
-            query = query.Where(item => item.CourseOfferingId == courses[0].Id);
+            query = query.Where(item => item.CourseOfferingId == courses[0].Id || (item.LinkedEnrollment != null && item.LinkedEnrollment.CourseOfferingId == courses[0].Id));
         }
         else if (courses.Count > 1)
         {
             var courseIds = courses.Select(course => course.Id).ToList();
-            query = query.Where(item => item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value));
+            query = query.Where(item => ((item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value)) ||
+                    (item.LinkedEnrollment != null && courseIds.Contains(item.LinkedEnrollment.CourseOfferingId))));
         }
 
         var exams = (await query.ToListAsync(cancellationToken))
@@ -162,7 +163,7 @@ public partial class GenieQueryService : IGenieQueryService
         var lines = displayed.Take(5).Select(item =>
         {
             var anchor = item.DueTime ?? item.StartTime;
-            var courseName = item.CourseOffering?.Name ?? "（课程未关联）";
+            var courseName = item.LinkedEnrollment?.DisplayName ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name ?? "（课程未关联）";
             var location = string.IsNullOrWhiteSpace(item.Location) ? "地点尚未确定" : item.Location;
             var suffix = anchor < DateTimeOffset.UtcNow ? "（已结束）" : string.Empty;
             return $"· 《{courseName}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{location}{suffix}";
@@ -185,7 +186,7 @@ public partial class GenieQueryService : IGenieQueryService
         var from = range.From ?? now;
         var to = range.To ?? now.AddDays(7);
 
-        var items = await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
+        var items = await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering).Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering)
             .Where(item => item.Status == TodoStatus.Published
                 && item.DueTime != null
                 && item.Type == TodoType.Assignment)
@@ -201,7 +202,7 @@ public partial class GenieQueryService : IGenieQueryService
 
         var lines = due.Take(5).Select(item =>
         {
-            var courseName = item.CourseOffering?.Name ?? "（课程未关联）";
+            var courseName = item.LinkedEnrollment?.DisplayName ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name ?? "（课程未关联）";
             return $"· 《{courseName}》{item.Title} 截止：{FormatTime(item.DueTime!.Value, tzOffsetMinutes)}";
         }).ToList();
 
@@ -266,9 +267,10 @@ public partial class GenieQueryService : IGenieQueryService
         var courseIds = courses.Select(course => course.Id).ToList();
         var now = DateTimeOffset.UtcNow;
 
-        var events = (await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering)
+        var events = (await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering).Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering)
             .Where(item => item.Status == TodoStatus.Published
-                && item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value))
+                && ((item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value)) ||
+                    (item.LinkedEnrollment != null && courseIds.Contains(item.LinkedEnrollment.CourseOfferingId))))
             .ToListAsync(cancellationToken))
             .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor && anchor >= now)
             .OrderBy(item => item.DueTime ?? item.StartTime)
@@ -280,17 +282,18 @@ public partial class GenieQueryService : IGenieQueryService
             .Select(item =>
             {
                 var anchor = item.DueTime ?? item.StartTime;
-                return $"· 《{item.CourseOffering?.Name}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{item.Location}";
+                return $"· 《{item.LinkedEnrollment?.DisplayName ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{item.Location}";
             })
             .ToList();
 
         var scheduleLines = await _db.CourseSchedules.AsNoTracking()
-            .Where(schedule => courseIds.Contains(schedule.CourseOfferingId))
+            .Where(schedule => schedule.Enrollment.UserId == userId && schedule.Enrollment.IsConfirmed
+                && schedule.Enrollment.Status == EnrollmentStatus.Active && courseIds.Contains(schedule.Enrollment.CourseOfferingId))
             .OrderBy(schedule => schedule.DayOfWeek).ThenBy(schedule => schedule.StartPeriod)
             .Take(3)
             .Select(schedule => new
             {
-                schedule.CourseOffering.Name,
+                Name = schedule.Enrollment.DisplayName ?? schedule.Enrollment.CourseOffering.Name,
                 schedule.DayOfWeek,
                 schedule.StartPeriod,
                 schedule.EndPeriod,
@@ -334,43 +337,27 @@ public partial class GenieQueryService : IGenieQueryService
         var range = ParseTimeRange(question, tzOffsetMinutes);
 
         // 周X → 直接使用该星期；今天/明天/后天 → 用范围首日推导；否则默认今天。
-        int targetDay;
         string dayLabel;
         if (range.Weekday is int weekday)
         {
-            targetDay = weekday;
             var weekdayDate = range.From is DateTimeOffset weekdayFrom ? weekdayFrom.ToOffset(offset).Date : now.Date;
             dayLabel = weekdayDate == now.Date ? "今天" : FormatWeekday(weekday);
         }
         else if (range.From is DateTimeOffset from)
         {
             var fromDate = from.ToOffset(offset).Date;
-            targetDay = ((int)fromDate.DayOfWeek + 6) % 7 + 1;
             dayLabel = fromDate == now.Date ? "今天"
                 : fromDate == now.Date.AddDays(1) ? "明天"
                 : fromDate == now.Date.AddDays(2) ? "后天"
-                : FormatWeekday(targetDay);
+                : FormatWeekday(((int)fromDate.DayOfWeek + 6) % 7 + 1);
         }
         else
         {
-            targetDay = ((int)now.DayOfWeek + 6) % 7 + 1;
             dayLabel = "今天";
         }
 
-        var schedules = await _db.CourseSchedules.AsNoTracking()
-            .Where(schedule => schedule.DayOfWeek == targetDay
-                && _db.Enrollments.Any(enrollment => enrollment.UserId == userId
-                    && enrollment.CourseOfferingId == schedule.CourseOfferingId
-                    && enrollment.Status == EnrollmentStatus.Active))
-            .OrderBy(schedule => schedule.StartPeriod)
-            .Select(schedule => new
-            {
-                schedule.CourseOffering.Name,
-                schedule.StartPeriod,
-                schedule.EndPeriod,
-                schedule.Classroom
-            })
-            .ToListAsync(cancellationToken);
+        var date = DateOnly.FromDateTime((range.From ?? now).ToOffset(offset).Date);
+        var schedules = await PersonalSchedule.OnDateAsync(_db, userId, date, cancellationToken);
 
         if (schedules.Count == 0)
             return QueryResult.Of(GenieAnswerType.Structured, $"{dayLabel}没有课。", null, Array.Empty<GenieAnswerSource>());
@@ -400,7 +387,7 @@ public partial class GenieQueryService : IGenieQueryService
             || (item.CourseOfferingId != null
                 && _db.Enrollments.Any(enrollment => enrollment.UserId == userId
                     && enrollment.CourseOfferingId == item.CourseOfferingId
-                    && enrollment.Status == EnrollmentStatus.Active)));
+                    && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active)));
     }
 
     private static IReadOnlyList<GenieAnswerSource> BuildSources(IEnumerable<Todo> events)

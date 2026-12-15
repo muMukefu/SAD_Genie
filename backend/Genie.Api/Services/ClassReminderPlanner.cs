@@ -23,19 +23,20 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
     {
         var user = await db.Users.SingleOrDefaultAsync(item => item.Id == userId, ct);
         if (user is null) return;
-        var existing = await db.ClassReminderDeliveries.Where(item => item.UserId == userId).ToListAsync(ct);
+        var existing = await db.ClassReminderDeliveries.IgnoreQueryFilters().Include(d => d.Schedule).ThenInclude(s => s.Enrollment).Where(item => item.UserId == userId).ToListAsync(ct);
         var expected = new HashSet<(Guid, DateTimeOffset, ReminderChannel)>();
         var now = Now;
-        if (user.ClassRemindersEnabled && user.FirstWeekMonday is { } monday
+        var calendar = await db.TermCalendars.AsNoTracking().FirstOrDefaultAsync(c =>
+            c.UserId == userId && c.AcademicYear == user.ReminderAcademicYear &&
+            c.Semester == user.ReminderSemester && c.FirstWeekMonday != default, ct);
+        if (user.ClassRemindersEnabled && (calendar?.FirstWeekMonday ?? user.FirstWeekMonday) is { } monday
             && ReminderPolicy.IsEnabled(user, user.ClassReminderChannel))
         {
-            var schedules = await db.CourseSchedules.AsNoTracking().Where(schedule =>
-                schedule.CourseOffering.Status == CourseStatus.Confirmed
-                && schedule.CourseOffering.AcademicYear == user.ReminderAcademicYear
-                && schedule.CourseOffering.Semester == user.ReminderSemester
-                && db.Enrollments.Any(enrollment => enrollment.UserId == userId
-                    && enrollment.CourseOfferingId == schedule.CourseOfferingId
-                    && enrollment.Status == EnrollmentStatus.Active)).ToListAsync(ct);
+            var schedules = await db.CourseSchedules.AsNoTracking().Include(s => s.Enrollment).Where(schedule =>
+                schedule.Enrollment.UserId == userId && schedule.Enrollment.IsConfirmed
+                && schedule.Enrollment.Status == EnrollmentStatus.Active
+                && schedule.Enrollment.CourseOffering.AcademicYear == user.ReminderAcademicYear
+                && schedule.Enrollment.CourseOffering.Semester == user.ReminderSemester).ToListAsync(ct);
             var offset = TimeSpan.FromMinutes(user.TimezoneOffsetMinutes);
             var today = DateOnly.FromDateTime(now.ToOffset(offset).DateTime);
             foreach (var schedule in schedules)
@@ -51,6 +52,9 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
                     var start = new DateTimeOffset(date.ToDateTime(period.Start), offset);
                     var planned = ReminderPolicy.ApplyQuietHours(user, start.AddMinutes(-user.ClassReminderOffsetMinutes));
                     if (planned > start) continue;
+                    if (existing.Any(d => d.Status == ReminderDeliveryStatus.Triggered &&
+                        d.Schedule.EnrollmentId == schedule.EnrollmentId && d.ClassStartTime == start &&
+                        d.Channel == user.ClassReminderChannel)) continue;
                     var key = (schedule.Id, start, user.ClassReminderChannel);
                     var row = existing.FirstOrDefault(item => (item.ScheduleId, item.ClassStartTime, item.Channel) == key);
                     if (start <= now)
@@ -82,7 +86,7 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
         await db.SaveChangesAsync(ct);
     }
 
-    private static bool ActiveInWeek(CourseSchedule schedule, int week) => week >= schedule.StartWeek && week <= schedule.EndWeek
+    internal static bool ActiveInWeek(CourseSchedule schedule, int week) => week >= schedule.StartWeek && week <= schedule.EndWeek
         && (schedule.WeekPattern switch
         {
             WeekPattern.Odd => week % 2 == 1,
@@ -93,13 +97,13 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
 
     public async Task<IReadOnlyList<ReminderDeliveryResponse>> ListAsync(Guid userId, bool history, CancellationToken ct)
     {
-        var rows = await db.ClassReminderDeliveries.AsNoTracking().Include(item => item.Schedule).ThenInclude(item => item.CourseOffering)
-            .Where(item => item.UserId == userId && (history
+        var rows = await db.ClassReminderDeliveries.IgnoreQueryFilters().AsNoTracking().Include(item => item.Schedule).ThenInclude(s => s.Enrollment).ThenInclude(e => e.CourseOffering)
+            .Where(item => item.UserId == userId && item.Schedule.Enrollment.UserId == userId && (history
                 ? item.Status == ReminderDeliveryStatus.Triggered || item.Status == ReminderDeliveryStatus.Failed
                 : item.Status == ReminderDeliveryStatus.Pending || item.Status == ReminderDeliveryStatus.Scheduled)).ToListAsync(ct);
         return rows.Select(item => new ReminderDeliveryResponse(item.Id, item.ScheduleId,
-            $"{item.Schedule.CourseOffering.Name} · 第{item.Schedule.StartPeriod}–{item.Schedule.EndPeriod}节 · {item.Schedule.Classroom ?? "教室待定"}",
+            $"{item.Schedule.Enrollment.DisplayName ?? item.Schedule.Enrollment.CourseOffering.Name} · 第{item.Schedule.StartPeriod}–{item.Schedule.EndPeriod}节 · {item.Schedule.Classroom ?? "教室待定"}",
             TodoType.Custom, item.Channel, item.ScheduledTime, item.Status)
-            { Kind = "Class", CourseOfferingId = item.Schedule.CourseOfferingId, ClassStartTime = item.ClassStartTime }).ToList();
+            { Kind = "Class", CourseOfferingId = item.Schedule.Enrollment.CourseOfferingId, ClassStartTime = item.ClassStartTime }).ToList();
     }
 }

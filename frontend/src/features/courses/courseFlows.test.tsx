@@ -7,6 +7,7 @@ import { coursesApi } from '../../api/courses';
 import { homeApi } from '../../api/home';
 import { CourseCreatePage } from './CourseCreatePage';
 import { CourseListPage } from './CourseListPage';
+import { TodoForm } from '../todos/TodoForm';
 import { HomePage } from '../home/HomePage';
 
 function mount(page: React.ReactElement) {
@@ -24,7 +25,9 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 
 it('建课必须有排课，拒绝重复时段，提交含所有排课的单个请求', async () => {
   const create = vi.spyOn(coursesApi, 'create').mockRejectedValue(new Error('测试结束'));
+  vi.spyOn(coursesApi, 'termVersion').mockResolvedValue(0);
   mount(<CourseCreatePage />);
+  fireEvent.change(screen.getByLabelText(/课程号/), { target: { value: '001' } });
   fireEvent.change(screen.getByLabelText(/课程名称/), { target: { value: '设计' } });
   expect(screen.getByText('创建课程').hasAttribute('disabled')).toBe(true);
   click('＋ 添加排课');
@@ -58,7 +61,7 @@ it('筛选后清空选择，批量退课仅提交当前选中的课程', async (
   expect(submit).not.toHaveBeenCalled();
   click('确认退课');
   await screen.findByText(/已退选 1 门课程/);
-  expect(submit.mock.calls[0][0]).toEqual(['2']);
+  expect(submit.mock.calls[0][0].map(c => c.id)).toEqual(['2']);
 });
 
 it('首页只有一个 Genie 入口，按范围和类型加载，缺校历时引导导入', async () => {
@@ -77,4 +80,26 @@ it('首页只有一个 Genie 入口，按范围和类型加载，缺校历时引
   fireEvent.change(await screen.findByLabelText('待办类型'), { target: { value: 'Exam' } });
   await waitFor(() => expect(agenda.mock.calls.map(([days, type]) => [days, type]))
     .toEqual([[1, ''], [3, ''], [7, ''], [7, 'Exam']]));
+});
+
+it('个人待办只显示本人已确认的课程，关闭关联后提交空键', async () => {
+  const base = { teacher: null, academicYear: '2026-2027', semester: '1', boardId: '' };
+  vi.spyOn(coursesApi, 'list').mockResolvedValue([
+    { ...base, id: '1', enrollmentId: 'own', status: 'Confirmed', name: '数学', code: '001' },
+    { ...base, id: '2', enrollmentId: 'pending', status: 'Pending', name: '英语', code: '002' },
+  ]);
+  const submit = vi.fn();
+  mount(<TodoForm submitLabel="保存" submitting={false} error={null} onSubmit={submit} onCancel={() => {}} />);
+  fireEvent.change(screen.getByLabelText(/标题/), {target: {value:'复习'}});
+  fireEvent.change(document.querySelector('input[type="datetime-local"]')!, {target: {value:'2030-01-01T10:00'}});
+  const toggle = screen.getByRole('checkbox', {name:'关联课程'});
+  fireEvent.click(toggle);
+  await screen.findByText('001 · 数学');
+  expect(screen.queryByText('002 · 英语')).toBeNull();
+  fireEvent.change(screen.getByLabelText(/选择课程/), {target: {value:'own'}});
+  click('保存');
+  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({scope:'Personal', linkedEnrollmentId:'own'}));
+  fireEvent.click(toggle);
+  click('保存');
+  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({linkedEnrollmentId:null}));
 });

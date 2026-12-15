@@ -33,6 +33,12 @@ export interface AuthResponse {
 }
 
 export interface CourseResponse {
+  enrollmentId?: string;
+  revision?: number;
+  scheduleRevision?: number;
+  linkedTodos?: string[];
+  officialName?: string;
+  officialTeacher?: string | null;
   id: string;
   name: string;
   code: string | null;
@@ -56,6 +62,7 @@ export interface CourseScheduleResponse {
 }
 
 export interface TodoResponse {
+  linkedEnrollmentId?: string | null;
   id: string;
   type: TodoType;
   scope: EventScope;
@@ -216,11 +223,8 @@ export interface CreateCoursePayload {
 }
 
 export interface UpdateCoursePayload {
-  name?: string;
-  code?: string | null;
-  teacher?: string | null;
-  academicYear?: string;
-  semester?: string;
+  displayName?: string | null;
+  teacherNote?: string | null;
 }
 
 export interface IcsScheduleDraft {
@@ -247,6 +251,7 @@ export interface IcsCourseDraft {
 }
 
 export interface IcsImportPreviewResponse {
+  token?: string;
   source: string;
   academicYear: string;
   semester: string;
@@ -278,6 +283,7 @@ export interface ImportHistoryItem {
 }
 
 export interface TodoPayload {
+  linkedEnrollmentId?: string | null;
   type: TodoType;
   scope: EventScope;
   title: string;

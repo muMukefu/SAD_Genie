@@ -20,9 +20,18 @@ public class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        {
+            await WriteProblemAsync(context, 409, "版本冲突", "数据已更改，请刷新后重试");
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
+            when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 })
+        {
+            await WriteProblemAsync(context, 409, "重复数据", "数据已更改，请刷新后重试");
+        }
         catch (DomainException exception)
         {
-            await WriteProblemAsync(context, StatusCodes.Status400BadRequest, "请求无法处理", exception.Message);
+            await WriteProblemAsync(context, exception.Status, "请求无法处理", exception.Message);
         }
         catch (UnauthorizedAccessException exception)
         {

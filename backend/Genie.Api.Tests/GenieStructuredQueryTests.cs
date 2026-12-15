@@ -126,7 +126,7 @@ public class GenieStructuredQueryTests
         var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
         db.CourseSchedules.Add(new CourseSchedule
         {
-            CourseOfferingId = course.Id,
+            EnrollmentId = course.Enrollments.Single().Id,
             DayOfWeek = TodayWeekdayCn(),
             StartPeriod = 3,
             EndPeriod = 4,

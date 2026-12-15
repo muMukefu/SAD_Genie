@@ -170,7 +170,7 @@ public sealed class GenieAgentJob(
     private static IQueryable<Post> WithActiveAuthorEnrollment(GenieDbContext db, IQueryable<Post> posts) =>
         posts.Where(post => db.Enrollments.Any(enrollment => enrollment.UserId == post.AuthorId
             && enrollment.CourseOfferingId == post.Board.CourseOfferingId
-            && enrollment.Status == EnrollmentStatus.Active));
+            && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active));
 
     private async Task<(GeneratedAnswer? Answer, GenieAgentOutcome Outcome)> TryGenerateAsync(Guid postId,
         string prompt, RetrievedPost[] evidence, GenieAgentRun run, CancellationToken cancellationToken)

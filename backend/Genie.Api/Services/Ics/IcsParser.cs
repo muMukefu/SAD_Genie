@@ -89,11 +89,11 @@ public class IcsParser : IIcsParser
             {
                 // 跳过教学周标尺（全天透明事件）
                 if (IsTransparent(evt.Transparency)) continue;
-                if (evt.Start is null) continue;
-                if (string.IsNullOrWhiteSpace(evt.Summary)) continue;
+                if (evt.Start is null) throw new global::Genie.Api.Common.DomainException("课表事件缺少时间");
+                if (string.IsNullOrWhiteSpace(evt.Summary)) throw new global::Genie.Api.Common.DomainException("课表事件缺少标题");
 
                 var start = ToDateTime(evt.Start);
-                if (!start.HasValue) continue;
+                if (!start.HasValue) throw new global::Genie.Api.Common.DomainException("课表时间无法解析");
 
                 var (name, location) = CleanSummary(evt.Summary, evt.Location);
                 var (teacher, code) = ParseDescription(evt.Description);
@@ -110,6 +110,7 @@ public class IcsParser : IIcsParser
                 if (result.FirstWeekMonday.HasValue)
                 {
                     var diffDays = (start.Value.Date - result.FirstWeekMonday.Value.ToDateTime(TimeOnly.MinValue)).TotalDays;
+                    if (diffDays < 0) throw new global::Genie.Api.Common.DomainException("课次早于第一教学周，请检查校历");
                     if (diffDays >= 0)
                         week = (int)(diffDays / 7) + 1;
                 }

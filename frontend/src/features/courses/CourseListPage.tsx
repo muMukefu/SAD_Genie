@@ -114,12 +114,12 @@ export function CourseListPage() {
       <ConfirmDialog
         open={confirming}
         title={`确认退选 ${chosen.length} 门课程？`}
-        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。若你是最后一名成员，课程及板块内容也会被清理。`}
+        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。将删除的关联待办：${chosen.flatMap(c => c.linkedTodos ?? []).join("、") || "无"}。公共板块保留。`}
         confirmLabel="确认退课"
         danger
         busy={batch.isPending}
         onCancel={() => setConfirming(false)}
-        onConfirm={() => chosen.length && batch.mutate(chosen.map((item) => item.id))}
+        onConfirm={() => chosen.length && batch.mutate(chosen)}
       />
       {query.isPending ? <LoadingState label="正在加载课程…" /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}

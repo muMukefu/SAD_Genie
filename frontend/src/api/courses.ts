@@ -13,18 +13,25 @@ import type {
   WeekScheduleInput,
 } from './types';
 
+function versions(course: CourseResponse, suffix = '') {
+  return `revision${suffix}=${course.revision ?? 0}&scheduleRevision${suffix}=${course.scheduleRevision ?? 0}`;
+}
+
 export const coursesApi = {
+  termVersion: (academicYear: string, semester: string) =>
+    api.get<number>('/courses/terms/version', {academicYear, semester}),
   termCalendar: (academicYear: string, semester: string, signal?: AbortSignal) =>
     api.get<{ academicYear: string; semester: string; firstWeekMonday: string }>('/courses/terms/calendar', { academicYear, semester }, signal),
   list: (signal?: AbortSignal) => api.get<CourseResponse[]>('/courses', undefined, signal),
-  create: (payload: CreateCoursePayload) => api.post<CourseResponse>('/courses', payload),
-  update: (courseId: string, payload: UpdateCoursePayload) =>
-    api.put<CourseResponse>(`/courses/${courseId}`, payload),
-  remove: (courseId: string) => api.delete<void>(`/courses/${courseId}`),
-  confirm: (courseId: string) => api.post<CourseResponse>(`/courses/${courseId}/confirm`),
+  lookup: (code: string) => api.get<{name:string; teacher:string|null; academicYear:string; semester:string; schedules:WeekScheduleInput[]} | null>('/courses/lookup', {code}),
+  create: (payload: CreateCoursePayload, version: number) => api.post<CourseResponse>(`/courses?scheduleRevision=${version}`, payload),
+  update: (course: CourseResponse, payload: UpdateCoursePayload) =>
+    api.put<CourseResponse>(`/courses/${course.id}?${versions(course)}`, payload),
+  remove: (course: CourseResponse) => api.delete<void>(`/courses/${course.id}?${versions(course)}`),
+  confirm: (course: CourseResponse) => api.post<CourseResponse>(`/courses/${course.id}/confirm?${versions(course)}`),
   schedule: (courseId: string, signal?: AbortSignal) =>
     api.get<CourseScheduleResponse[]>(`/courses/${courseId}/schedule`, undefined, signal),
-  enroll: (courseId: string) => api.post<void>(`/courses/${courseId}/enroll`),
+  enroll: (courseId: string, scheduleRevision: number) => api.post<void>(`/courses/${courseId}/enroll?scheduleRevision=${scheduleRevision}`),
   events: (courseId: string, type?: string, signal?: AbortSignal) =>
     api.get<TodoResponse[]>(`/courses/${courseId}/events`, type ? { type } : undefined, signal),
 
@@ -44,18 +51,20 @@ export const coursesApi = {
     options: { academicYear?: string; semester?: string; firstMonday?: string },
     signal?: AbortSignal,
   ) => api.upload<IcsImportPreviewResponse>('/courses/import/ics', formData, options, signal),
-  confirmImport: (source: string, courses: IcsCourseDraft[], firstWeekMonday?: string | null) =>
-    api.post<IcsImportConfirmResponse>('/courses/import/ics/confirm', { source, courses, firstWeekMonday }),
+  planImport: (token: string, courses: IcsCourseDraft[], sourceKey: string) =>
+    api.post<{token: string; changes: string[]}>('/courses/import/plan', { token, courses, sourceKey }),
+  confirmImport: (token: string) =>
+    api.post<IcsImportConfirmResponse>('/courses/import/ics/confirm', { token }),
   importHistory: (signal?: AbortSignal) =>
     api.get<ImportHistoryItem[]>('/courses/import/history', undefined, signal),
-  addSchedule: (courseId: string, schedule: WeekScheduleInput) =>
-    api.post<CourseScheduleResponse[]>(`/courses/${courseId}/schedules`, { schedules: [schedule] }),
-  updateSchedule: (courseId: string, id: string, schedule: WeekScheduleInput) =>
-    api.put<CourseScheduleResponse>(`/courses/${courseId}/schedules/${id}`, schedule),
-  deleteSchedule: (courseId: string, id: string) =>
-    api.delete<void>(`/courses/${courseId}/schedules/${id}`),
-  batchUnenroll: (courseIds: string[]) =>
+  addSchedule: (course: CourseResponse, schedule: WeekScheduleInput) =>
+    api.post<CourseScheduleResponse[]>(`/courses/${course.id}/schedules?${versions(course)}`, { schedules: [schedule] }),
+  updateSchedule: (course: CourseResponse, id: string, schedule: WeekScheduleInput) =>
+    api.put<CourseScheduleResponse>(`/courses/${course.id}/schedules/${id}?${versions(course)}`, schedule),
+  deleteSchedule: (course: CourseResponse, id: string) =>
+    api.delete<void>(`/courses/${course.id}/schedules/${id}?${versions(course)}`),
+  batchUnenroll: (courses: CourseResponse[]) =>
     api.post<{ requestedCount: number; distinctCount: number; deletedCount: number }>(
-      '/courses/batch-unenroll', { courseIds },
+      `/courses/batch-unenroll?${courses.map(c => versions(c, '.' + c.id)).join('&')}`, { courseIds: courses.map(c => c.id) },
     ),
 };

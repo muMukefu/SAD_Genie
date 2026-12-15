@@ -8,6 +8,12 @@ namespace Genie.Api.DTOs.Courses;
 /// </summary>
 public class UpdateCourseRequest
 {
+    private string? _teacherNote;
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasTeacherNote { get; private set; }
+    public string? TeacherNote { get => _teacherNote; set { _teacherNote = value; HasTeacherNote = true; } }
+    private string? _displayName;
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasDisplayName { get; private set; }
+    public string? DisplayName { get => _displayName; set { _displayName = value; HasDisplayName = true; } }
     [MaxLength(100)]
     public string? Name { get; set; }
 

@@ -40,7 +40,8 @@ public class TodoService : ITodoService
         if (type is not null)
             query = query.Where(campusEvent => campusEvent.Type == type);
         if (courseId is not null)
-            query = query.Where(campusEvent => campusEvent.CourseOfferingId == courseId);
+            query = query.Where(t => t.CourseOfferingId == courseId ||
+                (t.OwnerUserId == userId && t.LinkedEnrollment != null && t.LinkedEnrollment.CourseOfferingId == courseId));
 
         // SQLite 无法翻译 DateTimeOffset 的范围比较与排序；MVP 数据量较小，先投影后在内存过滤。
         // 切换 PostgreSQL 后可将这部分下推到数据库。
@@ -84,6 +85,8 @@ public class TodoService : ITodoService
             LastVerifiedAt = request.SourceType == EventSourceType.Manual ? DateTimeOffset.UtcNow : null
         };
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await BindAsync(userId, campusEvent, request.Scope, request.LinkedEnrollmentId, cancellationToken);
         _db.Todos.Add(campusEvent);
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -104,6 +107,7 @@ public class TodoService : ITodoService
         foreach (var recipientId in recipientIds)
             await _reminderPlanner.RebuildAsync(campusEvent, recipientId, cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
         return (await GetAsync(userId, campusEvent.Id, cancellationToken))!;
     }
 
@@ -116,6 +120,9 @@ public class TodoService : ITodoService
 
         await EnsureCourseAccessAsync(userId, request.Scope, request.CourseOfferingId, cancellationToken);
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await BindAsync(userId, campusEvent, request.Scope, request.HasLinkedEnrollmentId
+            ? request.LinkedEnrollmentId : request.Scope == EventScope.Personal ? campusEvent.LinkedEnrollmentId : null, cancellationToken);
         var previousRecipientIds = await _reminderPlanner.GetRecipientIdsAsync(campusEvent, cancellationToken);
         foreach (var recipientId in previousRecipientIds)
             await _reminderPlanner.CancelAsync(campusEvent.Id, recipientId, cancellationToken);
@@ -142,6 +149,7 @@ public class TodoService : ITodoService
         foreach (var recipientId in recipientIds)
             await _reminderPlanner.RebuildAsync(campusEvent, recipientId, cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
         return await GetAsync(userId, campusEvent.Id, cancellationToken);
     }
 
@@ -229,6 +237,19 @@ public class TodoService : ITodoService
         return true;
     }
 
+    private async Task BindAsync(Guid userId, Todo todo, EventScope scope, Guid? target, CancellationToken ct)
+    {
+        if (target != null && scope != EventScope.Personal)
+            throw new DomainException("仅个人待办可关联选课");
+        if (target == null && todo.LinkedEnrollmentId == null) return;
+        var entries = await _db.Enrollments.Where(e => e.UserId == userId && e.IsConfirmed &&
+            e.Status == EnrollmentStatus.Active && (e.Id == target || e.Id == todo.LinkedEnrollmentId)).ToListAsync(ct);
+        if (target != null && !entries.Any(e => e.Id == target))
+            throw new DomainException("选课不存在", 404);
+        foreach (var entry in entries) entry.Revision++;
+        todo.LinkedEnrollmentId = target;
+    }
+
     private IQueryable<Todo> VisibleQuery(Guid userId)
     {
         return _db.Todos.Where(campusEvent =>
@@ -237,7 +258,7 @@ public class TodoService : ITodoService
             || (campusEvent.CourseOfferingId != null
                 && _db.Enrollments.Any(enrollment => enrollment.UserId == userId
                     && enrollment.CourseOfferingId == campusEvent.CourseOfferingId
-                    && enrollment.Status == EnrollmentStatus.Active)));
+                    && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active)));
     }
 
     private IQueryable<TodoResponse> Project(IQueryable<Todo> query, Guid userId)
@@ -258,14 +279,15 @@ public class TodoService : ITodoService
             campusEvent.SourceUrl,
             campusEvent.LastVerifiedAt,
             campusEvent.CourseOfferingId,
-            campusEvent.CourseOffering != null ? campusEvent.CourseOffering.Name : null,
+            campusEvent.CourseOffering != null ? campusEvent.CourseOffering.Name :
+                campusEvent.LinkedEnrollment != null ? campusEvent.LinkedEnrollment.DisplayName ?? campusEvent.LinkedEnrollment.CourseOffering.Name : null,
             campusEvent.Scope == EventScope.Course
                 ? _db.Enrollments.Any(enrollment => enrollment.UserId == userId
                     && enrollment.CourseOfferingId == campusEvent.CourseOfferingId
-                    && enrollment.Status == EnrollmentStatus.Active)
+                    && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active)
                 : campusEvent.Subscriptions.Any(subscription => subscription.UserId == userId
                     && subscription.Status == EventSubscriptionStatus.Active),
-            campusEvent.UpdatedAt));
+            campusEvent.UpdatedAt, campusEvent.LinkedEnrollmentId));
     }
 
     private async Task EnsureCourseAccessAsync(Guid userId, EventScope scope, Guid? courseId,
@@ -275,7 +297,7 @@ public class TodoService : ITodoService
             return;
         var enrolled = await _db.Enrollments.AnyAsync(enrollment => enrollment.UserId == userId
             && enrollment.CourseOfferingId == courseId
-            && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
+            && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
         if (!enrolled)
             throw new DomainException("只能为已加入的课程创建事件");
     }

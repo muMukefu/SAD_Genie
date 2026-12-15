@@ -4,7 +4,7 @@ import { firstConflictWeek, normalizeSemester, scheduleWeekLabel } from '../../s
 import { formatPeriodLabel, weekdayLabel } from '../../shared/lib/periods';
 import { invalidateCourseData } from './invalidateCourses';
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { coursesApi } from '../../api/courses';
 import { Button } from '../../shared/components/Button';
@@ -27,6 +27,26 @@ export function CourseCreatePage() {
   const [semester, setSemester] = useState(normalizeSemester(SEMESTERS[0]));
   const [error, setError] = useState<unknown>(null);
 
+  const version = useQuery({
+    queryKey: ['courses', 'version', academicYear.trim(), normalizeSemester(semester)],
+    queryFn: () => coursesApi.termVersion(academicYear.trim(), normalizeSemester(semester)),
+    enabled: Boolean(academicYear.trim() && semester),
+    refetchOnWindowFocus: false,
+  });
+  async function lookup(input: HTMLInputElement) {
+    const number = input.value.trim();
+    if (!number) return;
+    try {
+      const info = await coursesApi.lookup(number);
+      if (!info || input.value.trim() !== number) return;
+      setName(info.name);
+      setTeacher(info.teacher ?? '');
+      setAcademicYear(info.academicYear);
+      setSemester(info.semester);
+      if (info.schedules.length) setSchedules(current => current.length ? current : info.schedules);
+    } catch (err) { setError(err); }
+  }
+
   const mutation = useMutation({
     mutationFn: () =>
       coursesApi.create({
@@ -36,7 +56,7 @@ export function CourseCreatePage() {
         teacher: teacher.trim() || null,
         academicYear: academicYear.trim(),
         semester: normalizeSemester(semester),
-      }),
+      }, version.data ?? 0),
     onSuccess: async (course) => {
       await invalidateCourseData(queryClient);
       navigate(`/courses/${course.id}`, { replace: true, state: { justCreated: true } });
@@ -47,6 +67,7 @@ export function CourseCreatePage() {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mutation.isPending || !schedules.length) return;
+    if (!code.trim()) return setError(new Error("请填写课程号"));
     setError(null);
     mutation.mutate();
   }
@@ -66,6 +87,16 @@ export function CourseCreatePage() {
             {errorMessage(error)}
           </p>
         ) : null}
+
+          <FormField label="课程号" htmlFor="course-code" required hint="输入后自动匹配正式资料" error={fieldError(error, 'code')}>
+            <TextInput
+              id="course-code" required onBlur={event => void lookup(event.currentTarget)}
+              maxLength={50}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder="例如：CS310"
+            />
+          </FormField>
 
         <FormField label="课程名称" htmlFor="course-name" required error={fieldError(error, 'name')}>
           <TextInput
@@ -109,15 +140,6 @@ export function CourseCreatePage() {
         </div>
 
         <div className={styles.filters}>
-          <FormField label="课程代码" htmlFor="course-code" hint="选填，最多 50 字符" error={fieldError(error, 'code')}>
-            <TextInput
-              id="course-code"
-              maxLength={50}
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="例如：CS310"
-            />
-          </FormField>
           <FormField label="授课教师" htmlFor="course-teacher" hint="选填，最多 50 字符" error={fieldError(error, 'teacher')}>
             <TextInput
               id="course-teacher"

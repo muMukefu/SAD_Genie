@@ -50,21 +50,11 @@ public class UrpFetchTests
         var user = await TestDb.CreateUserAsync(db, $"u-{Guid.NewGuid():N}@test.com");
 
         // 已有课：周一 1-2 节（已确认 + 已选）
-        var existing = new CourseOffering
-        {
-            Name = "已有课", AcademicYear = "2026-2027", Semester = "1",
-            Status = CourseStatus.Confirmed,
-        };
-        db.CourseOfferings.Add(existing);
+        var existing = await TestDb.CreateCourseAsync(db,user.Id,"已有课");
         db.CourseSchedules.Add(new CourseSchedule
         {
-            CourseOffering = existing, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            Enrollment = existing.Enrollments.Single(), DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
             StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every,
-        });
-        db.Enrollments.Add(new Enrollment
-        {
-            UserId = user.Id, CourseOffering = existing,
-            Status = EnrollmentStatus.Active, Source = EnrollmentSource.Manual,
         });
         await db.SaveChangesAsync();
 
@@ -111,4 +101,41 @@ public class UrpFetchTests
                 Array.Empty<string>()),
         },
     };
+
+    [Fact]
+    public async Task Plan_BindsIdentityAndContents_RejectsStaleTodoChanges()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "urp@example.com");
+        var stub = new StubScheduleFetcher { Result = SampleDraft() };
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var service = new CourseService(db, new ReminderPlanner(db), new IcsParser(), stub, cache: cache);
+        async Task<ImportPlan> Plan()
+        {
+            var preview = await service.PreviewFromUrpAsync(user.Id, "test", "test", null, null, default);
+            var input = new IcsImportConfirmRequest { Token = preview.Token, Courses = preview.Courses.ToList() };
+            await Assert.ThrowsAsync<Common.DomainException>(() => service.PlanAsync(Guid.NewGuid(), input, default));
+            return await service.PlanAsync(user.Id, input, default);
+        }
+        async Task<CourseResponse> Confirm(ImportPlan plan) => (await service.ConfirmIcsImportAsync(user.Id,
+            new IcsImportConfirmRequest { Token = plan.Token }, default)).Courses.Single();
+        var first = await Confirm(await Plan());
+        var again = await Confirm(await Plan());
+        Assert.Equal(first.EnrollmentId, again.EnrollmentId);
+        stub.Result.Courses[0] = stub.Result.Courses[0] with { Code = "CS102" };
+        var previous = await Plan();
+        var todos = new TodoService(db, new ReminderPlanner(db));
+        var linked = await todos.CreateAsync(user.Id, new DTOs.Events.CreateTodoRequest
+        {
+            Title = "联动", Scope = EventScope.Personal, DueTime = DateTimeOffset.UtcNow.AddDays(5),
+            LinkedEnrollmentId = first.EnrollmentId
+        }, default);
+        var error = await Assert.ThrowsAsync<Common.DomainException>(() => Confirm(previous));
+        Assert.Equal(409, error.Status);
+        Assert.NotNull(await todos.GetAsync(user.Id, linked.Id, default));
+        var current = await Plan();
+        Assert.Contains(current.Changes, c => c.Contains("联动"));
+        await Confirm(current);
+        Assert.Null(await todos.GetAsync(user.Id, linked.Id, default));
+    }
 }

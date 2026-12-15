@@ -183,6 +183,7 @@ public class ReminderClosedLoopTests
         var studentB = await TestDb.CreateUserAsync(db, "b@test.com");
         var course = await TestDb.CreateCourseAsync(db, studentA.Id, "数据库系统");
         Assert.True(await courses.EnrollAsync(studentB.Id, course.Id, CancellationToken.None));
+        await courses.ConfirmAsync(studentB.Id, course.Id, CancellationToken.None);
 
         var exam = await events.CreateAsync(studentA.Id,
             TestDb.CourseEventRequest(TodoType.Exam, "期末考试", course.Id,
@@ -207,6 +208,7 @@ public class ReminderClosedLoopTests
             CancellationToken.None);
 
         Assert.True(await courses.EnrollAsync(studentB.Id, course.Id, CancellationToken.None));
+        await courses.ConfirmAsync(studentB.Id, course.Id, CancellationToken.None);
 
         Assert.Equal(3, (await TestDb.ActiveDeliveriesAsync(db, exam.Id)).Count(d => d.UserId == studentB.Id));
     }

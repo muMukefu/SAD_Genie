@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 /** 课程创建/确认/编辑/退课/导入后刷新课程、板块、首页、待办与提醒相关缓存。 */
 export async function invalidateCourseData(queryClient: QueryClient, courseId?: string): Promise<void> {
   await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['todo'] }),
     queryClient.invalidateQueries({ queryKey: ['courses'] }),
     queryClient.invalidateQueries({ queryKey: ['home'] }),
     queryClient.invalidateQueries({ queryKey: ['todos'] }),

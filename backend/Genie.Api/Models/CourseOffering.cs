@@ -35,7 +35,7 @@ public class CourseOffering
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
-    public ICollection<CourseSchedule> Schedules { get; set; } = new List<CourseSchedule>();
+    public ICollection<OfficialSlot> OfficialSlots { get; set; } = new List<OfficialSlot>();
     public ICollection<Todo> Events { get; set; } = new List<Todo>();
     public CourseBoard? CourseBoard { get; set; }
 }

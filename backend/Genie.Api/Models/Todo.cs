@@ -11,6 +11,9 @@ namespace Genie.Api.Models;
 [Table("Todos")]
 public class Todo
 {
+    public Guid? LinkedEnrollmentId { get; set; }
+    public Enrollment? LinkedEnrollment { get; set; }
+    public bool IsDeleted { get; set; }
     [Key]
     public Guid Id { get; set; }
 
