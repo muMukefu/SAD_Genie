@@ -5,6 +5,7 @@
 当前基础版本已将个人课程/DDL模型升级为：
 
 - `CourseOffering + Enrollment`：共享课程与用户选课关系；
+- `CourseSchedule` 目前归属共享课程。同课成员的编辑会影响彼此。[个人课表隔离评审稿](../docs/Assignment2_Design.md#r14) 提议把排课归到个人选课，待文档批准后再实施。
 - `Todo`：统一承载作业、考试、答辩、讲座与自定义待办（design §3.1）；
 - `EventSubscription`：订阅仅用于校园讲座；课程事件面向全体选课学生；
 - `ReminderRule + ReminderDelivery`：提醒规则与投递记录；

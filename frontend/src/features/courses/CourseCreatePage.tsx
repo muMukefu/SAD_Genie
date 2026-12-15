@@ -1,4 +1,8 @@
-import { normalizeSemester } from '../../shared/lib/weeks';
+import type { WeekScheduleInput } from '../../api/types';
+import { ScheduleFormDialog } from './ScheduleFormDialog';
+import { firstConflictWeek, normalizeSemester, scheduleWeekLabel } from '../../shared/lib/weeks';
+import { formatPeriodLabel, weekdayLabel } from '../../shared/lib/periods';
+import { invalidateCourseData } from './invalidateCourses';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -14,6 +18,8 @@ const SEMESTERS = ['第一学期', '第二学期', '暑期学期'];
 export function CourseCreatePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [schedules, setSchedules] = useState<WeekScheduleInput[]>([]);
+  const [slot, setSlot] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [teacher, setTeacher] = useState('');
@@ -24,6 +30,7 @@ export function CourseCreatePage() {
   const mutation = useMutation({
     mutationFn: () =>
       coursesApi.create({
+        schedules,
         name: name.trim(),
         code: code.trim() || null,
         teacher: teacher.trim() || null,
@@ -31,7 +38,7 @@ export function CourseCreatePage() {
         semester: normalizeSemester(semester),
       }),
     onSuccess: async (course) => {
-      await queryClient.invalidateQueries({ queryKey: ['courses'] });
+      await invalidateCourseData(queryClient);
       navigate(`/courses/${course.id}`, { replace: true, state: { justCreated: true } });
     },
     onError: (err) => setError(err),
@@ -39,7 +46,7 @@ export function CourseCreatePage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending) return;
+    if (mutation.isPending || !schedules.length) return;
     setError(null);
     mutation.mutate();
   }
@@ -122,10 +129,32 @@ export function CourseCreatePage() {
           </FormField>
         </div>
 
+        <section className="stack">
+          <div className="row-between">
+            <h2 className="section-title">排课安排</h2>
+            <Button variant="secondary" size="sm" disabled={mutation.isPending} onClick={() => setSlot(schedules.length)}>
+              ＋ 添加排课
+            </Button>
+          </div>
+          {!schedules.length && <p className="small muted">至少添加一条排课。同一门课可安排多个上课时段。</p>}
+          {schedules.map((item, index) => (
+            <div key={index} className={styles.scheduleRow}>
+              <div>
+                <strong>{weekdayLabel(item.dayOfWeek)} · {formatPeriodLabel(item.startPeriod, item.endPeriod)}</strong>
+                <p className="small muted">{scheduleWeekLabel(item)} · {item.classroom || '教室待定'}</p>
+              </div>
+              <div className="row">
+                <Button variant="secondary" size="sm" disabled={mutation.isPending} onClick={() => setSlot(index)}>编辑</Button>
+                <Button variant="dangerGhost" size="sm" disabled={mutation.isPending}
+                  onClick={() => setSchedules(schedules.filter((_, i) => i !== index))}>移除</Button>
+              </div>
+            </div>
+          ))}
+        </section>
         <p className="small muted">创建成功后进入课程详情，可核对信息并点击「确认课程」。</p>
 
         <div className="row">
-          <Button type="submit" loading={mutation.isPending} disabled={!name.trim() || !academicYear.trim()}>
+          <Button type="submit" loading={mutation.isPending} disabled={!schedules.length || !name.trim() || !academicYear.trim()}>
             {mutation.isPending ? '创建中…' : '创建课程'}
           </Button>
           <Button variant="secondary" onClick={() => navigate('/courses')} disabled={mutation.isPending}>
@@ -133,6 +162,23 @@ export function CourseCreatePage() {
           </Button>
         </div>
       </form>
+      {slot !== null && (
+        <ScheduleFormDialog
+          initial={schedules[slot]}
+          courseName={name}
+          onSave={async (item) => {
+            for (const [i, other] of schedules.entries()) {
+              if (i === slot) continue;
+              const week = firstConflictWeek(other, item);
+              if (week) throw new Error(`第 ${week} 周与第 ${i + 1} 条排课冲突，请调整时间。`);
+            }
+            const next = [...schedules];
+            next[slot] = item;
+            setSchedules(next);
+          }}
+          onClose={() => setSlot(null)}
+        />
+      )}
     </div>
   );
 }

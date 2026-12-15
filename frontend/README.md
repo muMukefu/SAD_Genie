@@ -77,8 +77,8 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 | 路由 | 页面 |
 | --- | --- |
 | `/login`、`/register` | 登录、普通邮箱注册；成功后回首页或经校验的站内目标 |
-| `/home` | 今日课表参考（`nextClass`）、今天安排、未来 7 天作业。无排课时可直接进入课表导入页 |
-| `/courses`、`/courses/new` | 我的课程（本地搜索、状态徽标）、手动创建（Pending） |
+| `/home` | 按今天、未来 3 天或未来 7 天展示课程和待办，支持待办类型筛选及建课、建待办快捷入口 |
+| `/courses`、`/courses/new` | 我的课程（搜索、批量退课）、手动创建（至少一条排课，初始为 Pending） |
 | `/courses/:courseId` | 课程详情：确认、编辑、退课、排课与课程待办 |
 | `/courses/timetable` | 周课表：学期切换、选周、单双周/自定义周过滤、冲突并排 |
 | `/courses/import`、`/courses/import/history` | 教务/ICS 导入预览与确认、导入历史 |
@@ -98,7 +98,9 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - **周课表**：按课程列表生成学年学期选项，逐课程拉取排课并独立缓存/重试；先按 `[startWeek, endWeek]` 闭区间过滤，再应用 Every/Odd/Even/Custom；冲突课程用贪心泳道并排显示，移动端横向滚动。节次时间使用与后端 `TongjiPeriodTable` 一致的同济作息表（第 2 节 08:50–09:35）。
 - **课表导入**：教务凭据只存在页面内存，成功预览后清空密码；获取学期列表后用名称作为 `termName`。ICS 支持文件或文本、可选学年/学期/第一周周一（校验周一）。预览支持勾选、逐课程与逐排课编辑、顶层学年学期回填全部草稿；确认只提交勾选课程，提交中禁用按钮且不自动重试，网络结果不明确时提示先核对课程与历史。请求切换会中止上一轮预览。
 - **会话**：JWT 存于当前标签页 `sessionStorage`，按 `exp` 校验过期；退出清除会话与全部查询缓存。
-- **首页 7 天作业**：调用 `GET /api/events?type=Assignment&status=Published&from&to`，在前端按 `dueTime` 过滤 `[now, now+7d)` 半开区间、排除缺少 `dueTime` 的条目并升序排列。`nextClass` 仅按节次展示「今日课表参考」，节次→时间由 `src/shared/lib/periods.ts` 映射。
+- **首页日程**使用 `GET /api/home/agenda`，传入 `days=1/3/7`、`tzOffsetMinutes=480` 和可选的待办 `type`。范围含今天，课程和待办按日期分别展示。缺少校历的学期列在 `missingCalendars`，页面提示导入课表，不推算上课日期。
+- **排课**随 `POST /api/courses` 一并提交。草稿逐条比较共同生效的周次、星期和节次，后端校验与已有课表的冲突。课程详情通过 `POST /api/courses/{id}/schedules` 追加，通过 `PUT` 或 `DELETE /api/courses/{id}/schedules/{scheduleId}` 修改或删除单条排课。删除排课保留课程。
+- **批量退课**通过「我的课程 → 批量管理」进入。全选仅作用于当前搜索结果，修改搜索条件后清空选择。确认后调用 `POST /api/courses/batch-unenroll`，按实际退课数量反馈结果。最后一名成员退课可能导致课程与板块内容一并清理。
 - **时间**：表单把本地输入按 `+08:00` 序列化；首页与 Genie 显式传 `tzOffsetMinutes=480`。
 - **待办权限**：首版仅「个人」待办提供完成、编辑、删除；校园讲座提供订阅/退订；课程与校园共享事项只读（DTO 未返回创建者标识）。
 - **提醒**：页面可见时每分钟同步 `pending`；到点 15 分钟内的投递以站内横幅显示并回传 `triggered`，失败可重试，404 刷新清单；按用户 + 投递 ID 在 `localStorage` 去重（尽力避免多标签页重复）；规则按类型整组替换。
@@ -171,6 +173,13 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - 本地真实 HTTP 联调通过：两账号共享帖子、作者 ID 返回、反馈逐账号持久化、本人删除帖子/评论、拒绝删除他人内容。
 - 浏览器实测通过：课程内跨分区搜索、卡片点赞、AI 举报提交、免打扰保存并刷新保留、切换账号后隐藏他人内容的删除入口；检查了帖子详情与设置页的实际显示。
 
+## 验证记录（2026-12-15）
+
+详见[课程排课与首页日程实施及验收记录](../docs/course-scheduling-and-home-agenda.md)，包含八项反馈的复现步骤、预期结果和接口说明。
+
+- 配套后端为 `783ed8e`，需包含 PR #28、#30 和教学周校历迁移。前端 53 项测试通过，后端 `CourseTests` 与 `HomeAgendaTests` 共 48 项通过。
+- 隔离 SQLite 库 HTTP 联调通过。验证了同一时段的单双周建课、第 16 周冲突拦截、排课追加与修改删除、两门课程批量退选、首页 1/3/7 天分组与作业筛选。
+
 ## 验证记录（2026-12-14）
 
 前端提交 [`0e254fe`](https://github.com/muMukefu/SAD_Genie/commit/0e254fe1aadeff46b82872867b816320135335ab) 通过 ESLint、TypeScript 检查和生产构建。Vitest 共 28 项通过，其中新增 4 项覆盖管理员、学生和旧会话的角色读取，以及复核接口的请求与 404 处理。PR #25 的 `AdminReviewTests` 专项测试 9 项通过。
@@ -198,7 +207,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 
 ### 尚未接入（文档第 8 节留空项）
 
-- 课表：下一节课倒计时、公开课程搜索；首页仍只展示「今日课表参考」。
+- 课表：下一节课倒计时、公开课程搜索。
 - 论坛与账号：帖子搜索、点赞收藏、删除评论、AI 评论反馈、自动回帖、邮箱验证码；删帖入口因 DTO 缺少 `authorId`/`canDelete` 而隐藏。
 - 提醒：课前规则、单条提前量、免打扰、系统推送；页面关闭后无法保证准点提醒。
 - Genie：异步回帖倒计时、评论轮询、撤销反馈等未提供接口的能力。

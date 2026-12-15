@@ -1,8 +1,8 @@
 # System Analysis & Design — Assignment 2: Design
 
 > 项目：济你太美 Genie
-> 版本：v1.3（2026-11-18）
-> 对应 SRS：Assignment 1 v1.0
+> 版本：v1.4 评审稿（2026-12-15）
+> 对应 [SRS v1.1](SRS_extracted.md) 的 BR12、NFR-S6。变更范围为 R14，后端尚未实施。
 > 提交成员：冯昊天、余浩然、付艺豪、牛奕洁
 
 ***
@@ -39,7 +39,7 @@ Assignment 1（SRS）完成后，我们在 Week 8 进入了迭代 0 的实现阶
 
 **变更 8：Genie 触发间隔按教学周/考试周弹性调整（feedback）**。原 UC15 固定"30 分钟无人回复即触发 Genie"，老师反馈该设计偏"机械式"。设计阶段改为**弹性间隔 T**：默认 30 分钟；用户在个人中心标记「考试周」，或系统检测到 24h 内有临近待办（考试/DDL/答辩）时，T 自动缩短为 15 分钟；24h 内有当天考试等高优先级待办时 T=10 分钟。T 下限硬保底 10 分钟，避免 Genie 频繁触发推高 LLM 成本（见 O7）。这一改动让高峰期回答更及时、低谷期减少无谓调用，Genie 更"智能"而非机械定时。
 
-**未变更的需求**：手动课表维护（UC3）、周视图（UC6）、论坛文字闭环（UC9-UC11）、ICS 导入 Must 优先级（UC4）。AI 兜底触发条件已由固定 30 分钟改为弹性间隔 T（见变更 8）；置信度评估的 0.7 总体置信度阈值保持不变（同时用于 BR10 负反馈分级）。当前 MVP 核心功能（M0+M1）已全部进入代码实现阶段，Genie Agent 的 RAG 部分（M3）尚未开始编码，留到 Week 9 原型阶段验证。
+**本次修订**　手动课表维护、导入和周视图的优先级不变。[R14](#r14) 明确个人课表的读写权限与公共板块的共享范围。其余章节沿用原作业的设计背景。
 
 ***
 
@@ -119,13 +119,41 @@ Genie 是一个**异步触发的、无工具自主调用能力的 LLM-backed Age
 
 ## 3. Design Models
 
-### 3.1 Class Diagram（核心实体）（已同步更新）
+### 3.1 核心类图（R14 目标模型，待审）
 
-![类图](diagrams/Class_Diagram_CoreEntities.png)
+```mermaid
+classDiagram
+    User "1" --> "*" Enrollment : 选课
+    CourseOffering "1" --> "*" Enrollment : 成员
+    Enrollment "1" *-- "*" CourseSchedule : 个人排课
+    CourseSchedule "1" --> "*" ClassReminderDelivery : 课前提醒
+    User "1" --> "*" TermCalendar : 学期校历
+    CourseOffering "1" --> "0..1" CourseBoard : 共享板块
+    CourseBoard "1" --> "*" Post
+    Post "1" --> "*" Comment
+    CourseOffering "0..1" --> "*" Todo : 关联课程
+    Todo "1" --> "*" ReminderDelivery
+    class Enrollment {
+        Guid UserId
+        Guid CourseOfferingId
+        string DisplayName
+        string TeacherNote
+        bool IsConfirmed
+    }
+    class CourseSchedule {
+        Guid EnrollmentId
+        int DayOfWeek
+        int StartPeriod
+        int EndPeriod
+        string Classroom
+    }
+```
+
+类图只列出与本次变更相关的关系和部分字段。外键、周次、可空性及接口约定见[数据库设计与 API 清单](../数据库设计与API接口.md#isolation-model)。
 
 **关键建模决策**：
 
-- CourseBoard 与 Course 是 1:1 关系，但仍用独立实体而非 Course 里加 BoardId：板块可能在迭代二扩展公告、资源区等功能
+- 每个 CourseOffering 最多关联一个 CourseBoard，首次确认时按需创建。个人改名不重命名板块，最后一名学生退课也保留公共内容。
 - Comment 同时承载人工评论和 AI 回答，用 `IsAIAnswer` 字段区分；AI 回答的 `AuthorId=null`（**FK 可空**），前端 `authors` 关系仅适用于人工评论；AI 回答的 `AISources` 存引用来源 JSON，来源分两类：① 用户历史帖子（RAG 检索出的 Post）② 课程资料（课件/大纲/往年题，同样可被索引引用）；冷启动时无用户帖子但有课程资料也能算引用覆盖率。AI 回答还携带 `AILevel`（L1 规则 / L2 大模型）、`Confidence`（0–1，依据充分性，计算见 §2.4）与 `ReviewStatus`（None/Pending/Passed/Rejected）字段，支撑分级隐藏与人工复核；举报并入 `NegativeCount` 计数，不新增实体
 - GenieMemory 作为独立实体承载 RAG 索引引用，与 Post/Comment 是"被索引"关系（虚线），**不**直接持有外键
 - ReminderLog 独立记录每次提醒的触发情况，服务 BR5（排查漏提醒投诉）
@@ -165,7 +193,53 @@ Assignment 1 的 SRS 经实现阶段的设计思考，以下条目有更新：
 | R12（feedback） | 变更（升级）   | UC5 手动录入 DDL（仅作业截止）                                 | **升级为通用待办事项 Todo**：新增 Type 字段（assignment/exam/defense/lecture/custom）与 Priority 字段。MVP 手动录入，迭代二支持从课程资料自动提取考试时间。首页列表与提醒逻辑统一为待办                                          | 老师反馈：除 DDL 外应扩展更多提醒；考试/答辩/讲座对学生同样重要，统一为待办比单独开实体更简洁                                |
 | R13（feedback） | 新增（细化）   | BR9 置信度为布尔条件（引用≥2 AND 课程匹配）                         | ① 置信度升级为连续分数：5 信号加权 `0.20·course_match + 0.25·retrieval_relevance + 0.15·source_coverage + 0.15·source_freshness + 0.25·source_agreement`（权重可配置），支持 BR10 分级隐藏；② 明确区分 Confidence（依据充分性，自动可算）与 Truthfulness（事实正确性，MVP 不自动判断，靠反馈+复核兜底）；③ Genie 触发间隔改为弹性（考试周/临近待办时缩短） | 老师反馈：Genie 设计偏机械式；答辩中讨论的置信度/可信度区分需书面化。把硬阈值变成可校准公式 + 动态间隔                          |
 
-未变更的核心功能：手动课表维护（UC3）、ICS 导入 Must 优先级（UC4）、手动录入待办事项 Todo（UC5，含作业/考试/答辩/讲座/自定义）、周视图（UC6）、首页摘要（UC7）、论坛文字闭环（UC9-UC11）、搜索/点赞（Could）、AI 兜底扫描触发（UC15）。
+<a id="r14"></a>
+
+### R14 共享课程与个人课表的边界（待审）
+
+[Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32) 涉及 UC3、UC4、UC6–UC9。当前排课只记录课程 ID。两人导入同一课程时，即使只是少上一周，系统也可能保留两份重叠的排课。按整条排课去重会留下重复课次，按所有成员的周次取并集又会给部分成员多排课。
+
+**公共课程如何匹配**　优先使用来源提供的稳定教学班标识和归一化学年、学期。缺少教学班标识时，课程代码、课程名、教师和学期信息只能用于筛选候选。名称相同或候选不唯一时请本人核对班级，允许单独建课。候选列表不得携带其他人的排课。个人别名不参与后续匹配。
+
+**个人课表如何更新**　教务导入和 ICS 共用以下确认流程。手动建课也写入本人的选课和排课。只有本人已确认且有效的选课参与日程与提醒。课表缓存按账号分开，登出或切换账号时清除上一账号的个人数据。
+
+```mermaid
+sequenceDiagram
+    actor U as 当前学生
+    participant C as 课程服务
+    participant D as 数据库
+    U->>C: 预览课表
+    C->>D: 查公共候选和本人选课
+    C-->>U: 返回候选、本人差异和冲突
+    U->>C: 确认选择与手动修改
+    C->>D: 事务内复核身份、选课及排课版本
+    alt 数据已变更或存在未解决冲突
+        C-->>U: 不写入，重新核对差异
+    else 可以提交
+        C->>D: 关联公共课程，保存本人选课、课次和导入记录
+        C->>D: 提交后刷新本人日程，重建受影响的提醒
+        C-->>U: 返回本人导入结果
+    end
+```
+
+**重导规则**　先展开单双周和自定义周，在同一选课内比较教学周、星期、起止节次和教室。相同课次只保留一次。教室变更、时间调整、来源删除和本人手动改动均列出差异，未经确认不得覆盖或恢复已删除课次。按本人、学期和来源保存上次确认的导入基线，不能从其他成员推断。无基线时逐项确认。个人日程、冲突检查、课前提醒和 Genie 个人查询统一按本人选课取数，论坛问答不注入成员私人日程。
+
+<a id="isolation-tests"></a>
+
+#### 双账号验收表
+
+甲、乙为普通学生，使用 SRS BR12 的周次样例。分别按甲先导入、乙先导入两种顺序执行，记录每步两人的课表、板块 ID、课前提醒和首页结果。
+
+| 编号 | 操作 | 必须满足的结果 |
+|---|---|---|
+| T1 | 两人导入再各自重导一次 | 一个公共课程、两个选课关系、一个板块。甲 14 次课，乙 15 次课。第 14 周仅乙有课及对应提醒 |
+| T2 | 甲修改个人名称、教师备注、节次和教室，乙重导 | 甲的手动修改保留。乙和公共资料不变，板块与帖子 ID 不变 |
+| T3 | 甲在乙独有的第 14 周同一时段建课 | 甲无其他冲突时成功。乙在该时段建课会收到本人冲突提示 |
+| T4 | 甲请求乙的排课，或对乙的课次提交修改、删除 | 无个人数据返回，无写入和提醒变动。未选课者也不能访问 |
+| T5 | 甲删除单次排课、单门或批量退课，再登录乙账号 | 甲相应待发送提醒取消，乙课表、首页、提醒和 Genie 查询不变，无甲的缓存 |
+| T6 | 无法确认归属的旧排课迁移后重新导入 | 只有本人核对的课次生效，重复迁移不新增课次或重复投递 |
+
+文档批准后才进入实现。上线前须通过 T1–T6、并发重导测试和迁移回滚演练。
 
 ***
 

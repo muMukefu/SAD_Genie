@@ -207,6 +207,7 @@ export interface ReminderRuleItem {
 }
 
 export interface CreateCoursePayload {
+  schedules: WeekScheduleInput[];
   name: string;
   code?: string | null;
   teacher?: string | null;
@@ -233,24 +234,7 @@ export interface IcsScheduleDraft {
   classroom: string | null;
 }
 
-/** POST /api/courses/week/{week}/import 的单条排课录入项（手动录入排课）。 */
-export interface WeekScheduleInput {
-  dayOfWeek: number;
-  startPeriod: number;
-  endPeriod: number;
-  startWeek: number;
-  endWeek: number;
-  weekPattern: WeekPattern;
-  customWeeks?: string | null;
-  classroom?: string | null;
-}
-
-export interface WeekImportResponse {
-  week: number;
-  courseId: string;
-  importedCount: number;
-  schedules: CourseScheduleResponse[];
-}
+export type WeekScheduleInput = Omit<CourseScheduleResponse, 'id'>;
 
 export interface IcsCourseDraft {
   name: string;

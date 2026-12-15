@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { coursesApi } from '../../api/courses';
 import { ApiError } from '../../api/client';
-import type { CourseResponse, UpdateCoursePayload } from '../../api/types';
+import type { CourseScheduleResponse, CourseResponse, UpdateCoursePayload } from '../../api/types';
 import { Badge } from '../../shared/components/Badges';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
@@ -141,7 +141,15 @@ export function CourseDetailPage() {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removeNotice, setRemoveNotice] = useState<string | null>(null);
-  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [slot, setSlot] = useState<CourseScheduleResponse | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<CourseScheduleResponse | null>(null);
+  const deleteSlot = useMutation({
+    mutationFn: (id: string) => coursesApi.deleteSchedule(courseId, id),
+    onSettled: async () => {
+      setDeleting(null);
+      await invalidateCourseData(queryClient, courseId);
+    },
+  });
   const justCreated = Boolean((location.state as { justCreated?: boolean } | null)?.justCreated);
 
   const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal) });
@@ -290,7 +298,7 @@ export function CourseDetailPage() {
         <div className="row-between">
           <h2 className="section-title">排课</h2>
           <div className="row" style={{ alignItems: 'center' }}>
-            <Button variant="secondary" size="sm" onClick={() => setScheduleDialogOpen(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setSlot('new')}>
               添加排课
             </Button>
             <Link className="small" to="/courses/timetable">
@@ -301,6 +309,7 @@ export function CourseDetailPage() {
         {course.status === 'Pending' ? (
           <p className="small muted">课程待确认，确认后板块与提醒才会生效；排课可先行核对。</p>
         ) : null}
+        <InlineError error={deleteSlot.error} />
         {schedule.isPending ? <LoadingState label="正在加载排课…" /> : null}
         {schedule.isError ? (
           <ErrorState error={schedule.error} onRetry={() => void schedule.refetch()} />
@@ -311,7 +320,7 @@ export function CourseDetailPage() {
             description="可手动录入排课，或通过 ICS / 教务导入整份课表。"
             action={
               <div className="row">
-                <Button variant="primary" size="sm" onClick={() => setScheduleDialogOpen(true)}>
+                <Button variant="primary" size="sm" onClick={() => setSlot('new')}>
                   手动添加排课
                 </Button>
                 <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
@@ -334,6 +343,10 @@ export function CourseDetailPage() {
                   </span>
                 </div>
                 <span className="small">{item.classroom ?? '教室待定'}</span>
+                <div className="row">
+                  <Button variant="secondary" size="sm" onClick={() => setSlot(item)}>编辑排课</Button>
+                  <Button variant="dangerGhost" size="sm" onClick={() => setDeleting(item)}>删除排课</Button>
+                </div>
               </div>
             ))}
           </div>
@@ -368,16 +381,28 @@ export function CourseDetailPage() {
         onCancel={() => setConfirmDelete(false)}
       />
 
-      <ScheduleFormDialog
-        open={scheduleDialogOpen}
-        courseId={course.id}
-        courseName={course.name}
-        onSuccess={async () => {
-          setScheduleDialogOpen(false);
-          await queryClient.invalidateQueries({ queryKey: ['courseSchedule', courseId] });
-        }}
-        onClose={() => setScheduleDialogOpen(false)}
+      <ConfirmDialog
+        open={!!deleting}
+        title="删除这条排课？"
+        description={deleting ? `${course.name} · ${weekdayLabel(deleting.dayOfWeek)} · ${formatPeriodLabel(deleting.startPeriod, deleting.endPeriod)} · ${scheduleWeekLabel(deleting)}。课程本身会保留。` : ''}
+        confirmLabel="确认删除"
+        danger
+        busy={deleteSlot.isPending}
+        onConfirm={() => deleting && deleteSlot.mutate(deleting.id)}
+        onCancel={() => setDeleting(null)}
       />
+      {slot && (
+        <ScheduleFormDialog
+          initial={slot === 'new' ? undefined : slot}
+          courseName={course.name}
+          onSave={async (item) => {
+            if (slot === 'new') await coursesApi.addSchedule(courseId, item);
+            else await coursesApi.updateSchedule(courseId, slot.id, item);
+            await invalidateCourseData(queryClient, courseId);
+          }}
+          onClose={() => setSlot(null)}
+        />
+      )}
     </div>
   );
 }
