@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using Genie.Api.Common;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Genie;
 using Genie.Api.Enums;
@@ -85,10 +84,12 @@ public partial class GenieQueryService : IGenieQueryService
     {
         var result = intent switch
         {
-            GenieIntent.NextClass => await AnswerNextClassAsync(userId, question, tzOffsetMinutes, cancellationToken),
+            GenieIntent.NextClass => await AnswerTimetableAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.UpcomingDDL => await AnswerUpcomingDdlAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ExamQuery => await AnswerExamAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.LectureQuery => await AnswerLectureAsync(userId, question, tzOffsetMinutes, cancellationToken),
+            GenieIntent.LocationQuery when HasScheduleTime(question) =>
+                await AnswerTimetableAsync(userId, question, tzOffsetMinutes, cancellationToken, location: true),
             GenieIntent.LocationQuery => await AnswerLocationAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ScheduleChangeQuery => await AnswerScheduleChangeAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ConceptQuery => await AnswerConceptAsync(userId, question, cancellationToken),
@@ -379,8 +380,8 @@ public partial class GenieQueryService : IGenieQueryService
             "暂无调课、停课或教室变更信息。", null, Array.Empty<GenieAnswerSource>()));
     }
 
-    private async Task<QueryResult> AnswerNextClassAsync(Guid userId, string question, int tzOffsetMinutes,
-        CancellationToken cancellationToken)
+    private async Task<QueryResult> AnswerTimetableAsync(Guid userId, string question, int tzOffsetMinutes,
+        CancellationToken cancellationToken, bool location = false)
     {
         var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
         var now = DateTimeOffset.UtcNow.ToOffset(offset);
@@ -389,6 +390,8 @@ public partial class GenieQueryService : IGenieQueryService
         if (ambiguity.Count > 0)
             return QueryResult.Of(GenieAnswerType.Structured, CourseConflictClarification(ambiguity, "课表"));
         var timeQuestion = WithoutCourseMentions(question, mentions);
+        if (location)
+            timeQuestion = LocationWords().Replace(timeQuestion, " ");
         var requestedWeek = TeachingWeekExpression().Match(timeQuestion);
         int? teachingWeek = requestedWeek.Success ? ParseTeachingWeek(requestedWeek.Groups["number"].Value) : null;
         if (teachingWeek is < 1 or > 30)
@@ -470,13 +473,10 @@ public partial class GenieQueryService : IGenieQueryService
             .Select(enrollment => new CourseCalendar(enrollment.CourseOfferingId, enrollment.CourseOffering.AcademicYear,
                 enrollment.CourseOffering.Semester, null))
             .ToListAsync(cancellationToken);
-        var termDates = await _db.TermCalendars.AsNoTracking()
-            .Where(calendar => calendar.UserId == userId && calendar.FirstWeekMonday != default)
-            .ToDictionaryAsync(calendar => (calendar.AcademicYear, calendar.Semester),
-                calendar => calendar.FirstWeekMonday, cancellationToken);
+        var termDates = await PersonalSchedule.CalendarDatesAsync(_db, userId, cancellationToken);
         return entries.Select(entry =>
         {
-            var term = (entry.AcademicYear.Trim(), SemesterNormalizer.Normalize(entry.Semester));
+            var term = PersonalSchedule.TermKey(entry.AcademicYear, entry.Semester);
             return termDates.TryGetValue(term, out var firstWeekMonday)
                 ? entry with { FirstWeekMonday = firstWeekMonday }
                 : entry;
@@ -808,6 +808,9 @@ public partial class GenieQueryService : IGenieQueryService
 
     [GeneratedRegex(@"下节课|下一节|课程表|课表|自定义周|特殊周|单周|双周|重修课|有没有课|几节课|上课|有啥课|上午|下午|晚上|早上|第\s*\d+\s*节|next class", RegexOptions.IgnoreCase)]
     private static partial Regex TimetableWords();
+
+    [GeneratedRegex("在哪里|在哪儿|在哪|哪个教室|教室|地点|位置|几楼|where", RegexOptions.IgnoreCase)]
+    private static partial Regex LocationWords();
 
     [GeneratedRegex("以及|和|与|[、，,；;]")]
     private static partial Regex DdlClauseSeparator();

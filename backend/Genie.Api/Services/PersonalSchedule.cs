@@ -1,3 +1,4 @@
+using Genie.Api.Common;
 using Genie.Api.Data;
 using Genie.Api.Enums;
 using Genie.Api.Models;
@@ -25,18 +26,38 @@ internal record PersonalSchedule(Guid CourseId, string Name, string AcademicYear
 
     private static int Weekday(DateOnly date) => ((int)date.DayOfWeek + 6) % 7 + 1;
 
-    internal static Task<List<PersonalSchedule>> ForWeekdaysAsync(GenieDbContext db, Guid userId,
+    internal static (string Year, string Semester) TermKey(string year, string semester)
+        => (year.Trim(), SemesterNormalizer.Normalize(semester));
+
+    internal static async Task<Dictionary<(string Year, string Semester), DateOnly>> CalendarDatesAsync(
+        GenieDbContext db, Guid userId, CancellationToken ct)
+    {
+        var calendars = await db.TermCalendars.AsNoTracking()
+            .Where(t => t.UserId == userId && t.FirstWeekMonday != default)
+            .Select(t => new { t.AcademicYear, t.Semester, t.FirstWeekMonday })
+            .ToListAsync(ct);
+        // 历史写法归一后可能重合。日期不一致时交给调用方提示核对。
+        return calendars.GroupBy(t => TermKey(t.AcademicYear, t.Semester))
+            .Where(group => group.Select(t => t.FirstWeekMonday).Distinct().Count() == 1)
+            .ToDictionary(group => group.Key, group => group.First().FirstWeekMonday);
+    }
+
+    internal static async Task<List<PersonalSchedule>> ForWeekdaysAsync(GenieDbContext db, Guid userId,
         int[] weekdays, CancellationToken ct)
-        => db.CourseSchedules.AsNoTracking()
+    {
+        var rows = await db.CourseSchedules.AsNoTracking()
             .Where(s => weekdays.Contains(s.DayOfWeek) && s.Enrollment.UserId == userId &&
                 s.Enrollment.IsConfirmed && s.Enrollment.Status == EnrollmentStatus.Active)
             .OrderBy(s => s.StartPeriod)
             .Select(s => new PersonalSchedule(s.Enrollment.CourseOfferingId,
                 s.Enrollment.DisplayName ?? s.Enrollment.CourseOffering.Name,
-                s.Enrollment.CourseOffering.AcademicYear, s.Enrollment.CourseOffering.Semester,
-                db.TermCalendars.Where(t => t.UserId == userId &&
-                    t.AcademicYear == s.Enrollment.CourseOffering.AcademicYear &&
-                    t.Semester == s.Enrollment.CourseOffering.Semester)
-                    .Select(t => t.FirstWeekMonday).FirstOrDefault(), s))
+                s.Enrollment.CourseOffering.AcademicYear, s.Enrollment.CourseOffering.Semester, default, s))
             .ToListAsync(ct);
+        if (rows.Count == 0) return rows;
+        var calendars = await CalendarDatesAsync(db, userId, ct);
+        return rows.Select(row => row with
+        {
+            FirstWeekMonday = calendars.GetValueOrDefault(TermKey(row.AcademicYear, row.Semester))
+        }).ToList();
+    }
 }

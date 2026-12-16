@@ -731,6 +731,72 @@ public class GenieStructuredQueryTests
     }
 
     [Fact]
+    public async Task Location_UsesRequestedDateAndTeachingWeekBeforeSelectingRooms()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var enrollment = course.Enrollments.Single();
+        var tomorrow = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(TZ_CN)).Date).AddDays(1);
+        var weekday = ((int)tomorrow.DayOfWeek + 6) % 7 + 1;
+        db.TermCalendars.Add(new TermCalendar
+        {
+            UserId = user.Id, AcademicYear = course.AcademicYear, Semester = "1",
+            FirstWeekMonday = tomorrow.AddDays(1 - weekday)
+        });
+        CourseSchedule Slot(int day, int period, WeekPattern pattern, string room) => new()
+        {
+            Enrollment = enrollment, Classroom = room, DayOfWeek = day, StartWeek = 1, EndWeek = 8,
+            StartPeriod = period, EndPeriod = period + 1, WeekPattern = pattern
+        };
+        var special = Slot(weekday, 5, WeekPattern.Custom, "特殊教室");
+        special.CustomWeeks = "3,5";
+        db.CourseSchedules.AddRange(Slot(weekday, 1, WeekPattern.Even, "双周教室"),
+            Slot(weekday % 7 + 1, 3, WeekPattern.Every, "其他星期教室"), special,
+            Slot(weekday, 7, WeekPattern.Odd, "单周教室"));
+        await db.SaveChangesAsync();
+        await CreateExamAsync(db, user.Id, course, "期末考试", DateTimeOffset.UtcNow.AddDays(10), "考场");
+
+        var reply = await genie.QueryAsync(user.Id, "明天数据库在哪里上课？", TZ_CN, default);
+        Assert.Equal(GenieIntent.LocationQuery, reply.Intent);
+        Assert.Contains("单周教室", reply.Answer);
+        Assert.DoesNotContain("双周教室", reply.Answer);
+        Assert.DoesNotContain("特殊教室", reply.Answer);
+        Assert.DoesNotContain("其他星期教室", reply.Answer);
+        Assert.DoesNotContain("考场", reply.Answer);
+        var dayName = "一二三四五六日"[weekday - 1];
+        var week = await genie.QueryAsync(user.Id, $"第3教学周周{dayName}数据库在哪个教室？", TZ_CN, default);
+        Assert.Contains("特殊教室", week.Answer);
+        Assert.DoesNotContain("其他星期教室", week.Answer);
+        Assert.DoesNotContain("双周教室", week.Answer);
+    }
+
+    [Theory]
+    [InlineData("第一学期", "1")]
+    [InlineData("1", "第一学期")]
+    public async Task PersonalCalendar_NormalizesCourseAndCalendarTerms(string courseTerm, string calendarTerm)
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        course.Semester = courseTerm;
+        db.TermCalendars.Add(new TermCalendar
+        {
+            UserId = user.Id, AcademicYear = course.AcademicYear, Semester = calendarTerm,
+            FirstWeekMonday = new DateOnly(2027, 1, 4)
+        });
+        db.CourseSchedules.Add(new CourseSchedule
+        {
+            Enrollment = course.Enrollments.Single(), DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+            StartWeek = 1, EndWeek = 4, WeekPattern = WeekPattern.Even, Classroom = "B202"
+        });
+        await db.SaveChangesAsync();
+        var odd = await genie.QueryAsync(user.Id, "2027-01-04数据库在哪里上课", TZ_CN, default);
+        Assert.Contains("没有课", odd.Answer);
+        var even = await genie.QueryAsync(user.Id, "2027-01-11数据库在哪里上课", TZ_CN, default);
+        Assert.Contains("B202", even.Answer);
+        Assert.False(even.HasUnverifiedSource);
+        var ddl = await genie.QueryAsync(user.Id, "第2周数据库有什么作业", TZ_CN, default);
+        Assert.Contains("1月11日", ddl.Answer);
+    }
+
+    [Fact]
     public async Task TeachingWeekDdl_DefaultCalendarIsNotAnAnchor()
     {
         var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
