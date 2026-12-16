@@ -15,7 +15,7 @@ public class RuleBasedGenieIntentClassifier : IGenieIntentClassifier
 
         // 通道二：中文概念性问题（后续由 RAG + 置信度处理，当前转课程板块）。
         // 注意：不含"是什么"——"考试是什么时候"应走结构化检索。
-        if (ContainsAny(q, "什么是", "怎么理解", "如何理解", "有什么区别", "区别是", "为什么", "原理",
+        if (ContainsAny(q, "什么是", "怎么理解", "如何理解", "有什么区别", "区别是", "为什么",
                 "定义是", "是什么意思", "什么意思", "怎么做", "介绍一下"))
             return GenieIntent.ConceptQuery;
 
@@ -29,17 +29,23 @@ public class RuleBasedGenieIntentClassifier : IGenieIntentClassifier
         if (ContainsAny(q, "考试", "考什么", "什么时候考", "期末", "期中", "exam"))
             return GenieIntent.ExamQuery;
 
-        if (ContainsAny(q, "ddl", "deadline", "截止", "要交", "提交", "作业", "任务", "due"))
+        if (ContainsAny(q, "ddl", "deadline", "截止", "到期", "要交", "提交", "作业", "任务", "due", "assignment"))
             return GenieIntent.UpcomingDDL;
 
         if (ContainsAny(q, "在哪里", "在哪儿", "在哪", "地点", "位置", "哪个教室", "几楼", "where"))
             return GenieIntent.LocationQuery;
 
-        if (ContainsAny(q, "下节课", "下一节", "什么课", "课程表", "课表", "上什么课", "有没有课", "next class"))
+        if (ContainsAny(q, "下节课", "下一节", "什么课", "课程表", "课表", "上什么课", "有没有课", "next class",
+                "有啥课", "几节课", "有课吗", "有哪些课", "课程安排"))
+            return GenieIntent.NextClass;
+
+        // 选退课关键词仅限制宽泛的时间规则，保留“重修课的课表”等明确查询。
+        if (GenieQueryService.HasScheduleTime(q) && q.Contains('课')
+            && !ContainsAny(q, "退课", "选课", "退选", "加课", "换课", "免修", "重修"))
             return GenieIntent.NextClass;
 
         // 英文概念问题：仅当未命中任何结构化意图词时。
-        if (ContainsAny(q, "what is", "what does", "explain", "difference between", "how to", "why",
+        if (ContainsAny(q, "原理", "what is", "what does", "explain", "difference between", "how to", "why",
                 "meaning of", "definition of"))
             return GenieIntent.ConceptQuery;
 

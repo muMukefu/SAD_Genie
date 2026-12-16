@@ -606,8 +606,11 @@ public partial class CourseService : ICourseService
             : new TermCalendarResponse(calendar.AcademicYear, calendar.Semester, calendar.FirstWeekMonday);
     }
 
+    internal static bool IsActiveInWeek(CourseSchedule schedule, int week) =>
+        IsActiveInWeek(schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks, week);
+
     /// <summary>某条排课在指定教学周是否生效（与前端 weeks.ts 的判定保持一致）。</summary>
-    private static bool IsActiveInWeek(int startWeek, int endWeek, WeekPattern pattern, string? customWeeks, int week)
+    internal static bool IsActiveInWeek(int startWeek, int endWeek, WeekPattern pattern, string? customWeeks, int week)
     {
         if (week < startWeek || week > endWeek) return false;
         switch (pattern)
@@ -631,7 +634,7 @@ public partial class CourseService : ICourseService
             schedule.CustomWeeks ?? string.Empty, schedule.Classroom ?? string.Empty);
 
     /// <summary>解析逗号/中文逗号/空白分隔的自定义周次，去重排序，忽略非法值（1-60）。</summary>
-    private static List<int> ParseCustomWeeks(string? value)
+    internal static List<int> ParseCustomWeeks(string? value)
     {
         var weeks = new HashSet<int>();
         if (!string.IsNullOrWhiteSpace(value))
