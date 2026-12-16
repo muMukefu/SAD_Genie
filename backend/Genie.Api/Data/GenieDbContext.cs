@@ -45,12 +45,22 @@ public class GenieDbContext : DbContext
             entity.Property(course => course.Status)
                 .HasDefaultValue(CourseStatus.Confirmed)
                 .HasSentinel((CourseStatus)(-1));
-            entity.HasIndex(course => new { course.Code, course.AcademicYear, course.Semester });
+            entity.Property(c => c.Code).IsRequired();
+            entity.HasIndex(c => c.Code).IsUnique();
+            entity.HasMany(c => c.OfficialSlots).WithOne().HasForeignKey(s => s.CourseOfferingId);
             entity.HasOne(course => course.CourseBoard)
                 .WithOne(board => board.CourseOffering)
                 .HasForeignKey<CourseBoard>(board => board.CourseOfferingId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<OfficialSlot>().HasIndex(s => new
+            { s.CourseOfferingId, s.Week, s.DayOfWeek, s.StartPeriod, s.EndPeriod }).IsUnique();
+        modelBuilder.Entity<Enrollment>().HasOne(e => e.Snapshot).WithOne()
+            .HasForeignKey<ImportSnapshot>(s => s.EnrollmentId);
+        modelBuilder.Entity<Todo>().HasOne(t => t.LinkedEnrollment).WithMany()
+            .HasForeignKey(t => t.LinkedEnrollmentId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Todo>().HasQueryFilter(t => !t.IsDeleted);
 
         modelBuilder.Entity<Enrollment>(entity =>
         {
@@ -67,9 +77,11 @@ public class GenieDbContext : DbContext
 
         modelBuilder.Entity<CourseSchedule>(entity =>
         {
-            entity.HasOne(schedule => schedule.CourseOffering)
+            entity.HasQueryFilter(s => !s.IsDeleted);
+            entity.HasIndex(s => new { s.EnrollmentId, s.DayOfWeek, s.StartPeriod });
+            entity.HasOne(schedule => schedule.Enrollment)
                 .WithMany(course => course.Schedules)
-                .HasForeignKey(schedule => schedule.CourseOfferingId)
+                .HasForeignKey(schedule => schedule.EnrollmentId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -134,7 +146,7 @@ public class GenieDbContext : DbContext
         modelBuilder.Entity<ClassReminderDelivery>(entity =>
         {
             entity.HasIndex(item => new { item.ScheduleId, item.UserId, item.ClassStartTime, item.Channel }).IsUnique();
-            entity.HasOne(item => item.Schedule).WithMany().HasForeignKey(item => item.ScheduleId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.Schedule).WithMany().HasForeignKey(item => item.ScheduleId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

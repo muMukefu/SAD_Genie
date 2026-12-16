@@ -36,13 +36,17 @@ public record IcsImportPreviewResponse(
     string Semester,
     DateOnly? FirstWeekMonday,
     IReadOnlyList<IcsCourseDraft> Courses,
-    int ConflictsCount);
+    int ConflictsCount, Guid Token = default);
+
+public record ImportPlan(Guid Token, List<string> Changes);
 
 /// <summary>
 /// 确认导入请求：前端把（可能编辑过的）课程草稿传回，后端写入 DB。
 /// </summary>
 public class IcsImportConfirmRequest
 {
+    public Guid Token { get; set; }
+    public string? SourceKey { get; set; }
     public string Source { get; set; } = string.Empty;
     public List<IcsCourseDraft> Courses { get; set; } = new();
 

@@ -63,6 +63,7 @@ export function AppLayout() {
         </Link>
       </div>
 
+      <ReminderHost />
       <main className="app-main" key={location.pathname.split('/')[1] ?? 'root'}>
         <Outlet />
       </main>
@@ -78,7 +79,6 @@ export function AppLayout() {
         ))}
       </nav>
 
-      <ReminderHost />
     </div>
   );
 }

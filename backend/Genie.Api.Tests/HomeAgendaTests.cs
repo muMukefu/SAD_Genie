@@ -41,7 +41,7 @@ public class HomeAgendaTests
         var course = await TestDb.CreateCourseAsync(db, user.Id, "高等数学");
         db.CourseSchedules.Add(new CourseSchedule
         {
-            CourseOfferingId = course.Id, DayOfWeek = dayOfWeek, StartPeriod = 3, EndPeriod = 4,
+            EnrollmentId = course.Enrollments.Single().Id, DayOfWeek = dayOfWeek, StartPeriod = 3, EndPeriod = 4,
             StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every, Classroom = "A101"
         });
         db.TermCalendars.Add(new TermCalendar
@@ -71,7 +71,7 @@ public class HomeAgendaTests
         var course = await TestDb.CreateCourseAsync(db, user.Id, "高等数学");
         db.CourseSchedules.Add(new CourseSchedule
         {
-            CourseOfferingId = course.Id, DayOfWeek = dayOfWeek, StartPeriod = 1, EndPeriod = 2,
+            EnrollmentId = course.Enrollments.Single().Id, DayOfWeek = dayOfWeek, StartPeriod = 1, EndPeriod = 2,
             StartWeek = 1, EndWeek = 16, WeekPattern = WeekPattern.Every
         });
         await db.SaveChangesAsync();

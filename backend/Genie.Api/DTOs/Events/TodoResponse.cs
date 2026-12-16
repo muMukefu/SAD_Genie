@@ -20,4 +20,4 @@ public record TodoResponse(
     Guid? CourseOfferingId,
     string? CourseName,
     bool IsSubscribed,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt, Guid? LinkedEnrollmentId = null);

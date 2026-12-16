@@ -128,7 +128,7 @@ public class GenieStructuredQueryTests
         var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
         db.CourseSchedules.Add(new CourseSchedule
         {
-            CourseOfferingId = course.Id,
+            EnrollmentId = course.Enrollments.Single().Id,
             DayOfWeek = TodayWeekdayCn(),
             StartPeriod = 3,
             EndPeriod = 4,
@@ -336,12 +336,12 @@ public class GenieStructuredQueryTests
         db.CourseSchedules.AddRange(
             new CourseSchedule
             {
-                CourseOfferingId = course.Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
+                EnrollmentId = course.Enrollments.Single().Id, DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2,
                 StartWeek = 1, EndWeek = 16, Classroom = "A101"
             },
             new CourseSchedule
             {
-                CourseOfferingId = course.Id, DayOfWeek = 3, StartPeriod = 3, EndPeriod = 4,
+                EnrollmentId = course.Enrollments.Single().Id, DayOfWeek = 3, StartPeriod = 3, EndPeriod = 4,
                 StartWeek = 1, EndWeek = 16, Classroom = "B202"
             });
         await db.SaveChangesAsync();
@@ -553,7 +553,7 @@ public class GenieStructuredQueryTests
         for (var day = 1; day <= 3; day++)
             db.CourseSchedules.Add(new CourseSchedule
             {
-                CourseOfferingId = math.Id, DayOfWeek = (TodayWeekdayCn() - 1 + day) % 7 + 1,
+                EnrollmentId = math.Enrollments.Single().Id, DayOfWeek = (TodayWeekdayCn() - 1 + day) % 7 + 1,
                 StartWeek = 1, EndWeek = 16, StartPeriod = 1, EndPeriod = 2, Classroom = $"教室{day}"
             });
         await db.SaveChangesAsync();
@@ -601,7 +601,7 @@ public class GenieStructuredQueryTests
             Source = "ics",
             Courses = new()
             {
-                new IcsCourseDraft("数据库系统", null, null, "2026-2027", "1", new[]
+                new IcsCourseDraft("数据库系统", "CS210", null, "2026-2027", "1", new[]
                 {
                     new IcsScheduleDraft(1, 1, 2, 1, 4, WeekPattern.Odd, null, "单周教室"),
                     new IcsScheduleDraft(1, 1, 2, 1, 4, WeekPattern.Even, null, "双周教室"),
@@ -640,5 +640,142 @@ public class GenieStructuredQueryTests
         var custom = await genie.QueryAsync(user.Id, "特殊周的课表", TZ_CN, CancellationToken.None);
         Assert.Contains("自定义周教室", custom.Answer);
         Assert.DoesNotContain("双周教室", custom.Answer);
+    }
+
+    [Fact]
+    public async Task LinkedTodos_UsePersonalNameAndKeepCourseDatePairs()
+    {
+        var (db, genie, user, math) = CreateUserWithCourse("高等数学");
+        var database = await TestDb.CreateCourseAsync(db, user.Id, "数据库系统");
+        var mine = math.Enrollments.Single();
+        mine.DisplayName = "微积分";
+        var mate = await TestDb.CreateUserAsync(db, "mate@example.com");
+        var theirs = new Enrollment { UserId = mate.Id, CourseOfferingId = math.Id, IsConfirmed = true };
+        db.Enrollments.Add(theirs);
+        await db.SaveChangesAsync();
+        var todos = new TodoService(db, new ReminderPlanner(db));
+        var date = new DateTimeOffset(2027, 1, 4, 12, 0, 0, TimeSpan.FromHours(8));
+        Task<TodoResponse> Add(Enrollment e, TodoType type, string title, int days) =>
+            todos.CreateAsync(e.UserId, new CreateTodoRequest
+            {
+                Scope = EventScope.Personal, Type = type, Title = title, DueTime = date.AddDays(days),
+                LinkedEnrollmentId = e.Id
+            }, default);
+
+        await Add(mine, TodoType.Assignment, "微积分习题", 0);
+        await Add(mine, TodoType.Assignment, "另一日期的习题", 1);
+        await Add(theirs, TodoType.Assignment, "同学的习题", 0);
+        await Add(database.Enrollments.Single(), TodoType.Assignment, "建表任务", 1);
+        await Add(database.Enrollments.Single(), TodoType.Assignment, "另一日期的任务", 0);
+        var paired = await genie.QueryAsync(user.Id, "2027-01-04微积分和2027-01-05数据库分别有什么作业", TZ_CN, default);
+        Assert.Contains("《微积分》微积分习题", paired.Answer);
+        Assert.Contains("《数据库系统》建表任务", paired.Answer);
+        Assert.DoesNotContain("另一日期", paired.Answer);
+        Assert.DoesNotContain("同学的", paired.Answer);
+        Assert.DoesNotContain("没有截止", paired.Answer);
+
+        await Add(mine, TodoType.Exam, "个人测验", 0);
+        await Add(theirs, TodoType.Exam, "同学的测验", 0);
+        await CreateExamAsync(db, user.Id, database, "公共测验", date);
+        var exams = await genie.QueryAsync(user.Id, "高数和数据库的考试时间", TZ_CN, default);
+        Assert.Contains("《微积分》个人测验", exams.Answer);
+        Assert.Contains("《数据库系统》公共测验", exams.Answer);
+        Assert.DoesNotContain("同学的", exams.Answer);
+        Assert.DoesNotContain("暂无", exams.Answer);
+    }
+
+    [Fact]
+    public async Task Timetable_UsesOwnConfirmedEnrollmentAndCalendarAcrossDates()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var mine = course.Enrollments.Single();
+        mine.DisplayName = "关系模型";
+        var mate = await TestDb.CreateUserAsync(db, "other@example.com");
+        var theirs = new Enrollment { UserId = mate.Id, CourseOfferingId = course.Id, IsConfirmed = true };
+        var pending = await TestDb.CreateCourseAsync(db, user.Id, "待确认课程");
+        pending.Enrollments.Single().IsConfirmed = false;
+        var first = new DateOnly(2027, 1, 4);
+        foreach (var entry in new[] { mine, theirs })
+            db.TermCalendars.Add(new TermCalendar
+            {
+                UserId = entry.UserId, AcademicYear = course.AcademicYear, Semester = course.Semester,
+                FirstWeekMonday = entry == mine ? first : first.AddDays(-7)
+            });
+        CourseSchedule Slot(Enrollment e, string room) => new()
+        {
+            Enrollment = e, Classroom = room, DayOfWeek = 1, StartWeek = 1, EndWeek = 4,
+            StartPeriod = 1, EndPeriod = 2, WeekPattern = WeekPattern.Odd
+        };
+        db.CourseSchedules.AddRange(Slot(mine, "甲教室"), Slot(theirs, "乙教室"),
+            Slot(pending.Enrollments.Single(), "待确认教室"));
+        await db.SaveChangesAsync();
+
+        var question = "2027-01-04和2027-01-11有什么课";
+        var a = await genie.QueryAsync(user.Id, question, TZ_CN, default);
+        Assert.Contains("1月4日 周一 第1-2节《关系模型》", a.Answer);
+        Assert.Contains("甲教室", a.Answer);
+        Assert.DoesNotContain("1月11日 周一", a.Answer);
+        Assert.DoesNotContain("乙教室", a.Answer);
+        Assert.DoesNotContain("待确认", a.Answer);
+        var b = await genie.QueryAsync(mate.Id, question, TZ_CN, default);
+        Assert.Contains("1月11日 周一 第1-2节《数据库系统》", b.Answer);
+        Assert.Contains("乙教室", b.Answer);
+        Assert.DoesNotContain("1月4日 周一", b.Answer);
+        Assert.DoesNotContain("甲教室", b.Answer);
+        var matcher = new CourseMatcher(db);
+        Assert.Empty(await matcher.MatchAsync(user.Id, "待确认课程考试", default));
+        Assert.Empty(await matcher.MatchAsync(mate.Id, "关系模型考试", default));
+        var week = await genie.QueryAsync(user.Id, "第三教学周关系模型有什么课", TZ_CN, default);
+        Assert.Contains("甲教室", week.Answer);
+        Assert.DoesNotContain("乙教室", week.Answer);
+    }
+
+    [Fact]
+    public async Task TeachingWeekDdl_DefaultCalendarIsNotAnAnchor()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var term = new TermCalendar { UserId = user.Id, AcademicYear = course.AcademicYear,
+            Semester = course.Semester, ScheduleRevision = 2 };
+        db.TermCalendars.Add(term);
+        await db.SaveChangesAsync();
+        var question = "第3教学周数据库有什么作业";
+        var missing = await genie.QueryAsync(user.Id, question, TZ_CN, default);
+        Assert.Contains("无法确认", missing.Answer);
+        term.FirstWeekMonday = new DateOnly(2027, 1, 4);
+        await db.SaveChangesAsync();
+        var todos = new TodoService(db, new ReminderPlanner(db));
+        await todos.CreateAsync(user.Id, new CreateTodoRequest
+        {
+            Type = TodoType.Assignment, Title = "索引练习", Scope = EventScope.Personal,
+            LinkedEnrollmentId = course.Enrollments.Single().Id,
+            DueTime = new DateTimeOffset(2027, 1, 19, 9, 0, 0, TimeSpan.FromHours(8))
+        }, default);
+        Assert.Contains("索引练习", (await genie.QueryAsync(user.Id, question, TZ_CN, default)).Answer);
+    }
+
+    [Theory]
+    [InlineData(2027, 1, 5)]
+    [InlineData(9999, 12, 27)]
+    public async Task CalendarImport_RejectsInvalidTermStartBeforeWriting(int year, int month, int day)
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "invalid-term@example.com");
+        var courses = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var request = new IcsImportConfirmRequest
+        {
+            Source = "ics",
+            FirstWeekMonday = new DateOnly(year, month, day),
+            Courses = new()
+            {
+                new IcsCourseDraft("数据库系统", "DB202", null, "2026-2027", "1",
+                    new[] { new IcsScheduleDraft(1, 1, 2, 1, 8, WeekPattern.Every, null, "B413") },
+                    Array.Empty<string>())
+            }
+        };
+        var error = await Assert.ThrowsAsync<Common.DomainException>(() =>
+            courses.ConfirmIcsImportAsync(user.Id, request, default));
+        Assert.Contains("周一", error.Message);
+        Assert.Empty(await db.TermCalendars.ToListAsync());
+        Assert.Empty(await db.Enrollments.ToListAsync());
     }
 }

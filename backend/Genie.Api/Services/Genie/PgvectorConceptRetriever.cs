@@ -39,7 +39,7 @@ internal sealed class PgvectorConceptRetriever(
         if (topK <= 0 || string.IsNullOrWhiteSpace(question))
             return [];
 
-        var enrolled = db.Enrollments.Where(entry => entry.UserId == userId && entry.Status == EnrollmentStatus.Active)
+        var enrolled = db.Enrollments.Where(entry => entry.UserId == userId && entry.IsConfirmed && entry.Status == EnrollmentStatus.Active)
             .Select(entry => entry.CourseOfferingId);
         var posts = db.Posts.AsNoTracking().Where(post => post.Zone == PostZone.QnA
             && (excludedPostId == null || post.Id != excludedPostId)

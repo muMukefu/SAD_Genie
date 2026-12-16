@@ -9,6 +9,7 @@ namespace Genie.Api.Models;
 /// </summary>
 public class TermCalendar
 {
+    [ConcurrencyCheck] public long ScheduleRevision { get; set; }
     [Key]
     public Guid Id { get; set; }
 

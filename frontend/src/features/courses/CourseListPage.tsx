@@ -1,15 +1,16 @@
-import { semesterLabel } from '../../shared/lib/weeks';
+import { semesterLabel, hasUsableBoard } from '../../shared/lib/weeks';
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
+import { invalidateCourseData } from './invalidateCourses';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { coursesApi } from '../../api/courses';
 import { Badge } from '../../shared/components/Badges';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { PageHeader } from '../../shared/components/PageHeader';
-import { EmptyState, ErrorState, LoadingState } from '../../shared/components/States';
+import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
 import { TextInput } from '../../shared/components/FormField';
 import { COURSE_STATUS_LABELS } from '../../shared/lib/labels';
-import { hasUsableBoard } from '../../shared/lib/weeks';
 import styles from './courses.module.css';
 
 export function CourseListPage() {
@@ -26,6 +27,19 @@ export function CourseListPage() {
     );
   }, [query.data, search]);
 
+  const client = useQueryClient();
+  const [selected, setSelected] = useState<string[] | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const chosen = courses.filter((course) => selected?.includes(course.id));
+  const batch = useMutation({
+    mutationFn: coursesApi.batchUnenroll,
+    onSuccess: async () => {
+      setSelected(null);
+      await invalidateCourseData(client);
+    },
+    onSettled: () => setConfirming(false),
+  });
+
   return (
     <div className="page">
       <PageHeader
@@ -39,6 +53,11 @@ export function CourseListPage() {
             <Link className={buttonClass('secondary', 'sm')} to="/courses/import">
               导入课表
             </Link>
+            {!!query.data?.length && !selected && (
+              <Button variant="secondary" size="sm" onClick={() => { batch.reset(); setSelected([]); }}>
+                批量管理
+              </Button>
+            )}
             <Link className={buttonClass('primary', 'sm')} to="/courses/new">
               手动新建
             </Link>
@@ -54,16 +73,54 @@ export function CourseListPage() {
           id="course-search"
           className={styles.searchInput}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="在本学期课程中搜索名称、代码或教师"
+          onChange={(event) => { setSearch(event.target.value); if (selected) setSelected([]); }}
+          placeholder="搜索名称、代码或教师"
         />
         {search ? (
-          <Button variant="ghost" size="sm" onClick={() => setSearch('')}>
+          <Button variant="ghost" size="sm" onClick={() => { setSearch(''); if (selected) setSelected([]); }}>
             清除
           </Button>
         ) : null}
       </div>
 
+      {selected && (
+        <div className="card stack">
+          <div className="row-between">
+            <label className="row">
+              <input type="checkbox" disabled={!courses.length || batch.isPending}
+                checked={!!courses.length && chosen.length === courses.length}
+                onChange={(event) => setSelected(event.target.checked ? courses.map((item) => item.id) : [])} />
+              全选当前结果（已选 {chosen.length} 门）
+            </label>
+            <div className="row">
+              <Button size="sm" variant="secondary" disabled={batch.isPending} onClick={() => setSelected(null)}>取消</Button>
+              <Button size="sm" variant="danger" disabled={!chosen.length || batch.isPending} onClick={() => setConfirming(true)}>
+                批量退课
+              </Button>
+            </div>
+          </div>
+          <p className="small muted">更改搜索条件会清空选择。</p>
+
+        </div>
+      )}
+      <InlineError error={batch.error} />
+      {batch.isSuccess && (
+        <p className="card" role="status">
+          已退选 {batch.data.deletedCount} 门课程。
+          {batch.data.distinctCount > batch.data.deletedCount &&
+            `另有 ${batch.data.distinctCount - batch.data.deletedCount} 门未退选，请核对最新列表。`}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title={`确认退选 ${chosen.length} 门课程？`}
+        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。将删除的关联待办：${chosen.flatMap(c => c.linkedTodos ?? []).join("、") || "无"}。公共板块保留。`}
+        confirmLabel="确认退课"
+        danger
+        busy={batch.isPending}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => chosen.length && batch.mutate(chosen)}
+      />
       {query.isPending ? <LoadingState label="正在加载课程…" /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
 
@@ -95,9 +152,16 @@ export function CourseListPage() {
             return (
               <article key={course.id} className={`card ${styles.courseCard}`}>
                 <div className="row-between">
-                  <Link className={styles.courseName} to={`/courses/${course.id}`}>
-                    {course.name}
-                  </Link>
+                  {selected ? (
+                    <label className={`row ${styles.courseName}`}>
+                      <input type="checkbox" checked={selected.includes(course.id)} disabled={batch.isPending}
+                        onChange={(event) => setSelected(event.target.checked
+                          ? [...selected, course.id] : selected.filter((id) => id !== course.id))} />
+                      {course.name}
+                    </label>
+                  ) : (
+                    <Link className={styles.courseName} to={`/courses/${course.id}`}>{course.name}</Link>
+                  )}
                   <Badge tone={course.status === 'Confirmed' ? 'success' : 'defense'}>
                     {COURSE_STATUS_LABELS[course.status]}
                   </Badge>

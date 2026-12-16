@@ -101,7 +101,7 @@ export function ReminderHost() {
   if (!active) {
     const needsPermission = pending.data?.some((item) => item.channel === 'LocalNotification')
       && browserNotificationPermission() !== 'granted';
-    return needsPermission ? <div className={styles.banner} role="status">
+    return needsPermission ? <div className={styles.permissionHint} role="status">
       浏览器通知尚未授权，提醒会保留在待发送列表。<Link to="/me/reminders?tab=settings">前往设置授权或改用页面内提醒</Link>
     </div> : null;
   }

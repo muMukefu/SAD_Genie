@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildTermOptions,
+  firstConflictWeek,
   hasUsableBoard,
   isScheduleActiveInWeek,
   parseCustomWeeks,
@@ -66,5 +67,21 @@ describe('学期与板块', () => {
     expect(hasUsableBoard({ status: 'Pending', boardId: '00000000-0000-0000-0000-000000000000' })).toBe(false);
     expect(hasUsableBoard({ status: 'Confirmed', boardId: '00000000-0000-0000-0000-000000000000' })).toBe(false);
     expect(hasUsableBoard({ status: 'Confirmed', boardId: 'b1' })).toBe(true);
+  });
+});
+
+describe('全周排课冲突', () => {
+  const slot = { ...base, dayOfWeek: 1, startPeriod: 1, endPeriod: 2, classroom: null };
+  it('跨周且节次边界重叠', () => {
+    expect(firstConflictWeek(slot, { ...slot, startPeriod: 2, startWeek: 12 })).toBe(12);
+  });
+  it('单双周错开、不同星期、相邻节次不冲突', () => {
+    expect(firstConflictWeek({ ...slot, weekPattern: 'Odd' }, { ...slot, weekPattern: 'Even' })).toBeNull();
+    expect(firstConflictWeek(slot, { ...slot, dayOfWeek: 2 })).toBeNull();
+    expect(firstConflictWeek(slot, { ...slot, startPeriod: 3, endPeriod: 4 })).toBeNull();
+  });
+  it('自定义周只比较实际共同生效的周次', () => {
+    expect(firstConflictWeek({ ...slot, weekPattern: 'Custom', customWeeks: '3,9,12' },
+      { ...slot, weekPattern: 'Custom', customWeeks: '5,12' })).toBe(12);
   });
 });

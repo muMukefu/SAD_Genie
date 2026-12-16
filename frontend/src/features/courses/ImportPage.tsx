@@ -10,8 +10,8 @@ import type {
   IcsImportPreviewResponse,
   IcsScheduleDraft,
   UrpTermOption,
-  WeekPattern,
 } from '../../api/types';
+import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { Badge } from '../../shared/components/Badges';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { FormField, Select, TextArea, TextInput } from '../../shared/components/FormField';
@@ -32,7 +32,6 @@ interface DraftSchedule extends IcsScheduleDraft {
 
 interface DraftCourse {
   key: string;
-  selected: boolean;
   name: string;
   code: string;
   teacher: string;
@@ -47,7 +46,6 @@ type TermOverrides = Partial<Pick<IcsCourseDraft, 'academicYear' | 'semester'>>;
 function toDrafts(preview: IcsImportPreviewResponse, overrides: TermOverrides): DraftCourse[] {
   return preview.courses.map((course, courseIndex) => ({
     key: `course-${courseIndex}`,
-    selected: true,
     name: course.name,
     code: course.code ?? '',
     teacher: course.teacher ?? '',
@@ -63,6 +61,7 @@ function toDrafts(preview: IcsImportPreviewResponse, overrides: TermOverrides): 
 
 function validateDrafts(drafts: DraftCourse[]): string | null {
   for (const course of drafts) {
+    if (!course.code.trim()) return `请补齐「${course.name}」的课程号`;
     if (!course.name.trim()) return `「${course.name || '未命名课程'}」缺少课程名称`;
     if (!course.academicYear.trim() || !course.semester.trim()) return `「${course.name}」缺少学年或学期`;
     if (course.schedules.length === 0) return `「${course.name}」没有排课`;
@@ -174,6 +173,7 @@ export function ImportPage() {
 
   function resetPreviewState() {
     setPreview(null);
+    setPlan(null);
     setDrafts([]);
     setPreviewYear('');
     setPreviewSemester('');
@@ -309,41 +309,22 @@ export function ImportPage() {
     setDrafts((prev) => prev.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
   }
 
-  function patchSchedule(courseKey: string, scheduleKey: string, patch: Partial<DraftSchedule>) {
-    setDrafts((prev) =>
-      prev.map((course) =>
-        course.key === courseKey
-          ? {
-              ...course,
-              schedules: course.schedules.map((schedule) =>
-                schedule.key === scheduleKey ? { ...schedule, ...patch } : schedule,
-              ),
-            }
-          : course,
-      ),
-    );
-  }
-
   function changePreviewTerm(field: 'academicYear' | 'semester', value: string) {
     if (field === 'academicYear') setPreviewYear(value);
     else setPreviewSemester(value);
     setDrafts((prev) => prev.map((draft) => ({ ...draft, [field]: value })));
   }
 
-  const selectedDrafts = drafts.filter((draft) => draft.selected);
-  const allSelected = drafts.length > 0 && selectedDrafts.length === drafts.length;
-
-  function toggleAll(checked: boolean) {
-    setDrafts((prev) => prev.map((draft) => ({ ...draft, selected: checked })));
-  }
+  const [sourceKey, setSourceKey] = useState('');
+  const [plan, setPlan] = useState<{ token: string; changes: string[] } | null>(null);
 
   async function handleConfirm() {
     if (!preview || confirming || confirmResult || abortRef.current) return;
-    if (selectedDrafts.length === 0) {
-      setLocalError(new Error('请至少勾选一门课程'));
+    if (drafts.length === 0) {
+      setLocalError(new Error('来源中没有课程'));
       return;
     }
-    const validation = validateDrafts(selectedDrafts);
+    const validation = validateDrafts(drafts);
     if (validation) {
       setLocalError(new Error(validation));
       return;
@@ -352,7 +333,22 @@ export function ImportPage() {
     setConfirmError(null);
     setConfirming(true);
     try {
-      const result = await coursesApi.confirmImport(preview.source, selectedDrafts.map(toPayload), preview.firstWeekMonday);
+      if (!preview.token) throw new Error('请重新预览课表');
+      if (mode === 'ics' && !sourceKey.trim()) throw new Error('请填写日历来源名称');
+      setPlan(await coursesApi.planImport(preview.token, drafts.map(toPayload), sourceKey.trim()));
+    } catch (error) {
+      setConfirmError(error);
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  async function commitPlan() {
+    if (!plan || confirming) return;
+    setConfirming(true);
+    setPlan(null);
+    try {
+      const result = await coursesApi.confirmImport(plan.token);
       setConfirmResult(result);
       await invalidateCourseData(queryClient);
     } catch (error) {
@@ -372,6 +368,15 @@ export function ImportPage() {
 
   return (
     <div className="page">
+      <ConfirmDialog
+        open={Boolean(plan)}
+        title="确认同步完整学期课表？"
+        description={['同步范围内的手动修改将被覆盖。请核对以下变更。', ...(plan?.changes ?? [])].join('\n')}
+        confirmLabel="确认同步"
+        danger={plan?.changes.some(line => line.startsWith('退课'))}
+        onConfirm={() => void commitPlan()}
+        onCancel={() => setPlan(null)}
+      />
       <PageHeader
         title="导入课表"
         subtitle="从同济教务一键抓取，或上传/粘贴 ICS。预览确认后才入库。"
@@ -486,7 +491,7 @@ export function ImportPage() {
           <section className={`card ${styles.panel}`}>
             <h2 className="section-title">ICS 文件 / 文本导入</h2>
             <div className={styles.note}>
-              支持上传 .ics 文件或直接粘贴文本；若日历缺少教学周标记，请补充「第一教学周周一」。
+              请上传或粘贴已按课次展开的完整学期 ICS，不支持 RRULE 重复规则；若日历缺少教学周标记，请补充「第一教学周周一」。
             </div>
             <FormField label="选择 .ics 文件" htmlFor="import-ics-file" hint="与下方文本二选一，文件优先">
               <input
@@ -538,7 +543,7 @@ export function ImportPage() {
                 />
               </FormField>
             </div>
-            <FormField label="第一教学周周一（可选）" htmlFor="import-first-monday" hint="格式 YYYY-MM-DD，必须是周一">
+            <FormField label="第一教学周周一（无教学周标记时必填）" htmlFor="import-first-monday" hint="格式 YYYY-MM-DD，必须是周一">
               <TextInput
                 id="import-first-monday"
                 type="date"
@@ -588,222 +593,39 @@ export function ImportPage() {
               <span>第一教学周周一：{preview.firstWeekMonday ?? '未提供'}</span>
             </div>
             <div className={styles.twoCol}>
-              <FormField label="顶层学年" htmlFor="preview-year" hint="修改后回填到所有课程草稿">
+              <FormField label="顶层学年" htmlFor="preview-year" hint="适用于本次全部课程">
                 <TextInput
-                  id="preview-year"
+                  id="preview-year" readOnly={mode === "urp"}
                   value={previewYear}
                   onChange={(event) => changePreviewTerm('academicYear', event.target.value)}
                 />
               </FormField>
-              <FormField label="顶层学期" htmlFor="preview-semester" hint="修改后回填到所有课程草稿">
+              <FormField label="顶层学期" htmlFor="preview-semester" hint="适用于本次全部课程">
                 <TextInput
-                  id="preview-semester"
+                  id="preview-semester" readOnly={mode === "urp"}
                   value={previewSemester}
                   onChange={(event) => changePreviewTerm('semester', event.target.value)}
                 />
               </FormField>
             </div>
-            <label className={styles.checkboxRow}>
-              <input
-                type="checkbox"
-                className={styles.checkbox}
-                checked={allSelected}
-                onChange={(event) => toggleAll(event.target.checked)}
-              />
-              全选课程（已选 {selectedDrafts.length} / {drafts.length}）
-            </label>
-            <p className={styles.note}>
-              勾选并核对后点击确认；只有勾选的课程会入库。零课程或零勾选时无法确认。
-            </p>
+            {mode === 'ics' && <FormField label="日历来源名称" htmlFor="source-key" required
+              hint="重导同一日历请沿用名称。不同日历请使用不同名称。">
+              <TextInput id="source-key" value={sourceKey} onChange={e => setSourceKey(e.target.value)} />
+            </FormField>}
+            <p className={styles.note}>请只同步完整学期课表。最新来源会覆盖个人修改，移除缺失课程及关联待办。下一步可核对清单。</p>
           </div>
 
-          {drafts.map((course) => (
+          {drafts.map((course, index) => (
             <article key={course.key} className={styles.draftCard}>
-              <div className={styles.draftHead}>
-                <label className={styles.checkboxRow}>
-                  <input
-                    type="checkbox"
-                    className={styles.checkbox}
-                    checked={course.selected}
-                    onChange={(event) => patchDraft(course.key, { selected: event.target.checked })}
-                  />
-                  {course.name || '未命名课程'}
-                </label>
-                <span className="small muted">{course.schedules.length} 条排课</span>
-              </div>
-
-              <div className={styles.twoCol}>
-                <FormField label="课程名称" htmlFor={`${course.key}-name`} required>
-                  <TextInput
-                    id={`${course.key}-name`}
-                    value={course.name}
-                    onChange={(event) => patchDraft(course.key, { name: event.target.value })}
-                  />
-                </FormField>
-                <div className={styles.twoCol}>
-                  <FormField label="课程代码" htmlFor={`${course.key}-code`}>
-                    <TextInput
-                      id={`${course.key}-code`}
-                      value={course.code}
-                      onChange={(event) => patchDraft(course.key, { code: event.target.value })}
-                    />
-                  </FormField>
-                  <FormField label="教师" htmlFor={`${course.key}-teacher`}>
-                    <TextInput
-                      id={`${course.key}-teacher`}
-                      value={course.teacher}
-                      onChange={(event) => patchDraft(course.key, { teacher: event.target.value })}
-                    />
-                  </FormField>
-                </div>
-              </div>
-
-              <div className={styles.twoCol}>
-                <FormField label="学年" htmlFor={`${course.key}-year`} required>
-                  <TextInput
-                    id={`${course.key}-year`}
-                    value={course.academicYear}
-                    onChange={(event) => patchDraft(course.key, { academicYear: event.target.value })}
-                  />
-                </FormField>
-                <FormField label="学期" htmlFor={`${course.key}-semester`} required>
-                  <TextInput
-                    id={`${course.key}-semester`}
-                    value={semesterLabel(course.semester)}
-                    onChange={(event) => patchDraft(course.key, { semester: event.target.value })}
-                  />
-                </FormField>
-              </div>
-
-              {course.conflicts.length > 0 ? (
-                <div className={styles.conflicts}>
-                  <strong>原始预览结果：与现有课表冲突 {course.conflicts.length} 处（编辑排课后不自动重算）</strong>
-                  {course.conflicts.map((conflict) => (
-                    <span key={conflict}>· {conflict}</span>
-                  ))}
-                </div>
-              ) : null}
-
-              <div className={styles.scheduleList}>
-                {course.schedules.map((schedule) => (
-                  <div key={schedule.key} className={styles.scheduleItem}>
-                    <label className={styles.fieldTiny}>
-                      星期
-                      <Select
-                        value={schedule.dayOfWeek}
-                        onChange={(event) =>
-                          patchSchedule(course.key, schedule.key, { dayOfWeek: Number(event.target.value) })
-                        }
-                        aria-label={`${scheduleSummary(schedule)} 星期`}
-                      >
-                        {[1, 2, 3, 4, 5, 6, 7].map((day) => (
-                          <option key={day} value={day}>
-                            {weekdayLabel(day)}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                    <label className={styles.fieldTiny}>
-                      节次
-                      <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
-                        <TextInput
-                          type="number"
-                          min={1}
-                          max={MAX_PERIOD}
-                          value={schedule.startPeriod}
-                          onChange={(event) =>
-                            patchSchedule(course.key, schedule.key, { startPeriod: Number(event.target.value) })
-                          }
-                          aria-label="起始节次"
-                          style={{ width: 64 }}
-                        />
-                        <span>–</span>
-                        <TextInput
-                          type="number"
-                          min={1}
-                          max={MAX_PERIOD}
-                          value={schedule.endPeriod}
-                          onChange={(event) =>
-                            patchSchedule(course.key, schedule.key, { endPeriod: Number(event.target.value) })
-                          }
-                          aria-label="结束节次"
-                          style={{ width: 64 }}
-                        />
-                      </div>
-                    </label>
-                    <label className={styles.fieldTiny}>
-                      周次
-                      <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
-                        <TextInput
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={schedule.startWeek}
-                          onChange={(event) =>
-                            patchSchedule(course.key, schedule.key, { startWeek: Number(event.target.value) })
-                          }
-                          aria-label="起始周"
-                          style={{ width: 64 }}
-                        />
-                        <span>–</span>
-                        <TextInput
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={schedule.endWeek}
-                          onChange={(event) =>
-                            patchSchedule(course.key, schedule.key, { endWeek: Number(event.target.value) })
-                          }
-                          aria-label="结束周"
-                          style={{ width: 64 }}
-                        />
-                      </div>
-                    </label>
-                    <label className={styles.fieldTiny}>
-                      周次模式
-                      <Select
-                        value={schedule.weekPattern}
-                        onChange={(event) =>
-                          patchSchedule(course.key, schedule.key, {
-                            weekPattern: event.target.value as WeekPattern,
-                          })
-                        }
-                        aria-label="周次模式"
-                      >
-                        {(Object.keys(WEEK_PATTERN_LABELS) as WeekPattern[]).map((pattern) => (
-                          <option key={pattern} value={pattern}>
-                            {WEEK_PATTERN_LABELS[pattern]}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                    {schedule.weekPattern === 'Custom' ? (
-                      <label className={styles.fieldTiny}>
-                        自定义周次
-                        <TextInput
-                          value={schedule.customWeeks ?? ''}
-                          onChange={(event) =>
-                            patchSchedule(course.key, schedule.key, { customWeeks: event.target.value })
-                          }
-                          placeholder="如 3,5,9,11"
-                          aria-label="自定义周次"
-                        />
-                      </label>
-                    ) : null}
-                    <label className={styles.fieldTiny}>
-                      教室
-                      <TextInput
-                        value={schedule.classroom ?? ''}
-                        onChange={(event) =>
-                          patchSchedule(course.key, schedule.key, { classroom: event.target.value })
-                        }
-                        placeholder="教学楼 A101"
-                        aria-label="教室"
-                      />
-                    </label>
-                  </div>
-                ))}
-              </div>
+              <h3>{course.name} · {course.teacher || '教师未提供'}</h3>
+              <FormField label="课程号" htmlFor={course.key} required>
+                <TextInput id={course.key} value={course.code} maxLength={50}
+                  readOnly={Boolean(preview.courses[index].code?.trim())}
+                  onChange={e => patchDraft(course.key, {code:e.target.value})} />
+              </FormField>
+              {course.schedules.map(s => <p key={s.key}>{scheduleSummary(s)} ·
+                {s.customWeeks || `${s.startWeek}–${s.endWeek}`} 周 · {WEEK_PATTERN_LABELS[s.weekPattern]} · {s.classroom || '教室未提供'}</p>)}
+              {course.conflicts.map(c => <p key={c} className={styles.conflicts}>{c}</p>)}
             </article>
           ))}
 
@@ -861,9 +683,9 @@ export function ImportPage() {
             <Button
               onClick={() => void handleConfirm()}
               loading={confirming}
-              disabled={selectedDrafts.length === 0 || Boolean(confirmResult)}
+              disabled={drafts.length === 0 || Boolean(confirmResult)}
             >
-              {confirmResult ? '已确认入库' : `确认导入已选 ${selectedDrafts.length} 门`}
+              {confirmResult ? '已确认入库' : `核对同步清单 · ${drafts.length} 门`}
             </Button>
             <span className="small muted">确认后按钮会禁用并停止自动重试，避免重复入库。</span>
           </div>
@@ -871,7 +693,7 @@ export function ImportPage() {
       ) : null}
 
       {!preview && !previewLoading && !previewError ? (
-        <EmptyState title="还没有预览结果" description="完成上方步骤后，这里会展示可勾选、可编辑的课程草稿。" />
+        <EmptyState title="还没有预览结果" description="完成上方步骤后，这里会展示课程及上课安排。" />
       ) : null}
     </div>
   );

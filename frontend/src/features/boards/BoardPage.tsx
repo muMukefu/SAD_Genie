@@ -24,6 +24,9 @@ export function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const keyword = searchParams.get('search')?.trim() ?? '';
   const [draft, setDraft] = useState(keyword);
+  useEffect(() => {
+    setDraft(keyword);
+  }, [keyword, boardId]);
   const requestedPage = Number(searchParams.get('page') ?? 1);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
   const zoneControls = useRef<HTMLDivElement>(null);

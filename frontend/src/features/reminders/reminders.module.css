@@ -1,3 +1,13 @@
+.permissionHint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 8px var(--space-4);
+  background: var(--color-primary-weak);
+  font-size: 13px;
+}
+
 .banner {
   position: fixed;
   left: 50%;

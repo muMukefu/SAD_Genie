@@ -1,8 +1,8 @@
 # 济你太美 Genie — 数据库设计与 API 接口清单
 
-> **版本**：v1.2（2026-11-23）
-> **对齐基准**：[`docs/Assignment2_Design.md`](docs/Assignment2_Design.md) v1.3 + 后端当前代码实现（`backend/Genie.Api`，.NET 8 + EF Core + SQLite，运行时将切 PostgreSQL）
-> **变更说明**：v1.0 对应 SRS 的 DDL/Course 旧模型已全面更新为 design v1.3 的 Todo/CourseOffering 模型；v1.2 在开头补充「快速启动」章节（后端启动 / 测试命令）；本清单以**当前已实现代码**为准，并标注 design 要求但尚未实现的接口，供组员分工。
+> **v1.4 评审稿 · 2026-12-15**　现状基线为 `main@08f96f2`。本次只修订课程、选课、课表、关联待办及提醒的设计。
+> [SRS v1.2](docs/SRS_extracted.md) · [设计 R14](docs/Assignment2_Design.md#r14) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
+> §1.1 和 §3.2 记录现状。§1.1.1 与 §3.2.1 是拟议变更，尚无对应迁移或后端实现。下表的 ✅ 仅说明现有接口可用。
 >
 > **实现状态图例**：
 > - ✅ **已实现** — 代码已完成，前端可直接对接
@@ -62,9 +62,22 @@ dotnet test
 
 ## 一、数据库 ER 设计
 
-> 当前共 16 个实体（表）。与旧版 v1.0 的主要差异：`DDL` → `Todo`，`Course` → `CourseOffering`，新增 `CourseSchedule` / `Enrollment` / `EventSubscription` / `ReminderRule` / `ReminderDelivery` / `QueryLog` / `GenieCommentFeedback` / `GenieAgentRun` / `PostLike`，`Comment` 新增 `IsAIAnswer` / `Confidence` / `ReviewStatus`。
+当前 [GenieDbContext](backend/Genie.Api/Data/GenieDbContext.cs) 声明 19 个 DbSet。以下 ER 图聚焦课程相关实体。
 
 ### 1.1 用户与课程
+
+**现状**　排课直接属于公共课程。即使选课关系按用户分开，两个成员仍会读取和修改同一组排课。课程编辑还会同步重命名板块。
+
+```mermaid
+erDiagram
+    User ||--o{ Enrollment : enrolls
+    CourseOffering ||--o{ Enrollment : has
+    CourseOffering ||--o{ CourseSchedule : shares
+    CourseOffering ||--o| CourseBoard : hosts
+    CourseSchedule ||--o{ ClassReminderDelivery : triggers
+    User ||--o{ ClassReminderDelivery : receives
+    User ||--o{ TermCalendar : owns
+```
 
 #### User（用户）
 | 字段 | 类型 | 说明 |
@@ -93,9 +106,9 @@ dotnet test
 | AcademicYear | string | 学年，如 `2026-2027` |
 | Semester | string | 学期，如 `1` / `2` |
 | Status | enum | Pending / Confirmed（BR1：Pending 不触发提醒、不生板块） |
-| Source | enum | Manual / ICS（BR2：Manual 优先） |
-| BoardId | Guid | 关联课程看板 |
-| OwnerUserId | Guid? | 创建者 |
+| CreatedAt / UpdatedAt | DateTimeOffset | 创建和更新时间 |
+
+来源在 `Enrollment.Source`。板块通过 `CourseBoard.CourseOfferingId` 唯一关联。返回值中的 `BoardId` 为查询结果。当前课程表无 `OwnerUserId` 字段。
 
 #### CourseSchedule（课表，固定重复日程，与 Todo 分离）
 | 字段 | 类型 | 说明 |
@@ -118,6 +131,100 @@ dotnet test
 | Status | enum | Pending / Active / Archived |
 | Source | enum | Manual / ICS / Urp |
 | CreatedAt | DateTimeOffset | 选课时间 |
+
+<a id="isolation-model"></a>
+
+#### 1.1.1 个人排课目标 ER 图（#32，待审）
+
+```mermaid
+erDiagram
+    User ||--o{ Enrollment : owns
+    CourseOffering ||--o{ Enrollment : groups
+    Enrollment ||--o{ CourseSchedule : owns
+    Enrollment ||--o| ImportSnapshot : tracks
+    CourseOffering ||--o| CourseBoard : hosts
+    CourseBoard ||--o{ Post : contains
+    CourseOffering ||--o{ OfficialSlot : defines
+    CourseOffering o|--o{ Todo : publishes
+    Enrollment o|--o{ Todo : links
+    CourseOffering {
+        guid Id PK
+        string Code UK
+        string Name
+        string Teacher
+    }
+    OfficialSlot {
+        guid Id PK
+        guid CourseOfferingId FK
+        int Week
+        int DayOfWeek
+        int StartPeriod
+        int EndPeriod
+        string Classroom
+    }
+    Todo {
+        guid LinkedEnrollmentId FK "nullable, personal only"
+        guid CourseOfferingId FK "nullable, course scope"
+    }
+    TermCalendar {
+        long ScheduleRevision
+    }
+    CourseSchedule ||--o{ ClassReminderDelivery : triggers
+    User ||--o{ ClassReminderDelivery : receives
+    User ||--o{ TermCalendar : owns
+    Enrollment {
+        guid Id PK
+        guid UserId FK
+        guid CourseOfferingId FK
+        string DisplayName
+        string TeacherNote
+        bool IsConfirmed
+        int Revision
+        string Status
+    }
+    CourseSchedule {
+        guid Id PK
+        guid EnrollmentId FK
+        bool IsDeleted
+        int DayOfWeek
+        int StartPeriod
+        int EndPeriod
+        int StartWeek
+        int EndWeek
+        string WeekPattern
+        string CustomWeeks
+        string Classroom
+    }
+    ImportSnapshot {
+        guid Id PK
+        guid EnrollmentId FK
+        string Source
+        string SourceKey
+        string ConfirmedSlots
+    }
+```
+
+| 实体 | 目标约束及用途 |
+|---|---|
+| CourseOffering | `Id` 保留为技术主键。**课程号 `Code` 必填且全局唯一**，去首尾空格、保留前导零，单列唯一索引。同号唯一确定课程名、教师、学年学期及正式上课安排。仅可信教务来源可更新正式资料。`Status` 只管理公共课程生命周期 |
+| OfficialSlot | 保存课程号对应的正式课次。按课程、周、星期、起止节次唯一，教室为属性。多人选课引用同一套正式安排，个人调整不回写此表 |
+| Enrollment | 保留 `(UserId, CourseOfferingId)` 唯一。退课归档，重新选回时复用关系、版本递增，旧待办不恢复。`DisplayName`、`TeacherNote` 可空，空值回退正式资料。`Status` 管成员资格，`IsConfirmed` 管个人确认，只有 Active 且已确认才生效。`Revision` 管本人选课及排课版本 |
+| CourseSchedule | 非空外键 `EnrollmentId` 替代 `CourseOfferingId`。索引为 `(EnrollmentId, DayOfWeek, StartPeriod)`。保留原周次字段，按本人同学期展开校验。失效行标记 `IsDeleted=true`，不参与查询、冲突检测或提醒调度 |
+| ImportSnapshot | 每条选课至多一份当前基线，`EnrollmentId` 唯一。`Source` 区分教务与 ICS，`SourceKey` 区分具体日历或来源，使用稳定标识，不存凭据。`ConfirmedSlots` 存上次同步的来源课次 JSON。来源接管时替换基线，审计另存 ImportHistory |
+| TermCalendar | `(UserId, AcademicYear, Semester)` 唯一，统一按本人 `FirstWeekMonday` 计算日期。增加 `ScheduleRevision`，初值 0。首次写入按唯一键建行，尚无校历时允许锚点为空，不推算具体日期 |
+| ClassReminderDelivery | 收件人必须与排课所属用户相同。排课外键改为 Restrict，保留原唯一键。另按用户、课程、实际开课时间和渠道校验投递唯一性，排课 ID 变化时复用原投递。已发送记录保留，取消失效的待发送及稍后提醒 |
+| CourseBoard | 公共课程最多一个板块，按有效且已确认的成员关系授权。最后一名成员退课也保留板块及帖子 |
+| Todo | 新增可空外键 `LinkedEnrollmentId → Enrollment.Id` 并建索引，仅 Personal 可填，所有者必须等于选课用户。空值表示独立待办。Course 范围公共通知仍用 `CourseOfferingId`，两种关联互斥，关联个人课程不改变可见范围 |
+
+**删除边界**　换号、退课、批量退课及完整来源移除课程统一走选课归档事务。以本人 ID、Personal 范围和原 `LinkedEnrollmentId` 限定级联删除。先取消相关待发送提醒，已发送历史保留必要快照并解除对待办的强依赖，再删除命中的个人待办。归档属于状态变更，由服务在事务内执行级联。禁止通过删除公共课程实现换课。同号调课只更新课次及课前提醒。
+
+**迁移与回滚（批准后执行）**
+
+1. 在副本演练，备份课程、选课、排课、板块及提醒，记录行数和外键关系。切换窗口暂停课表写入和提醒调度。
+2. 先增加可空关联和个人字段。仅在来源资料可确认归属时建立个人课次，按旧排课 ID 与选课 ID 记录迁移映射，重跑复用同一映射。禁止把共享周次全集复制给每个成员。
+3. 无法判断归属的记录单独封存，提示本人重新导入或手动核对。未确认前不显示其他成员的课次、不触发提醒。保留原板块、帖子和历史投递，不能因旧外键的级联删除丢失历史。
+4. 校验归属、孤立记录、重复课次及提醒收件人，执行 [T1–T6](docs/Assignment2_Design.md#isolation-tests)。未通过则维持停写，恢复原应用与快照并复核，避免重复投递。通过后切换读写、重建待发送提醒，再恢复服务。
+5. 回滚观察期内保留旧映射。确认所有在用排课归属后才收紧非空约束、移除旧外键。恢复写入后若需回滚，先隔离新增变更并逐笔对账，禁止以旧快照覆盖新写入。
 
 ### 1.2 待办与看板
 
@@ -310,7 +417,26 @@ dotnet test
 | POST | `/api/courses/week/{week}/import` | **手动按周录入排课（已废弃，暂保留兼容）** ⚠️ 新代码请用 `POST /api/courses/{id}/schedules`。给已有课程追加一条或多条排课，支持周次区间/单双周/自定义周。`{week}` 为当前查看的教学周（1-30），**仅作冲突校验基准**（在该周重叠才拒绝，存在漏判），前端全部迁移后删除 | ⚠️ 废弃 |
 | GET | `/api/courses/import/history` | 导入历史（ImportHistory，按时间倒序） | ✅ |
 
+#### 3.2.1 个人课表接口变更（#32，待审）
+
+沿用 §3.2 路径。服务端从登录身份取得用户，按用户和课程查本人有效选课，再按选课和排课 ID 定位课次。客户端不得指定归属。无登录返回 401，未选课或课次不属于本人统一返回 404。并发版本不符返回 409 并要求刷新。写入与版本递增在同一事务完成。
+
+所有课表写入（含确认、旧接口、批量退课、导入）提交 `scheduleRevision` 及已有选课的 `revision`。事务内按用户和学期以预期版本为条件更新学期行，受影响行数为零则回滚并返回 409。取得写入权后复核选课版本、待删待办清单和最终课表全部有效周次。关联、解绑、改绑也须与退课串行校验，避免预览后误删。整批成功才提交版本和基线，返回新版本。
+
+| 操作 | 目标行为 |
+|---|---|
+| 列表、建课、选课、确认 | 按课程号唯一匹配，缺号须补齐。返回公共 ID、正式资料、本人显示值、确认状态及两级版本。选课只建立本人关系，不从其他学生复制课次。确认只激活本人的安排 |
+| `PUT /api/courses/{id}` | 只接受 `displayName`、`teacherNote`、`revision` 和 `scheduleRevision`。省略表示保留，显式 null 清除覆盖。旧客户端发送公共字段时拒绝写入并提示升级，不能静默改名 |
+| `GET /api/courses/{id}/schedule`、排课新增、编辑、删除及旧按周导入 | 仅返回或改动本人排课。写入携带本人选课版本，修改时只排除本人的目标记录。校验本人同学期全部周次及同批冲突 |
+| 教务与 ICS 预览、确认 | 预览绑定账号、学期、来源标识和内容摘要，展示本人差异及关联待办删除清单。整批确认后按 R14 用最新来源覆盖本人手改，恢复手删课次，自动退出完整来源已移除的课程。取消、数据不完整或预览失效不写入 |
+| 单门和批量退课 | 归档本人选课、停用课次、移除导入基线、删除仍关联原选课的个人待办并取消相应后续提醒。不得级联清理公共课程和讨论区 |
+| 首页、周课表、课前提醒、Genie | 统一经本人有效且已确认的选课读取课次。提醒历史及稍后提醒同样校验收件人 |
+
+评审时需确定旧客户端升级安排、课程号缺失时的补录提示及历史数据核对责任人。未经批准不变更当前接口。
+
 ### 3.3 待办 `/api/events`（原 `/api/ddls`，Todo）
+
+**目标变更（待审）**　个人待办新增、编辑和查询支持 `linkedEnrollmentId`。新增时省略或传 null 表示不关联。编辑时省略保留现状，传 null 解绑，传本人有效且已确认的选课 ID 绑定或改绑。服务端按登录用户校验归属，越权或无效选课返回 404，不写入。前端“关联课程”开关由该键是否为空决定，选择器展示课程号和课程名。下表标记仅表示现有接口可用。
 
 > 路径为 `/api/events`，实体为 `Todo`。`type` / `priority` 为枚举字符串。
 

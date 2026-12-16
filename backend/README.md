@@ -1,10 +1,22 @@
 # Genie 后端基础框架
 
+## 个人课表版本的升级与接口
+
+新库可直接运行 EF 迁移。开发环境启动会自动执行迁移。**已有数据的库请先在备份副本上演练**。迁移 `20261215104841_PersonalSchedules` 会拒绝空课程号、去首尾空格后重复的课程号、缺少可信归属的排课，以及收件人与归属冲突的旧投递。出现 `ResolveCourseCodesAndScheduleOwnersFirst` 时旧库不会自动合并或分配给任意成员。
+
+在迁移前的副本中准备 `VerifiedScheduleOwners(ScheduleId TEXT PRIMARY KEY, EnrollmentId TEXT NOT NULL)`，每个旧排课 ID 必须对应经核实的同课选课 ID。不要用课程 ID 代替选课 ID。不能确认、涉及多位收件人的记录需先按[迁移与回滚方案](../数据库设计与API接口.md#isolation-model)封存和对账。新模型不能无损降级到共享课表，恢复按备份和变更记录执行。
+
+- `GET /api/courses/lookup?code=...` 查正式资料。课程列表返回本人选课 ID、版本、待办标题。新增或选课带查询参数 `scheduleRevision`，可由 `GET /api/courses/terms/version?academicYear=...&semester=...` 获取。已有选课写入还需 `revision`。批量退课的两个参数名都追加 `.<课程 GUID>`。收到 409 后重新查询，不能直接重放。
+- 教务或 ICS 预览后把 `token`、全部 `courses` 和 ICS 的稳定日历名 `sourceKey` 发到 `POST /api/courses/import/plan`。预览有效 15 分钟。核对覆盖、退课和关联删除范围后，将清单返回的新 `token` 在 5 分钟内发到 `POST /api/courses/import/ics/confirm`。令牌保存在当前服务实例内，重启后需要重新预览。仅支持按课次展开的完整学期 ICS，缺校历标记时需补充第一周周一。
+- 个人待办的 `linkedEnrollmentId` 对应本人已确认选课，传 null 解绑。退课采用逻辑删除，提醒日志仍可追溯。公共课程通知继续使用 `courseOfferingId`。
+
+
 > **启动与接口对接**：见项目根目录 [`数据库设计与API接口.md`](../数据库设计与API接口.md)（含快速启动命令、Swagger 地址、全部接口清单与实现状态）。本文件只说明后端的设计背景与能力边界。
 
 当前基础版本已将个人课程/DDL模型升级为：
 
 - `CourseOffering + Enrollment`：共享课程与用户选课关系；
+- `CourseSchedule` 目前归属共享课程。同课成员的编辑会影响彼此。[个人课表隔离评审稿](../docs/Assignment2_Design.md#r14) 提议把排课归到个人选课，待文档批准后再实施。
 - `Todo`：统一承载作业、考试、答辩、讲座与自定义待办（design §3.1）；
 - `EventSubscription`：订阅仅用于校园讲座；课程事件面向全体选课学生；
 - `ReminderRule + ReminderDelivery`：提醒规则与投递记录；

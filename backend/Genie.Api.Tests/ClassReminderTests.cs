@@ -26,7 +26,7 @@ public class ClassReminderTests
         user.FirstWeekMonday = new DateOnly(2030, 1, 7);
         user.ClassReminderOffsetMinutes = 15;
         user.ClassReminderChannel = ReminderChannel.InApp;
-        var schedule = new CourseSchedule { CourseOfferingId = course.Id, DayOfWeek = 1,
+        var schedule = new CourseSchedule { EnrollmentId = course.Enrollments.Single().Id, DayOfWeek = 1,
             StartPeriod = 1, EndPeriod = 2, StartWeek = 1, EndWeek = 3, Classroom = "教学楼101" };
         db.CourseSchedules.Add(schedule);
         await db.SaveChangesAsync();
@@ -44,7 +44,7 @@ public class ClassReminderTests
         Assert.Equal(3, rows.Count);
         Assert.All(rows, row => { Assert.Equal(8, row.ClassStartTime.Hour); Assert.Equal(7, row.PlannedTime.Hour); Assert.Equal(45, row.PlannedTime.Minute); });
         var responses = await planner.ListAsync(user.Id, false, Ct);
-        Assert.All(responses, item => { Assert.Equal("Class", item.Kind); Assert.Equal(schedule.CourseOfferingId, item.CourseOfferingId); Assert.Contains("101", item.EventTitle); });
+        Assert.All(responses, item => { Assert.Equal("Class", item.Kind); Assert.Equal(schedule.Enrollment.CourseOfferingId, item.CourseOfferingId); Assert.Contains("101", item.EventTitle); });
         Assert.Empty(await planner.ListAsync(Guid.NewGuid(), false, Ct));
     }
 
@@ -68,10 +68,10 @@ public class ClassReminderTests
         var (db, user, schedule, planner) = await Setup();
         await using var disposable = db;
         var course = await db.CourseOfferings.SingleAsync();
-        course.Status = CourseStatus.Pending;
+        course.Enrollments.Single().IsConfirmed = false;
         await db.SaveChangesAsync(); await planner.SyncAsync(user.Id, Ct);
         Assert.Empty(await planner.ListAsync(user.Id, false, Ct));
-        course.Status = CourseStatus.Confirmed; user.ReminderSemester = "其他学期";
+        course.Enrollments.Single().IsConfirmed = true; user.ReminderSemester = "其他学期";
         await db.SaveChangesAsync(); await planner.SyncAsync(user.Id, Ct);
         Assert.Empty(await planner.ListAsync(user.Id, false, Ct));
         user.ReminderSemester = course.Semester; user.ClassReminderOffsetMinutes = 0;
@@ -148,5 +148,21 @@ public class ClassReminderTests
         Assert.Empty(await service.GetPendingAsync(user.Id, Ct));
         var settings = await service.GetSettingsAsync(user.Id, Ct);
         Assert.False(settings!.InAppRemindersEnabled); Assert.False(settings.LocalNotificationsEnabled);
+    }
+
+    [Fact]
+    public async Task Withdraw_KeepsSentHistoryAndCancelsPending()
+    {
+        var (db, user, schedule, planner) = await Setup();
+        await using var disposable = db;
+        await planner.SyncAsync(user.Id, Ct);
+        var sent = await db.ClassReminderDeliveries.FirstAsync();
+        sent.Status = ReminderDeliveryStatus.Triggered;
+        await db.SaveChangesAsync();
+        var courses = new CourseService(db, new ReminderPlanner(db), new Services.Ics.IcsParser(), null!);
+        await courses.DeleteAsync(user.Id, schedule.Enrollment.CourseOfferingId, Ct);
+        Assert.Empty(await planner.ListAsync(user.Id, false, Ct));
+        Assert.Single(await planner.ListAsync(user.Id, true, Ct));
+        Assert.Equal(2, await db.ClassReminderDeliveries.CountAsync(d => d.Status == ReminderDeliveryStatus.Cancelled));
     }
 }

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement as h, createRef } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
 import { coursesApi } from '../../api/courses';
@@ -37,6 +37,23 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('论坛操作', () => {
+  it('浏览器后退恢复搜索框和结果，未提交草稿不覆盖历史关键词', async () => {
+    vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
+    vi.spyOn(boardsApi, 'searchPosts').mockImplementation(async (_id, keyword, page) => ({ items: [{ ...post, title: `结果：${keyword}` }], total: 1, page, pageSize: 10 }));
+    function WithBack() {
+      const navigate = useNavigate();
+      return h('div', null, h('button', { onClick: () => navigate(-1) }, '浏览器后退'), h(BoardPage));
+    }
+    mount(h(WithBack), '/boards/b1?search=事务');
+    await screen.findByText('结果：事务');
+    fireEvent.change(screen.getByLabelText('搜索当前分区帖子'), { target: { value: '索引' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await screen.findByText('结果：索引');
+    fireEvent.change(screen.getByLabelText('搜索当前分区帖子'), { target: { value: '未提交' } });
+    fireEvent.click(screen.getByRole('button', { name: '浏览器后退' }));
+    await screen.findByText('结果：事务');
+    await waitFor(() => expect((screen.getByLabelText('搜索当前分区帖子') as HTMLInputElement).value).toBe('事务'));
+  });
   it('搜索当前分区，翻页沿用关键词，切换分区重置页码', async () => {
     vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
     const normal = vi.spyOn(boardsApi, 'posts').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 10 });

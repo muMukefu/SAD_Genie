@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { coursesApi } from '../../api/courses';
-import { ApiError } from '../../api/client';
-import type { WeekImportResponse, WeekPattern, WeekScheduleInput } from '../../api/types';
+import type { WeekPattern, WeekScheduleInput } from '../../api/types';
 import { Button } from '../../shared/components/Button';
 import { FormField, Select, TextInput } from '../../shared/components/FormField';
 import { MAX_PERIOD, WEEKDAYS, weekdayLabel } from '../../shared/lib/periods';
@@ -9,10 +7,9 @@ import { WEEK_PATTERN_LABELS, parseCustomWeeks } from '../../shared/lib/weeks';
 import styles from '../../shared/components/ui.module.css';
 
 interface ScheduleFormDialogProps {
-  open: boolean;
-  courseId: string;
+  initial?: WeekScheduleInput;
   courseName?: string;
-  onSuccess: (response: WeekImportResponse) => void;
+  onSave: (schedule: WeekScheduleInput) => Promise<void>;
   onClose: () => void;
 }
 
@@ -25,7 +22,6 @@ interface FormState {
   weekPattern: WeekPattern;
   customWeeks: string;
   classroom: string;
-  week: number; // 冲突校验基准周
 }
 
 const initialState: FormState = {
@@ -37,27 +33,21 @@ const initialState: FormState = {
   weekPattern: 'Every',
   customWeeks: '',
   classroom: '',
-  week: 1,
 };
 
 const WEEK_PATTERNS = ['Every', 'Odd', 'Even', 'Custom'] as const;
 
-export function ScheduleFormDialog({ open, courseId, courseName, onSuccess, onClose }: ScheduleFormDialogProps) {
+export function ScheduleFormDialog({ initial, courseName, onSave, onClose }: ScheduleFormDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [form, setForm] = useState<FormState>(initialState);
+  const [form, setForm] = useState<FormState>(() => initial ? {
+    ...initial, classroom: initial.classroom ?? '', customWeeks: initial.customWeeks ?? '',
+  } : initialState);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      setForm(initialState);
-      setError(null);
-      dialog.showModal();
-    }
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    ref.current?.showModal();
+  }, []);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -67,18 +57,20 @@ export function ScheduleFormDialog({ open, courseId, courseName, onSuccess, onCl
     if (form.startPeriod > form.endPeriod) return '结束节次不能早于起始节次';
     if (form.startWeek > form.endWeek) return '结束周不能早于起始周';
     if (form.startWeek < 1 || form.endWeek > 30) return '周次必须在 1-30 之间';
-    if (form.week < 1 || form.week > 30) return '冲突校验基准周必须在 1-30 之间';
     if (form.weekPattern === 'Custom') {
-      const weeks = parseCustomWeeks(form.customWeeks);
-      if (weeks.length === 0) return '自定义周模式下请填写周次（如 1,3,5）';
-      if (weeks.some((w) => w < form.startWeek || w > form.endWeek))
-        return `自定义周次必须落在第 ${form.startWeek}-${form.endWeek} 周内`;
+      const weeks = form.customWeeks.trim().split(/[,，\s]+/);
+      if (weeks.some((w) => !/^\d+$/.test(w) || Number(w) < form.startWeek || Number(w) > form.endWeek))
+        return `请填写第 ${form.startWeek}–${form.endWeek} 周内的整数周次，用逗号分隔`;
     }
+    if (form.startWeek === form.endWeek &&
+      ((form.weekPattern === 'Odd' && form.startWeek % 2 === 0) ||
+       (form.weekPattern === 'Even' && form.startWeek % 2 === 1))) return '所选周次模式在该范围内没有生效周';
     return null;
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
     const validationError = validate();
     if (validationError) {
       setError(validationError);
@@ -94,29 +86,23 @@ export function ScheduleFormDialog({ open, courseId, courseName, onSuccess, onCl
         startWeek: form.startWeek,
         endWeek: form.endWeek,
         weekPattern: form.weekPattern,
-        customWeeks: form.weekPattern === 'Custom' ? form.customWeeks : null,
+        customWeeks: form.weekPattern === 'Custom' ? parseCustomWeeks(form.customWeeks).join(',') : null,
         classroom: form.classroom.trim() || null,
       };
-      const response = await coursesApi.importByWeek(courseId, form.week, [schedule]);
-      onSuccess(response);
+      await onSave(schedule);
+      onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '录入失败，请稍后重试');
+      setError(err instanceof Error ? err.message : '保存失败，请稍后重试');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <dialog ref={ref} className={styles.dialog} onCancel={onClose} onClose={() => open && onClose()}>
+    <dialog ref={ref} className={styles.dialog} onCancel={(event) => submitting ? event.preventDefault() : onClose()}>
       <form onSubmit={handleSubmit} className={styles.dialogBody}>
-        <h2 className="section-title">添加排课</h2>
+        <h2 className="section-title">{initial ? '编辑排课' : '添加排课'}</h2>
         {courseName ? <p className="muted">课程：{courseName}</p> : null}
-
-        {error ? (
-          <div role="alert" style={{ color: 'var(--danger, #b42318)', fontSize: 14, lineHeight: 1.5 }}>
-            {error}
-          </div>
-        ) : null}
 
         <div className="row" style={{ gap: 12 }}>
           <FormField label="星期" htmlFor="sched-day" required>
@@ -216,28 +202,15 @@ export function ScheduleFormDialog({ open, courseId, courseName, onSuccess, onCl
           />
         </FormField>
 
-        <FormField
-          label="冲突校验基准周"
-          htmlFor="sched-week"
-          required
-          hint="在这一周与已有课表时段重叠会被拒绝；仅影响冲突检测，不限制排课本身的周次范围"
-        >
-          <TextInput
-            id="sched-week"
-            type="number"
-            min={1}
-            max={30}
-            value={form.week}
-            onChange={(event) => set('week', Number(event.target.value))}
-          />
-        </FormField>
+        <p className="small muted">按所有生效教学周检查冲突，单周和双周可共用同一时段。</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
 
         <div className={styles.dialogActions}>
           <Button variant="secondary" size="sm" type="button" onClick={onClose} disabled={submitting}>
             取消
           </Button>
           <Button variant="primary" size="sm" type="submit" loading={submitting}>
-            录入
+            保存排课
           </Button>
         </div>
       </form>

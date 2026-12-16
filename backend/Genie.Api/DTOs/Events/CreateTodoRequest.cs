@@ -5,6 +5,9 @@ namespace Genie.Api.DTOs.Events;
 
 public class CreateTodoRequest : IValidatableObject
 {
+    private Guid? _linkedEnrollmentId;
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasLinkedEnrollmentId { get; private set; }
+    public Guid? LinkedEnrollmentId { get => _linkedEnrollmentId; set { _linkedEnrollmentId = value; HasLinkedEnrollmentId = true; } }
     public TodoType Type { get; set; }
     public EventScope Scope { get; set; }
 

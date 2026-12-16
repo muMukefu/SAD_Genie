@@ -81,7 +81,7 @@ function layoutDay(items: { key: string; course: CourseResponse; schedule: Cours
 
 export function TimetablePage() {
   const coursesQuery = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal) });
-  const courses = useMemo(() => coursesQuery.data ?? [], [coursesQuery.data]);
+  const courses = useMemo(() => coursesQuery.data?.filter(c => c.status === 'Confirmed') ?? [], [coursesQuery.data]);
   const terms = useMemo(() => buildTermOptions(courses), [courses]);
   const [selectedTerm, setSelectedTerm] = useState('');
   const [week, setWeek] = useState(1);

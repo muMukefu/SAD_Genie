@@ -107,9 +107,11 @@ public class CourseMatcher : ICourseMatcher
     private async Task<List<EnrolledCourse>> EnrolledCoursesAsync(Guid userId, CancellationToken cancellationToken)
     {
         return await _db.Enrollments.AsNoTracking()
-            .Where(enrollment => enrollment.UserId == userId && enrollment.Status == EnrollmentStatus.Active)
+            .Where(enrollment => enrollment.UserId == userId && enrollment.IsConfirmed
+                && enrollment.Status == EnrollmentStatus.Active)
             .Select(enrollment => new EnrolledCourse(
                 enrollment.CourseOffering.Id,
+                enrollment.DisplayName ?? enrollment.CourseOffering.Name,
                 enrollment.CourseOffering.Name,
                 enrollment.CourseOffering.Code))
             .ToListAsync(cancellationToken);
@@ -117,26 +119,34 @@ public class CourseMatcher : ICourseMatcher
 
     private static IEnumerable<Candidate> FindCandidates(string question, EnrolledCourse course)
     {
-        foreach (var match in FindText(question, course.Name, course, 3))
+        foreach (var match in FindName(question, course.Name, course))
             yield return match;
+        if (course.Name != course.OfficialName)
+            foreach (var match in FindName(question, course.OfficialName, course))
+                yield return match;
         if (course.Code is { Length: >= 2 } code)
             foreach (var match in FindText(question, code, course, 3))
                 yield return match;
+    }
 
+    private static IEnumerable<Candidate> FindName(string question, string name, EnrolledCourse course)
+    {
+        foreach (var match in FindText(question, name, course, 3))
+            yield return match;
         foreach (var (alias, fullName) in Aliases)
         {
-            var nameIndex = course.Name.IndexOf(fullName, StringComparison.OrdinalIgnoreCase);
+            var nameIndex = name.IndexOf(fullName, StringComparison.OrdinalIgnoreCase);
             if (nameIndex < 0) continue;
             foreach (var match in FindText(question, alias, course, 2))
                 yield return match;
-            var suffix = course.Name[(nameIndex + fullName.Length)..].Trim();
+            var suffix = name[(nameIndex + fullName.Length)..].Trim();
             if (suffix.Length > 0)
                 foreach (var match in FindText(question, alias + suffix, course, 2))
                     yield return match;
         }
 
-        for (var length = course.Name.Length - 1; length >= 2; length--)
-            foreach (var match in FindText(question, course.Name[..length], course, 1))
+        for (var length = name.Length - 1; length >= 2; length--)
+            foreach (var match in FindText(question, name[..length], course, 1))
                 yield return match;
     }
 
@@ -161,5 +171,5 @@ public class CourseMatcher : ICourseMatcher
     }
 
     private sealed record Candidate(int Start, int Length, int Priority, EnrolledCourse Course);
-    private sealed record EnrolledCourse(Guid Id, string Name, string? Code);
+    private sealed record EnrolledCourse(Guid Id, string Name, string OfficialName, string? Code);
 }

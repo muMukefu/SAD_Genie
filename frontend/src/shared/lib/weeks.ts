@@ -1,4 +1,4 @@
-import type { CourseResponse, CourseScheduleResponse, WeekPattern } from '../../api/types';
+import type { WeekScheduleInput, CourseResponse, CourseScheduleResponse, WeekPattern } from '../../api/types';
 
 export const WEEK_PATTERN_LABELS: Record<WeekPattern, string> = {
   Every: '每周',
@@ -102,7 +102,7 @@ export function buildTermOptions(courses: Pick<CourseResponse, 'academicYear' | 
   return [...map.values()].sort((left, right) => right.label.localeCompare(left.label, 'zh-CN'));
 }
 
-export function scheduleWeekLabel(schedule: CourseScheduleResponse): string {
+export function scheduleWeekLabel(schedule: WeekScheduleInput): string {
   const base = schedule.startWeek === schedule.endWeek
     ? `第 ${schedule.startWeek} 周`
     : `第 ${schedule.startWeek}–${schedule.endWeek} 周`;
@@ -112,4 +112,13 @@ export function scheduleWeekLabel(schedule: CourseScheduleResponse): string {
     return weeks.length > 0 ? `${base}（第 ${weeks.join('、')} 周）` : `${base}（自定义周）`;
   }
   return `${base}（${WEEK_PATTERN_LABELS[schedule.weekPattern]}）`;
+}
+
+export function firstConflictWeek(a: WeekScheduleInput, b: WeekScheduleInput): number | null {
+  if (a.dayOfWeek !== b.dayOfWeek || a.endPeriod < b.startPeriod || b.endPeriod < a.startPeriod) return null;
+  const last = Math.min(a.endWeek, b.endWeek);
+  for (let week = Math.max(a.startWeek, b.startWeek); week <= last; week++) {
+    if (isScheduleActiveInWeek(a, week) && isScheduleActiveInWeek(b, week)) return week;
+  }
+  return null;
 }
