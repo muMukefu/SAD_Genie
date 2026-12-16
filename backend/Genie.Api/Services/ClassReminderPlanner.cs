@@ -48,7 +48,7 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
                     var date = today.AddDays(day);
                     if (date.DayNumber < monday.DayNumber) continue;
                     var week = (date.DayNumber - monday.DayNumber) / 7 + 1;
-                    if (((int)date.DayOfWeek + 6) % 7 + 1 != schedule.DayOfWeek || !ActiveInWeek(schedule, week)) continue;
+                    if (((int)date.DayOfWeek + 6) % 7 + 1 != schedule.DayOfWeek || !CourseService.IsActiveInWeek(schedule, week)) continue;
                     var start = new DateTimeOffset(date.ToDateTime(period.Start), offset);
                     var planned = ReminderPolicy.ApplyQuietHours(user, start.AddMinutes(-user.ClassReminderOffsetMinutes));
                     if (planned > start) continue;
@@ -85,15 +85,6 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
             if (!expected.Contains((row.ScheduleId, row.ClassStartTime, row.Channel))) row.Status = ReminderDeliveryStatus.Cancelled;
         await db.SaveChangesAsync(ct);
     }
-
-    internal static bool ActiveInWeek(CourseSchedule schedule, int week) => week >= schedule.StartWeek && week <= schedule.EndWeek
-        && (schedule.WeekPattern switch
-        {
-            WeekPattern.Odd => week % 2 == 1,
-            WeekPattern.Even => week % 2 == 0,
-            WeekPattern.Custom => (schedule.CustomWeeks ?? "").Split(',').Any(value => int.TryParse(value.Trim(), out var number) && number == week),
-            _ => true,
-        });
 
     public async Task<IReadOnlyList<ReminderDeliveryResponse>> ListAsync(Guid userId, bool history, CancellationToken ct)
     {

@@ -84,16 +84,18 @@ public partial class GenieQueryService : IGenieQueryService
     {
         var result = intent switch
         {
-            GenieIntent.NextClass => await AnswerNextClassAsync(userId, question, tzOffsetMinutes, cancellationToken),
+            GenieIntent.NextClass => await AnswerTimetableAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.UpcomingDDL => await AnswerUpcomingDdlAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ExamQuery => await AnswerExamAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.LectureQuery => await AnswerLectureAsync(userId, question, tzOffsetMinutes, cancellationToken),
+            GenieIntent.LocationQuery when HasScheduleTime(question) =>
+                await AnswerTimetableAsync(userId, question, tzOffsetMinutes, cancellationToken, location: true),
             GenieIntent.LocationQuery => await AnswerLocationAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ScheduleChangeQuery => await AnswerScheduleChangeAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ConceptQuery => await AnswerConceptAsync(userId, question, cancellationToken),
             _ => QueryResult.Of(
                 GenieAnswerType.Refused,
-                "抱歉，我暂时只擅长回答课程安排、考试、DDL、讲座和教室地点等问题。你可以试试：\n· 我下节课是什么？\n· 数据库考试什么时候？\n· 这周有什么DDL？\n· 最近有哪些讲座？\n· 明天有没有调课？")
+                "我没太确定你想问什么，可以换个说法再问我一次。例如：\n· 我下节课是什么？\n· 明天有什么课？\n· 数据库考试什么时候？\n· 这周有什么DDL？\n· 最近有哪些讲座？\n· 明天有没有调课？")
         };
 
         // 混合问题：事实部分已回答，概念部分引导到后续通道，避免把 AI 建议误当成官方安排。
@@ -124,21 +126,23 @@ public partial class GenieQueryService : IGenieQueryService
     private async Task<QueryResult> AnswerExamAsync(Guid userId, string question, int tzOffsetMinutes,
         CancellationToken cancellationToken)
     {
-        var range = ParseTimeRange(question, tzOffsetMinutes);
-        var courses = await _courseMatcher.MatchAsync(userId, question, cancellationToken);
+        var mentions = await _courseMatcher.FindMentionsAsync(userId, question, cancellationToken);
+        var range = ParseTimeRange(WithoutCourseMentions(question, mentions), tzOffsetMinutes);
+        if (range.Invalid)
+            return QueryResult.Of(GenieAnswerType.Structured, "请检查日期或日期范围。");
+        var courses = MentionedCourses(mentions);
+        if (courses.Count == 0)
+        {
+            var enrolled = await _courseMatcher.GetEnrolledAsync(userId, cancellationToken);
+            return QueryResult.Of(GenieAnswerType.Structured, CourseClarification(enrolled, "考试"));
+        }
+        var ambiguous = AmbiguousCourses(mentions);
+        if (ambiguous.Count > 0)
+            return QueryResult.Of(GenieAnswerType.Structured, CourseConflictClarification(ambiguous, "考试"));
 
-        var query = VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering).Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering)
+        var courseIds = courses.Select(course => course.Id).ToList();
+        var query = CourseEvents(userId, courseIds)
             .Where(item => item.Type == TodoType.Exam && item.Status == TodoStatus.Published);
-        if (courses.Count == 1)
-        {
-            query = query.Where(item => item.CourseOfferingId == courses[0].Id || (item.LinkedEnrollment != null && item.LinkedEnrollment.CourseOfferingId == courses[0].Id));
-        }
-        else if (courses.Count > 1)
-        {
-            var courseIds = courses.Select(course => course.Id).ToList();
-            query = query.Where(item => ((item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value)) ||
-                    (item.LinkedEnrollment != null && courseIds.Contains(item.LinkedEnrollment.CourseOfferingId))));
-        }
 
         var exams = (await query.ToListAsync(cancellationToken))
             .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor
@@ -149,21 +153,16 @@ public partial class GenieQueryService : IGenieQueryService
 
         if (exams.Count == 0)
         {
-            var coursePart = courses.Count switch
-            {
-                0 => "你加入的课程",
-                1 => $"《{courses[0].Name}》",
-                _ => string.Join("、", courses.Select(course => $"《{course.Name}》"))
-            };
+            var coursePart = FormatCourses(courses);
             return QueryResult.Of(GenieAnswerType.Structured, $"{coursePart}暂无考试安排信息。", null, Array.Empty<GenieAnswerSource>());
         }
 
         var upcoming = exams.Where(item => (item.DueTime ?? item.StartTime) >= DateTimeOffset.UtcNow).ToList();
-        var displayed = upcoming.Count > 0 ? upcoming : exams;
+        var displayed = courses.Count == 1 && upcoming.Count > 0 ? upcoming : exams;
         var lines = displayed.Take(5).Select(item =>
         {
             var anchor = item.DueTime ?? item.StartTime;
-            var courseName = item.LinkedEnrollment?.DisplayName ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name ?? "（课程未关联）";
+            var courseName = CourseNameOf(item);
             var location = string.IsNullOrWhiteSpace(item.Location) ? "地点尚未确定" : item.Location;
             var suffix = anchor < DateTimeOffset.UtcNow ? "（已结束）" : string.Empty;
             return $"· 《{courseName}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{location}{suffix}";
@@ -171,6 +170,9 @@ public partial class GenieQueryService : IGenieQueryService
 
         var answer = upcoming.Count == 0 ? "以下考试已结束：\n" : string.Empty;
         answer += string.Join("\n", lines);
+        var missing = courses.Where(course => exams.All(exam => CourseIdOf(exam) != course.Id)).ToList();
+        if (missing.Count > 0)
+            answer += $"\n{FormatCourses(missing)}暂无所查时段的考试安排。";
         if (displayed.Count > 5)
             answer += $"\n（共 {displayed.Count} 场，仅列出时间最近的 5 场）";
 
@@ -181,32 +183,81 @@ public partial class GenieQueryService : IGenieQueryService
     private async Task<QueryResult> AnswerUpcomingDdlAsync(Guid userId, string question, int tzOffsetMinutes,
         CancellationToken cancellationToken)
     {
-        var range = ParseTimeRange(question, tzOffsetMinutes);
         var now = DateTimeOffset.UtcNow;
-        var from = range.From ?? now;
-        var to = range.To ?? now.AddDays(7);
+        var mentions = await _courseMatcher.FindMentionsAsync(userId, question, cancellationToken);
+        var courses = MentionedCourses(mentions);
+        var ambiguous = AmbiguousCourses(mentions);
+        if (ambiguous.Count > 0)
+            return QueryResult.Of(GenieAnswerType.Structured, CourseConflictClarification(ambiguous, "作业"));
 
-        var items = await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering).Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering)
+        var timeQuestion = WithoutCourseMentions(question, mentions);
+        var ranges = ParseDateRanges(timeQuestion, tzOffsetMinutes);
+        if (ranges.Any(range => range.Invalid))
+            return QueryResult.Of(GenieAnswerType.Structured, "请检查日期或日期范围。");
+        var weekMatch = TeachingWeekExpression().Match(timeQuestion);
+        if (weekMatch.Success)
+        {
+            var week = ParseTeachingWeek(weekMatch.Groups["number"].Value);
+            if (week is < 1 or > 30)
+                return QueryResult.Of(GenieAnswerType.Structured, "请输入第 1 至第 30 教学周。");
+            var courseScope = courses.Select(course => course.Id).ToHashSet();
+            var dates = (await EnrolledCalendarsAsync(userId, cancellationToken))
+                .Where(entry => courseScope.Count == 0 || courseScope.Contains(entry.CourseId))
+                .Select(entry => entry.FirstWeekMonday).Distinct().Take(2).ToList();
+            if (dates.Count != 1 || dates[0] is not DateOnly firstMonday || firstMonday > DateOnly.MaxValue.AddDays(-210))
+                return QueryResult.Of(GenieAnswerType.Structured, "无法确认该查询的学期起始日期，请提供公历日期或指定有校历的课程。");
+            var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
+            var date = firstMonday.AddDays((week - 1) * 7);
+            var weekday = DateExpression().Matches(timeQuestion).FirstOrDefault(match => match.Groups["weekday"].Success);
+            if (weekday is not null)
+                date = date.AddDays(WeekdayNumber(weekday.Groups["weekday"].Value) - 1);
+            var start = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), offset);
+            ranges = new[] { new TimeRange(start, start.AddDays(weekday is null ? 7 : 1)) };
+        }
+        if (MentionsUnmatchedCourse(timeQuestion))
+        {
+            var enrolled = await _courseMatcher.GetEnrolledAsync(userId, cancellationToken);
+            return QueryResult.Of(GenieAnswerType.Structured, CourseClarification(enrolled, "作业"));
+        }
+
+        var periodLabel = ranges.Count == 0 ? "未来 7 天" : string.Join("、", ranges
+            .Select(range => FormatDateRange(range.From!.Value, range.To!.Value, tzOffsetMinutes)).Distinct());
+        if (ranges.Count == 0)
+            ranges = new[] { new TimeRange(now, now.AddDays(7)) };
+        var courseIds = courses.Select(course => course.Id).ToList();
+        var scopes = weekMatch.Success ? new List<DdlScope>() : DdlScopes(timeQuestion, mentions, ranges);
+        if (scopes.Count == 0)
+            scopes.Add(new DdlScope(courseIds, ranges));
+        var query = CourseEvents(userId, courseIds)
             .Where(item => item.Status == TodoStatus.Published
                 && item.DueTime != null
-                && item.Type == TodoType.Assignment)
-            .ToListAsync(cancellationToken);
+                && item.Type == TodoType.Assignment);
+        var items = await query.ToListAsync(cancellationToken);
 
         var due = items
-            .Where(item => item.DueTime >= from && item.DueTime < to)
+            .Where(item => scopes.Any(scope =>
+                (scope.CourseIds.Count == 0 || CourseIdOf(item) is Guid id && scope.CourseIds.Contains(id))
+                && scope.Ranges.Any(range => item.DueTime >= range.From && item.DueTime < range.To)))
             .OrderBy(item => item.DueTime)
             .ToList();
 
         if (due.Count == 0)
-            return QueryResult.Of(GenieAnswerType.Structured, "未来 7 天没有截止的作业或任务。", null, Array.Empty<GenieAnswerSource>());
+        {
+            var scope = FormatCourses(courses);
+            return QueryResult.Of(GenieAnswerType.Structured, $"{scope}{periodLabel}没有截止的作业或任务。",
+                null, Array.Empty<GenieAnswerSource>());
+        }
 
         var lines = due.Take(5).Select(item =>
         {
-            var courseName = item.LinkedEnrollment?.DisplayName ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name ?? "（课程未关联）";
+            var courseName = CourseNameOf(item);
             return $"· 《{courseName}》{item.Title} 截止：{FormatTime(item.DueTime!.Value, tzOffsetMinutes)}";
         }).ToList();
 
-        var answer = $"未来 7 天有 {due.Count} 项作业/任务待截止：\n" + string.Join("\n", lines);
+        var answer = $"{periodLabel}有 {due.Count} 项作业/任务截止：\n" + string.Join("\n", lines);
+        var missing = courses.Where(course => due.All(item => CourseIdOf(item) != course.Id)).ToList();
+        if (missing.Count > 0)
+            answer += $"\n{FormatCourses(missing)}在该时段没有截止的作业或任务。";
         if (due.Count > 5)
             answer += $"\n（共 {due.Count} 项，仅列出最近的 5 项）";
 
@@ -218,6 +269,8 @@ public partial class GenieQueryService : IGenieQueryService
         CancellationToken cancellationToken)
     {
         var range = ParseTimeRange(question, tzOffsetMinutes);
+        if (range.Invalid)
+            return QueryResult.Of(GenieAnswerType.Structured, "请检查日期或日期范围。");
         var now = DateTimeOffset.UtcNow;
 
         var lectures = (await VisibleEvents(userId).AsNoTracking()
@@ -267,10 +320,8 @@ public partial class GenieQueryService : IGenieQueryService
         var courseIds = courses.Select(course => course.Id).ToList();
         var now = DateTimeOffset.UtcNow;
 
-        var events = (await VisibleEvents(userId).AsNoTracking().Include(item => item.CourseOffering).Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering)
-            .Where(item => item.Status == TodoStatus.Published
-                && ((item.CourseOfferingId != null && courseIds.Contains(item.CourseOfferingId.Value)) ||
-                    (item.LinkedEnrollment != null && courseIds.Contains(item.LinkedEnrollment.CourseOfferingId))))
+        var events = (await CourseEvents(userId, courseIds)
+            .Where(item => item.Status == TodoStatus.Published)
             .ToListAsync(cancellationToken))
             .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor && anchor >= now)
             .OrderBy(item => item.DueTime ?? item.StartTime)
@@ -282,7 +333,7 @@ public partial class GenieQueryService : IGenieQueryService
             .Select(item =>
             {
                 var anchor = item.DueTime ?? item.StartTime;
-                return $"· 《{item.LinkedEnrollment?.DisplayName ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{item.Location}";
+                return $"· 《{CourseNameOf(item)}》{item.Title}：{FormatTime(anchor!.Value, tzOffsetMinutes)}，{item.Location}";
             })
             .ToList();
 
@@ -329,48 +380,107 @@ public partial class GenieQueryService : IGenieQueryService
             "暂无调课、停课或教室变更信息。", null, Array.Empty<GenieAnswerSource>()));
     }
 
-    private async Task<QueryResult> AnswerNextClassAsync(Guid userId, string question, int tzOffsetMinutes,
-        CancellationToken cancellationToken)
+    private async Task<QueryResult> AnswerTimetableAsync(Guid userId, string question, int tzOffsetMinutes,
+        CancellationToken cancellationToken, bool location = false)
     {
         var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
         var now = DateTimeOffset.UtcNow.ToOffset(offset);
-        var range = ParseTimeRange(question, tzOffsetMinutes);
+        var mentions = await _courseMatcher.FindMentionsAsync(userId, question, cancellationToken);
+        var ambiguity = AmbiguousCourses(mentions);
+        if (ambiguity.Count > 0)
+            return QueryResult.Of(GenieAnswerType.Structured, CourseConflictClarification(ambiguity, "课表"));
+        var timeQuestion = WithoutCourseMentions(question, mentions);
+        if (location)
+            timeQuestion = LocationWords().Replace(timeQuestion, " ");
+        var requestedWeek = TeachingWeekExpression().Match(timeQuestion);
+        int? teachingWeek = requestedWeek.Success ? ParseTeachingWeek(requestedWeek.Groups["number"].Value) : null;
+        if (teachingWeek is < 1 or > 30)
+            return QueryResult.Of(GenieAnswerType.Structured, "请输入第 1 至第 30 教学周。");
 
-        // 周X → 直接使用该星期；今天/明天/后天 → 用范围首日推导；否则默认今天。
-        string dayLabel;
-        if (range.Weekday is int weekday)
+        var ranges = ParseDateRanges(timeQuestion, tzOffsetMinutes);
+        if (ranges.Any(range => range.Invalid))
+            return QueryResult.Of(GenieAnswerType.Structured, "请检查日期或日期范围。");
+        if (ranges.Sum(range => (range.To!.Value - range.From!.Value).TotalDays) > 210)
+            return QueryResult.Of(GenieAnswerType.Structured, "一次课表查询最多覆盖 30 周，请缩小日期范围。");
+        if (MentionsUnmatchedCourse(TimetableWords().Replace(timeQuestion, " ")))
+            return QueryResult.Of(GenieAnswerType.Structured, "未匹配到你提到的课程，请核对已选课程的名称或课程代码。");
+        var pattern = ContainsAny(timeQuestion, "自定义周", "特殊周") ? WeekPattern.Custom
+            : timeQuestion.Contains("单周") ? WeekPattern.Odd
+            : timeQuestion.Contains("双周") ? WeekPattern.Even : (WeekPattern?)null;
+        var patternOnly = pattern.HasValue && !teachingWeek.HasValue && ranges.Count == 0;
+        var days = teachingWeek.HasValue || patternOnly
+            ? TeachingWeekDays(timeQuestion)
+            : ranges.DefaultIfEmpty().SelectMany(range => ResolveDays(range, now))
+                .DistinctBy(day => day.Date).OrderBy(day => day.Date).ToList();
+        var selected = MentionedCourses(mentions).Select(course => course.Id).ToHashSet();
+        var weekdays = days.Select(day => day.Weekday).Distinct().ToArray();
+        var rows = await PersonalSchedule.ForWeekdaysAsync(_db, userId, weekdays, cancellationToken);
+
+        var confirmed = new List<string>();
+        var pending = new List<string>();
+        foreach (var day in days)
         {
-            var weekdayDate = range.From is DateTimeOffset weekdayFrom ? weekdayFrom.ToOffset(offset).Date : now.Date;
-            dayLabel = weekdayDate == now.Date ? "今天" : FormatWeekday(weekday);
-        }
-        else if (range.From is DateTimeOffset from)
-        {
-            var fromDate = from.ToOffset(offset).Date;
-            dayLabel = fromDate == now.Date ? "今天"
-                : fromDate == now.Date.AddDays(1) ? "明天"
-                : fromDate == now.Date.AddDays(2) ? "后天"
-                : FormatWeekday(((int)fromDate.DayOfWeek + 6) % 7 + 1);
-        }
-        else
-        {
-            dayLabel = "今天";
+            var schedules = day.Date is DateOnly date
+                ? PersonalSchedule.OnDate(rows, date)
+                : rows.Where(row => row.Slot.DayOfWeek == day.Weekday);
+            foreach (var row in schedules)
+            {
+                if (selected.Count > 0 && !selected.Contains(row.CourseId)) continue;
+                var schedule = row.Slot;
+                if (teachingWeek is int week && !CourseService.IsActiveInWeek(schedule, week)) continue;
+                if (pattern is WeekPattern requestedPattern &&
+                    !MatchesWeekPattern(requestedPattern, schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks))
+                    continue;
+
+                var label = days.Count == 1 ? "" : ranges.Count > 1 && day.Date.HasValue
+                    ? $"{day.Date:M月d日} {FormatWeekday(day.Weekday)} " : $"{day.Label} ";
+                var line = $"· {label}第{schedule.StartPeriod}-{schedule.EndPeriod}节《{row.Name}》"
+                    + $"（{schedule.Classroom ?? "教室待定"}）";
+                if (teachingWeek.HasValue || patternOnly)
+                    line += $" [{row.AcademicYear} · {row.Semester}]";
+                var needsCalendar = day.Date.HasValue && row.FirstWeekMonday == default;
+                if (patternOnly || needsCalendar)
+                    line += $" · {FormatScheduleWeeks(schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks)}";
+                (needsCalendar ? pending : confirmed).Add(line);
+            }
         }
 
-        var date = DateOnly.FromDateTime((range.From ?? now).ToOffset(offset).Date);
-        var schedules = await PersonalSchedule.OnDateAsync(_db, userId, date, cancellationToken);
-
-        if (schedules.Count == 0)
-            return QueryResult.Of(GenieAnswerType.Structured, $"{dayLabel}没有课。", null, Array.Empty<GenieAnswerSource>());
-
-        var lines = schedules.Take(6).Select(schedule =>
-            $"· 第{schedule.StartPeriod}-{schedule.EndPeriod}节《{schedule.Name}》（{schedule.Classroom ?? "教室待定"}）").ToList();
-        var answer = $"{dayLabel}共有 {schedules.Count} 节课：\n" + string.Join("\n", lines);
-        if (schedules.Count > 6)
-            answer += $"\n（共 {schedules.Count} 节）";
+        var heading = patternOnly ? pattern switch
+            {
+                WeekPattern.Odd => "单周", WeekPattern.Even => "双周", _ => "自定义周"
+            }
+            : teachingWeek is int number ? $"第 {number} 教学周{(days.Count == 1 ? days[0].Label : "")}"
+            : days.Count == 1 ? days[0].Label : string.Join("、", ranges.Select(range =>
+                FormatDateRange(range.From!.Value, range.To!.Value, tzOffsetMinutes)).Distinct());
+        if (confirmed.Count == 0 && pending.Count == 0)
+            return QueryResult.Of(GenieAnswerType.Structured, $"{heading}没有课。");
+        var answer = confirmed.Count > 0
+            ? $"{heading}共有 {confirmed.Count} 项排课：\n" + string.Join("\n", confirmed)
+            : $"{heading}的排课需要确认教学周。";
+        if (pending.Count > 0)
+            answer += "\n\n以下课程缺少学期起始日期，请按适用周次核对，或直接问「第 3 教学周有什么课」：\n"
+                + string.Join("\n", pending);
         answer += "\n\n节次对应的具体时间以学校节次表为准。";
-
         return QueryResult.Of(GenieAnswerType.Structured, answer, null,
-            new[] { new GenieAnswerSource("课程表", null, null, true) });
+            new[] { new GenieAnswerSource("课程表", null, null, pending.Count == 0) });
+    }
+
+    private async Task<List<CourseCalendar>> EnrolledCalendarsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var entries = await _db.Enrollments.AsNoTracking()
+            .Where(enrollment => enrollment.UserId == userId && enrollment.IsConfirmed
+                && enrollment.Status == EnrollmentStatus.Active)
+            .Select(enrollment => new CourseCalendar(enrollment.CourseOfferingId, enrollment.CourseOffering.AcademicYear,
+                enrollment.CourseOffering.Semester, null))
+            .ToListAsync(cancellationToken);
+        var termDates = await PersonalSchedule.CalendarDatesAsync(_db, userId, cancellationToken);
+        return entries.Select(entry =>
+        {
+            var term = PersonalSchedule.TermKey(entry.AcademicYear, entry.Semester);
+            return termDates.TryGetValue(term, out var firstWeekMonday)
+                ? entry with { FirstWeekMonday = firstWeekMonday }
+                : entry;
+        }).ToList();
     }
 
     // ---------------------------------------------------------------- 工具方法
@@ -390,6 +500,23 @@ public partial class GenieQueryService : IGenieQueryService
                     && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active)));
     }
 
+    // 课程通知直接关联公共课程，个人待办通过本人的选课关系关联。
+    private IQueryable<Todo> CourseEvents(Guid userId, List<Guid> courseIds)
+    {
+        var query = VisibleEvents(userId).AsNoTracking()
+            .Include(item => item.CourseOffering)
+            .Include(item => item.LinkedEnrollment).ThenInclude(e => e!.CourseOffering);
+        if (courseIds.Count == 0) return query;
+        return query.Where(item =>
+            (item.CourseOfferingId.HasValue && courseIds.Contains(item.CourseOfferingId.Value)) ||
+            (item.LinkedEnrollment != null && courseIds.Contains(item.LinkedEnrollment.CourseOfferingId)));
+    }
+
+    private static Guid? CourseIdOf(Todo item) => item.LinkedEnrollment?.CourseOfferingId ?? item.CourseOfferingId;
+
+    private static string CourseNameOf(Todo item) => item.LinkedEnrollment?.DisplayName
+        ?? item.LinkedEnrollment?.CourseOffering.Name ?? item.CourseOffering?.Name ?? "（课程未关联）";
+
     private static IReadOnlyList<GenieAnswerSource> BuildSources(IEnumerable<Todo> events)
     {
         return events
@@ -400,6 +527,97 @@ public partial class GenieQueryService : IGenieQueryService
                 item.LastVerifiedAt,
                 item.LastVerifiedAt is not null))
             .ToList();
+    }
+
+    private static readonly string[] CourseNoiseWords =
+    {
+        "最近", "近期", "目前", "现在", "未来", "什么时候", "啥时候", "何时", "时间", "日期", "安排",
+        "有什么", "有哪些", "还剩", "剩下", "哪些", "什么", "哪门", "哪个", "每门", "所有", "全部",
+        "这门课", "那门课", "哪门课", "这门", "那门", "该课程", "本课程", "各门课", "各科", "课程",
+        "我们", "我", "你们", "你", "请问", "帮忙", "帮我", "查一下", "看看", "一下",
+        "需要", "要交", "要做", "提交", "截止", "到期", "作业", "任务", "还有", "已经", "快要",
+        "多少", "几个", "几项", "几点", "哪天", "列出", "最早", "最近的", "最晚", "分别", "各自", "以及",
+        "未完成", "没完成", "没交", "尚未", "未交", "待交",
+        "和", "与", "及", "或", "到", "至", "都", "是", "在", "会", "能", "可以", "课", "交",
+        "的", "了", "吗", "呢", "啊", "呀", "有", "请", "查", "看", "帮", "只", "不", "还"
+    };
+
+    private static string WithoutCourseMentions(string question, IReadOnlyList<CourseMention> mentions)
+    {
+        var text = question.ToCharArray();
+        foreach (var mention in mentions)
+            Array.Fill(text, ' ', mention.Start, mention.Length);
+        return new string(text);
+    }
+
+    private static List<DdlScope> DdlScopes(string timeQuestion, IReadOnlyList<CourseMention> mentions,
+        IReadOnlyList<TimeRange> ranges)
+    {
+        if (mentions.Count < 2 || ranges.Count < 2) return new();
+        var separators = DdlClauseSeparator().Matches(timeQuestion);
+        var scopes = new List<DdlScope>();
+        var start = 0;
+        for (var index = 0; index <= separators.Count; index++)
+        {
+            var end = index < separators.Count ? separators[index].Index : timeQuestion.Length;
+            var courses = MentionedCourses(mentions.Where(mention => mention.Start >= start && mention.Start < end));
+            var clauseRanges = ranges.Where(range => range.StartIndex >= start && range.StartIndex < end).ToList();
+            // 只有课程或只有日期时，条件由整句共享。纯问句和标点不改变已有的配对。
+            if ((courses.Count == 0) != (clauseRanges.Count == 0))
+                return new();
+            if (courses.Count > 0)
+                scopes.Add(new DdlScope(courses.Select(course => course.Id).ToList(), clauseRanges));
+            if (index < separators.Count)
+                start = end + separators[index].Length;
+        }
+        return scopes;
+    }
+
+    private static bool MentionsUnmatchedCourse(string question)
+    {
+        var words = DateExpression().Replace(question, " ");
+        words = TeachingWeekExpression().Replace(words, " ");
+        words = EnglishDdlWords().Replace(words, " ");
+        foreach (var word in CourseNoiseWords.OrderByDescending(word => word.Length))
+            words = words.Replace(word, " ", StringComparison.OrdinalIgnoreCase);
+        return CourseText().IsMatch(words);
+    }
+
+    private static List<(Guid Id, string Name)> MentionedCourses(IEnumerable<CourseMention> mentions)
+        => mentions.SelectMany(mention => mention.Courses).DistinctBy(course => course.Id).ToList();
+
+    private static List<(Guid Id, string Name)> AmbiguousCourses(IReadOnlyList<CourseMention> mentions)
+        => MentionedCourses(mentions.Where(mention => mention.Courses.Count > 1));
+
+    private static string FormatCourses(IEnumerable<(Guid Id, string Name)> courses)
+        => string.Join("、", courses.Select(course => $"《{course.Name}》"));
+
+    private static string FormatDateRange(DateTimeOffset from, DateTimeOffset to, int tzOffsetMinutes)
+    {
+        var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
+        var start = from.ToOffset(offset).Date;
+        var end = to.ToOffset(offset).Date.AddDays(-1);
+        return start == end ? $"{start:M月d日}" : $"{start:M月d日}至{end:M月d日}";
+    }
+
+    /// <summary>
+    /// 识别不出课程时的反问：列出已加入的课程，避免问题落到全部课程上
+    /// （否则问"高数考试"会把其它科目的考试一起答出来）。
+    /// </summary>
+    private static string CourseClarification(IReadOnlyList<(Guid Id, string Name)> enrolled, string topic)
+    {
+        if (enrolled.Count == 0)
+            return $"你还没有加入任何课程，加入后才能查询{topic}安排。";
+
+        var names = string.Join("、", enrolled.Select(course => $"《{course.Name}》"));
+        return $"你想查哪门课的{topic}？你已加入：{names}。\n例如：「{enrolled[0].Name}{topic}什么时候？」";
+    }
+
+    /// <summary>同时命中多门课程时的反问：避免把多门课的内容混在一起回答。</summary>
+    private static string CourseConflictClarification(IReadOnlyList<(Guid Id, string Name)> matched, string topic)
+    {
+        var names = string.Join("、", matched.Select(course => $"《{course.Name}》"));
+        return $"有一个课程名称可能对应多门课：{names}。\n请提供完整课程名或课程代码，说明想查哪门课的{topic}。";
     }
 
     private static string SourceLabel(EventSourceType sourceType) => sourceType switch
@@ -419,70 +637,188 @@ public partial class GenieQueryService : IGenieQueryService
         1 => "周一", 2 => "周二", 3 => "周三", 4 => "周四", 5 => "周五", 6 => "周六", _ => "周日"
     };
 
+    /// <summary>
+    /// 把时间范围展开成需要查询的星期集合：单日返回一天，整周（这周/下周）返回 7 天，
+    /// 避免"这周有什么课"只查范围首日。
+    /// </summary>
+    private static List<ScheduleDay> ResolveDays(TimeRange range, DateTimeOffset now)
+    {
+        var start = range.From ?? now;
+        var end = range.To ?? start.AddDays(1);
+        var span = (end.Date - start.Date).Days;
+        return Enumerable.Range(0, span).Select(index =>
+        {
+            var date = start.AddDays(index);
+            var weekday = IsoWeekday(date.DayOfWeek);
+            var label = span == 1 ? SingleDayLabel(date, now, weekday)
+                : span > 7 ? $"{date:M月d日} {FormatWeekday(weekday)}" : FormatWeekday(weekday);
+            return new ScheduleDay(DateOnly.FromDateTime(date.Date), weekday, label);
+        }).ToList();
+    }
+
+    private static List<ScheduleDay> TeachingWeekDays(string question)
+    {
+        var requested = DateExpression().Matches(question).Where(part => part.Groups["weekday"].Success)
+            .Select(part => WeekdayNumber(part.Groups["weekday"].Value)).Distinct().Order().ToList();
+        IEnumerable<int> weekdays = requested.Count == 0 ? Enumerable.Range(1, 7) : requested;
+        return weekdays.Select(day => new ScheduleDay(null, day, FormatWeekday(day))).ToList();
+    }
+
+    private static string FormatScheduleWeeks(int start, int end, WeekPattern pattern, string? customWeeks)
+    {
+        var weeks = start == end ? $"第 {start} 周" : $"第 {start}–{end} 周";
+        return pattern switch
+        {
+            WeekPattern.Odd => $"{weeks}的单周",
+            WeekPattern.Even => $"{weeks}的双周",
+            WeekPattern.Custom => $"{weeks}中的自定义周（{string.Join("、", CourseService.ParseCustomWeeks(customWeeks))}）",
+            _ => weeks
+        };
+    }
+
+    private static bool MatchesWeekPattern(WeekPattern requested, int start, int end, WeekPattern pattern, string? customWeeks)
+    {
+        if (requested == WeekPattern.Custom) return pattern == WeekPattern.Custom;
+        var parity = requested == WeekPattern.Odd ? 1 : 0;
+        return Enumerable.Range(start, Math.Max(0, end - start + 1))
+            .Any(week => week % 2 == parity && CourseService.IsActiveInWeek(start, end, pattern, customWeeks, week));
+    }
+
+    private static int ParseTeachingWeek(string number)
+    {
+        if (int.TryParse(number, out var week)) return week;
+        var digits = "零一二三四五六七八九";
+        var tens = number.IndexOf('十');
+        if (tens < 0) return number.Length == 1 ? digits.IndexOf(number[0]) : 0;
+        return (tens == 0 ? 1 : digits.IndexOf(number[0])) * 10
+            + (tens == number.Length - 1 ? 0 : digits.IndexOf(number[^1]));
+    }
+
+    private static string SingleDayLabel(DateTimeOffset date, DateTimeOffset now, int weekday)
+    {
+        return (date.Date - now.Date).Days switch
+        {
+            0 => "今天",
+            1 => "明天",
+            2 => "后天",
+            3 => "大后天",
+            _ => FormatWeekday(weekday)
+        };
+    }
+
     private static string Truncate(string text, int maxLength)
         => text.Length <= maxLength ? text : text[..maxLength] + "…";
 
     private static bool ContainsAny(string text, params string[] keywords)
         => keywords.Any(keyword => text.Contains(keyword, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>
-    /// 解析问题中的时间表达：今天/明天/后天/本周/下周/周X（含"下周三"）。
-    /// </summary>
+    internal static bool HasScheduleTime(string question)
+        => DateExpression().IsMatch(question) || TeachingWeekExpression().IsMatch(question)
+            || ContainsAny(question, "单周", "双周", "自定义周", "特殊周");
+
     private static TimeRange ParseTimeRange(string question, int tzOffsetMinutes)
+        => ParseDateRanges(question, tzOffsetMinutes).FirstOrDefault();
+
+    private static IReadOnlyList<TimeRange> ParseDateRanges(string question, int tzOffsetMinutes)
     {
         var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
         var now = DateTimeOffset.UtcNow.ToOffset(offset);
-        var today = now.Date;
+        var today = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, offset);
 
-        // 下周三 / 下星期X / 下礼拜X
-        var nextWeekMatch = NextWeekWeekdayRegex().Match(question);
-        if (nextWeekMatch.Success)
+        var ranges = new List<TimeRange>();
+        var matches = DateExpression().Matches(question);
+        DateTimeOffset? inheritedWeek = null;
+        for (var index = 0; index < matches.Count; index++)
         {
-            var day = WeekdayNumber(nextWeekMatch.Groups[1].Value);
-            var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
-            var target = monday.AddDays(7 + day - 1);
-            return new TimeRange(target, target.AddDays(1), day);
+            var first = matches[index];
+            var start = ResolveDateExpression(first, today, inheritedWeek);
+            // “下周三和周五”共享周限定词，独立的日期或相对日期结束这种继承。
+            if (!first.Groups["weekday"].Success)
+                inheritedWeek = null;
+            else if (first.Groups["week"].Success)
+                inheritedWeek = start.From;
+            if (index + 1 < matches.Count)
+            {
+                var second = matches[index + 1];
+                var connector = question[(first.Index + first.Length)..second.Index].Trim();
+                if (connector is "至" or "到" or "～" or "~" or "—")
+                {
+                    // “下周三到周五”里的周五沿用起始日期所在的自然周。
+                    var end = ResolveDateExpression(second, today,
+                        first.Groups["weekday"].Success ? start.From : null);
+                    start = start.From is DateTimeOffset from && end.To is DateTimeOffset to && to > from
+                        ? new TimeRange(from, to) : new TimeRange(null, null, Invalid: true);
+                    index++;
+                }
+            }
+            ranges.Add(start with { StartIndex = first.Index });
         }
-
-        // 周三 / 本周三 / 星期X
-        var weekMatch = WeekdayRegex().Match(question);
-        if (weekMatch.Success)
-        {
-            var day = WeekdayNumber(weekMatch.Groups[1].Value);
-            var current = ((int)today.DayOfWeek + 6) % 7 + 1;
-            var delta = (day - current + 7) % 7;
-            var target = today.AddDays(delta);
-            return new TimeRange(target, target.AddDays(1), day);
-        }
-
-        if (question.Contains("今天"))
-            return new TimeRange(today, today.AddDays(1), null);
-        if (question.Contains("明天") || question.Contains("明日"))
-            return new TimeRange(today.AddDays(1), today.AddDays(2), null);
-        if (question.Contains("后天"))
-            return new TimeRange(today.AddDays(2), today.AddDays(3), null);
-
-        var mondayOfThisWeek = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
-        if (question.Contains("下周"))
-            return new TimeRange(mondayOfThisWeek.AddDays(7), mondayOfThisWeek.AddDays(14), null);
-        if (question.Contains("本周") || question.Contains("这周"))
-            return new TimeRange(mondayOfThisWeek, mondayOfThisWeek.AddDays(7), null);
-
-        return new TimeRange(null, null, null);
+        return ranges;
     }
+
+    private static TimeRange ResolveDateExpression(Match match, DateTimeOffset today, DateTimeOffset? inheritedWeek = null)
+    {
+        if (match.Groups["month"].Success)
+        {
+            var year = match.Groups["year"].Success ? int.Parse(match.Groups["year"].Value) : today.Year;
+            var month = int.Parse(match.Groups["month"].Value);
+            var day = int.Parse(match.Groups["day"].Value);
+            if (year < 1 || year >= 9999 || month is < 1 or > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+                return new TimeRange(null, null, Invalid: true);
+            var date = new DateTimeOffset(year, month, day, 0, 0, 0, today.Offset);
+            return new TimeRange(date, date.AddDays(1));
+        }
+
+        var relative = match.Groups["relative"].Value;
+        if (relative.Length > 0)
+        {
+            var delta = relative switch { "大后天" => 3, "后天" => 2, "明天" or "明日" => 1, _ => 0 };
+            var date = today.AddDays(delta);
+            return new TimeRange(date, date.AddDays(1));
+        }
+        var currentWeekday = IsoWeekday(today.DayOfWeek);
+        var week = match.Groups["week"].Value;
+        var monday = today.AddDays(1 - currentWeekday + (week.StartsWith('下') ? 7 : 0));
+        if (!match.Groups["weekday"].Success) return new TimeRange(monday, monday.AddDays(7));
+        var weekday = WeekdayNumber(match.Groups["weekday"].Value);
+        var target = week.Length > 0 ? monday.AddDays(weekday - 1)
+            : inheritedWeek is DateTimeOffset previous ? previous.AddDays(weekday - IsoWeekday(previous.DayOfWeek))
+            : today.AddDays((weekday - currentWeekday + 7) % 7);
+        return new TimeRange(target, target.AddDays(1));
+    }
+
+    private static int IsoWeekday(DayOfWeek weekday) => ((int)weekday + 6) % 7 + 1;
 
     private static int WeekdayNumber(string chinese) => chinese switch
     {
         "一" => 1, "二" => 2, "三" => 3, "四" => 4, "五" => 5, "六" => 6, _ => 7
     };
 
-    [GeneratedRegex("下(?:周|星期|礼拜)([一二三四五六日天])")]
-    private static partial Regex NextWeekWeekdayRegex();
+    [GeneratedRegex(@"(?:(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})|(?:(?<year>[0-9]{4})年\s*)?(?<month>[0-9]{1,2})月\s*(?<day>[0-9]{1,2})[日号]|(?<relative>大后天|今天|今日|明天|明日|后天)|(?:(?<week>[本这下](?:周|星期|礼拜))(?<weekday>[一二三四五六日天])?|(?:周|星期|礼拜)(?<weekday>[一二三四五六日天])))")]
+    private static partial Regex DateExpression();
 
-    [GeneratedRegex("(?:本周|这周|周|星期|礼拜)([一二三四五六日天])")]
-    private static partial Regex WeekdayRegex();
+    [GeneratedRegex(@"第\s*(?<number>[0-9一二三四五六七八九十零]{1,3})\s*(?:教学)?周")]
+    private static partial Regex TeachingWeekExpression();
 
-    private readonly record struct TimeRange(DateTimeOffset? From, DateTimeOffset? To, int? Weekday);
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:ddl|deadlines?|due|what|when|are|is|do|i|my|have|any|all|assignments?|tasks?|this|next|week|today|tomorrow|upcoming|please)(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
+    private static partial Regex EnglishDdlWords();
+
+    [GeneratedRegex(@"[\p{L}\p{Nd}]{2,}")]
+    private static partial Regex CourseText();
+
+    [GeneratedRegex(@"下节课|下一节|课程表|课表|自定义周|特殊周|单周|双周|重修课|有没有课|几节课|上课|有啥课|上午|下午|晚上|早上|第\s*\d+\s*节|next class", RegexOptions.IgnoreCase)]
+    private static partial Regex TimetableWords();
+
+    [GeneratedRegex("在哪里|在哪儿|在哪|哪个教室|教室|地点|位置|几楼|where", RegexOptions.IgnoreCase)]
+    private static partial Regex LocationWords();
+
+    [GeneratedRegex("以及|和|与|[、，,；;]")]
+    private static partial Regex DdlClauseSeparator();
+
+    private readonly record struct TimeRange(DateTimeOffset? From, DateTimeOffset? To, bool Invalid = false, int StartIndex = 0);
+    private sealed record DdlScope(IReadOnlyList<Guid> CourseIds, IReadOnlyList<TimeRange> Ranges);
+    private readonly record struct ScheduleDay(DateOnly? Date, int Weekday, string Label);
+    private sealed record CourseCalendar(Guid CourseId, string AcademicYear, string Semester, DateOnly? FirstWeekMonday);
 
     private sealed class QueryResult
     {

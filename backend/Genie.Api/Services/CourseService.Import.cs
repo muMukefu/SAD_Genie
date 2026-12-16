@@ -45,6 +45,9 @@ public partial class CourseService
         Inspect(Guid user, IcsImportConfirmRequest r, bool official, CancellationToken ct)
     {
         if (r.Courses.Count == 0) throw new DomainException("请至少选择一门课程");
+        if (r.FirstWeekMonday is DateOnly monday &&
+            (monday.DayOfWeek != DayOfWeek.Monday || monday > DateOnly.MaxValue.AddDays(-210)))
+            throw new DomainException("第一教学周的起始日期必须是有效的周一");
         var first = r.Courses[0];
         var year = first.AcademicYear.Trim();
         var semester = SemesterNormalizer.Normalize(first.Semester);

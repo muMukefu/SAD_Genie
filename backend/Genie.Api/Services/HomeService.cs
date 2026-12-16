@@ -130,7 +130,7 @@ public class HomeService : IHomeService
                 }
 
                 var week = (date.DayNumber - firstMonday.DayNumber) / 7 + 1;
-                if (week < 1 || !ActiveInWeek(schedule.StartWeek, schedule.EndWeek,
+                if (date < firstMonday || !CourseService.IsActiveInWeek(schedule.StartWeek, schedule.EndWeek,
                         schedule.WeekPattern, schedule.CustomWeeks, week))
                     continue;
 
@@ -177,30 +177,15 @@ public class HomeService : IHomeService
     }
 
     /// <summary>某条排课在指定教学周是否生效（与前端 weeks.ts 的判定保持一致）。</summary>
-    private static bool ActiveInWeek(int startWeek, int endWeek, WeekPattern pattern, string? customWeeks, int week)
-    {
-        if (week < startWeek || week > endWeek) return false;
-        return pattern switch
-        {
-            WeekPattern.Every => true,
-            WeekPattern.Odd => week % 2 == 1,
-            WeekPattern.Even => week % 2 == 0,
-            WeekPattern.Custom => (customWeeks ?? string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Any(value => int.TryParse(value.Trim(), out var number) && number == week),
-            _ => false
-        };
-    }
-
     /// <summary>
     /// 下一节课：今天（按客户端时区）第一节课。
-    /// 节次→时间的映射属于教学安排配置，当前由前端节次表完成；周次奇偶校验待学期开始周配置后支持。
+    /// 节次→时间的映射属于教学安排配置，当前由前端节次表完成；已配置校历时按实际教学周筛选。
     /// </summary>
     private async Task<NextClassResponse?> GetNextClassAsync(Guid userId, DateTimeOffset dayStart,
         CancellationToken cancellationToken)
     {
         var rows = await PersonalSchedule.OnDateAsync(_db, userId, DateOnly.FromDateTime(dayStart.Date), cancellationToken);
-        return rows.Select(s => new NextClassResponse(s.CourseId, s.Name, s.DayOfWeek, s.StartPeriod, s.EndPeriod,
-            s.Classroom, "节次到时间的映射由前端节次表配置")).FirstOrDefault();
+        return rows.Select(s => new NextClassResponse(s.CourseId, s.Name, s.Slot.DayOfWeek, s.Slot.StartPeriod, s.Slot.EndPeriod,
+            s.Slot.Classroom, "节次到时间的映射由前端节次表配置")).FirstOrDefault();
     }
 }
