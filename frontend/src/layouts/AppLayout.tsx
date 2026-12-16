@@ -6,6 +6,7 @@ import styles from './layout.module.css';
 const NAV_ITEMS = [
   { to: '/home', label: '首页', icon: '⌂' },
   { to: '/courses', label: '课程', icon: '▤' },
+  { to: '/boards', label: '论坛', icon: '◎' },
   { to: '/todos', label: '待办', icon: '✓' },
   { to: '/me', label: '我的', icon: '◉' },
 ];
@@ -21,6 +22,7 @@ function bottomClass({ isActive }: { isActive: boolean }): string {
 export function AppLayout() {
   const { session } = useSession();
   const location = useLocation();
+  const inForum = location.pathname.startsWith('/posts/');
   const initial = session?.nickname?.trim().slice(0, 1) || 'G';
 
   return (
@@ -35,7 +37,7 @@ export function AppLayout() {
           </Link>
           <nav className={styles.nav} aria-label="主导航">
             {NAV_ITEMS.map((item) => (
-              <NavLink key={item.to} to={item.to} className={navClass}>
+              <NavLink key={item.to} to={item.to} className={({ isActive }) => navClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
                 {item.label}
               </NavLink>
             ))}
@@ -70,7 +72,7 @@ export function AppLayout() {
 
       <nav className={styles.bottomNav} aria-label="底部导航">
         {NAV_ITEMS.map((item) => (
-          <NavLink key={item.to} to={item.to} className={bottomClass}>
+          <NavLink key={item.to} to={item.to} className={({ isActive }) => bottomClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
             <span className={styles.bottomIcon} aria-hidden="true">
               {item.icon}
             </span>

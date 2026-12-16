@@ -4,6 +4,38 @@
   gap: 8px;
 }
 
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.channels button {
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--color-muted);
+  padding: 10px 4px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.channels button[aria-pressed="true"], .channels button:hover {
+  color: var(--color-primary-strong);
+  border-color: var(--color-primary);
+}
+.channels button[aria-pressed="true"] { font-weight: 700; }
+.channels strong {
+  margin-left: 5px;
+  padding: 2px 6px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: white;
+  background: var(--color-primary);
+}
+.rank { color: var(--color-primary-strong); font-size: 13px; }
+
 .zoneControls {
   scroll-margin-top: 80px;
 }
@@ -20,6 +52,7 @@
 }
 
 .postTitle {
+  overflow-wrap: anywhere;
   font-size: 16px;
   font-weight: 650;
   color: var(--color-text);
@@ -113,4 +146,62 @@
   .likeButton:active {
     transform: none;
   }
+}
+
+.searchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.dropdowns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 8px;
+  width: min(100%, 360px);
+}
+
+.dropdowns select { min-width: 0; }
+.filters, .postCard { min-width: 0; overflow-wrap: anywhere; }
+
+.tagPicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 155px;
+  overflow-y: auto;
+}
+
+.tag, .tagOption {
+  border-radius: 16px;
+  border: 1px solid transparent;
+  padding: 6px 12px;
+  background: var(--color-primary-weak);
+  color: var(--color-primary-strong);
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.tagOption {
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-text);
+}
+
+.tag:hover, .tagOption:hover { border-color: var(--color-primary); }
+.preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+@media (max-width: 640px) {
+  .dropdowns { width: 100%; }
+  .filters { padding: 12px; }
 }

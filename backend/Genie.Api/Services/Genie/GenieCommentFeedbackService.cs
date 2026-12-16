@@ -17,8 +17,8 @@ public sealed class GenieCommentFeedbackService(GenieDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var answer = await db.Comments
             .Where(comment => comment.Id == commentId && comment.IsAIAnswer && !comment.IsGenieGuidance)
-            .Where(comment => db.Enrollments.Any(enrollment => enrollment.UserId == userId
-                && enrollment.CourseOfferingId == comment.Post.Board.CourseOfferingId
+            .Where(comment => comment.Post.BoardId == null || db.Enrollments.Any(enrollment => enrollment.UserId == userId
+                && enrollment.CourseOfferingId == comment.Post.Board!.CourseOfferingId
                 && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active))
             .SingleOrDefaultAsync(cancellationToken);
         if (answer is null)

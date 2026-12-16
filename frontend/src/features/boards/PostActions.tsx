@@ -32,6 +32,7 @@ export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse
       client.removeQueries({ queryKey: ['post', post.id], exact: true });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
       void client.invalidateQueries({ queryKey: ['favoritePosts'] });
+      void client.invalidateQueries({ queryKey: ['community'] });
     },
     onError: () => setOpen(false),
     onSettled: () => { busy.current = false; },
@@ -70,6 +71,7 @@ export function CommentActions({ comment, post, onNotice }: { comment: CommentRe
       void client.invalidateQueries({ queryKey: ['post', post.id] });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
       void client.invalidateQueries({ queryKey: ['favoritePosts'] });
+      void client.invalidateQueries({ queryKey: ['community'] });
     },
     onError: () => setAction(null),
     onSettled: () => { busy.current = false; },

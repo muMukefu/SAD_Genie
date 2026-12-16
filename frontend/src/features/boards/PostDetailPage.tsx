@@ -1,6 +1,7 @@
+import { useSession } from '../../app/session/SessionContext';
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
 import { Badge, ZoneBadge } from '../../shared/components/Badges';
 import { Button } from '../../shared/components/Button';
@@ -16,6 +17,8 @@ import styles from './boards.module.css';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams();
+  const { session } = useSession();
+  const from = useLocation().state?.from;
   const postCard = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const [content, setContent] = useState('');
@@ -28,6 +31,15 @@ export function PostDetailPage() {
     enabled: Boolean(postId),
   });
 
+  const highlight = useMutation({
+    mutationFn: ({ pinned, featured }: { pinned: boolean; featured: boolean }) =>
+      boardsApi.highlight(postId, pinned, featured),
+    onSuccess: async () => {
+      await Promise.all(['post', 'boardPosts', 'favoritePosts'].map(key =>
+        queryClient.invalidateQueries({ queryKey: [key] })));
+    },
+  });
+
   const mutation = useMutation({
     mutationFn: (text: string) => boardsApi.comment(postId, text),
     onSuccess: async () => {
@@ -35,6 +47,7 @@ export function PostDetailPage() {
       setCommentError(null);
       if (query.data) {
         await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['community'] }),
           queryClient.invalidateQueries({ queryKey: ['post', postId] }),
           queryClient.invalidateQueries({ queryKey: ['boardPosts', query.data.post.boardId] }),
         ]);
@@ -46,7 +59,7 @@ export function PostDetailPage() {
   if (query.isPending) {
     return (
       <div className="page">
-        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回板块" />
+        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回论坛" />
         <LoadingState label="正在加载帖子…" />
       </div>
     );
@@ -55,14 +68,15 @@ export function PostDetailPage() {
   if (query.isError) {
     return (
       <div className="page">
-        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回板块" />
+        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回论坛" />
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       </div>
     );
   }
 
   const { post, comments } = query.data;
-  const backTo = `/boards/${post.boardId}${post.zone === 'Casual' ? '?zone=Casual' : ''}`;
+  const backTo = typeof from === 'string' && /^\/(boards|me\/favorites)(\?|$)/.test(from)
+    ? from : post.boardId ? `/boards/${post.boardId}?zone=${post.zone}` : '/boards';
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,17 +100,30 @@ export function PostDetailPage() {
         title={post.title}
         subtitle={`${ZONE_LABELS[post.zone]} · ${post.authorNickname}`}
         backTo={backTo}
-        backLabel="返回板块"
+        backLabel={backTo.startsWith('/me/') ? '返回收藏' : '返回论坛'}
       />
 
       {notice ? <p role="status">{notice}</p> : null}
       <article ref={postCard} className="card stack">
         <div className="row">
+          {post.isPinned && <Badge tone="primary">置顶</Badge>}
+          {post.isFeatured && <Badge tone="primary">精华</Badge>}
           <ZoneBadge zone={post.zone} />
           {post.teachingWeek ? <Badge tone="neutral">第 {post.teachingWeek} 教学周</Badge> : null}
           <span className="small muted">{formatDateTime(post.createdAt)}</span>
           <span className="small muted">{post.replyCount} 条回复</span>
         </div>
+        {post.boardId ? <span className="small muted">历史讨论 · 仅原课程成员可见</span> :
+          <div className="row">{post.tags?.map(tag => <Link key={tag.id} to={`/boards?courseId=${tag.id}`}>#{tag.name}</Link>)}</div>}
+        {!post.boardId && session?.role === 'Admin' && <div className="row">
+          <Button size="sm" variant="secondary" disabled={highlight.isPending}
+            onClick={() => highlight.mutate({ pinned: !post.isPinned, featured: !!post.isFeatured })}>
+            {post.isPinned ? '取消置顶' : '置顶'}</Button>
+          <Button size="sm" variant="secondary" disabled={highlight.isPending}
+            onClick={() => highlight.mutate({ pinned: !!post.isPinned, featured: !post.isFeatured })}>
+            {post.isFeatured ? '取消精华' : '设为精华'}</Button>
+          {highlight.isError && <InlineError error={highlight.error} />}
+        </div>}
         <p className={styles.postContent}>{post.content}</p>
         <div className="row"><LikeButton post={post} /><FavoriteButton post={post} /><PostDeleteButton post={post} backTo={backTo} cardRef={postCard} /></div>
       </article>

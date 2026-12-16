@@ -47,7 +47,7 @@ export function LoginPage() {
           G
         </span>
         <h1 className={layout.authTitle}>欢迎回来</h1>
-        <p className={layout.authSub}>登录济你太美 Genie，查看今天的课表、待办和课程板块。</p>
+        <p className={layout.authSub}>登录济你太美 Genie，查看今天的课表、待办和校园论坛。</p>
       </div>
 
       <form className={styles.form} onSubmit={handleSubmit} noValidate>

@@ -97,13 +97,13 @@ export function BoardPage() {
   return (
     <div className="page">
       <PageHeader
-        title={course ? `${course.name} · 板块` : '课程板块'}
+        title={course ? `${course.name} · 历史讨论` : '历史讨论'}
         subtitle={course ? `${course.academicYear} · ${semesterLabel(course.semester)}` : '帖子按最新发布排序'}
         backTo="/boards"
-        backLabel="全部课程板块"
+        backLabel="校园论坛"
         actions={
-          <Link className={buttonClass('primary', 'sm')} to={`/boards/${boardId}/new?zone=${zone}`}>
-            发帖
+          <Link className={buttonClass('primary', 'sm')} to={`/boards/new?zone=${zone}${course ? `&courseId=${course.id}` : ""}`}>
+            公开发帖
           </Link>
         }
       />
@@ -178,10 +178,10 @@ export function BoardPage() {
       {posts.isSuccess && items.length === 0 ? (
         <EmptyState
           title={keyword ? '没有找到相关帖子' : `${ZONE_LABELS[zone]}还没有帖子`}
-          description={keyword ? '换个关键词，或清空搜索查看帖子。' : '发一篇帖子，让同学和 Genie 都能看到。'}
+          description={keyword ? '换个关键词，或清空搜索查看帖子。' : '新帖在校园论坛公开发布。'}
           action={
-            <Link className={buttonClass('primary', 'sm')} to={`/boards/${boardId}/new?zone=${zone}`}>
-              发第一篇
+            <Link className={buttonClass('primary', 'sm')} to={`/boards/new?zone=${zone}${course ? `&courseId=${course.id}` : ""}`}>
+              去论坛发帖
             </Link>
           }
         />

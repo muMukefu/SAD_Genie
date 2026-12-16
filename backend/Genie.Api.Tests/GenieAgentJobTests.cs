@@ -22,6 +22,33 @@ public class GenieAgentJobTests
     private const string Topic = "依赖倒置原则";
     private static readonly CancellationToken Ct = CancellationToken.None;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublicQa_AnswersWithPublicEvidenceAcrossTags(bool tagged)
+    {
+        await using var db = TestDb.Create();
+        var member = await TestDb.CreateUserAsync(db, "member@test.com");
+        var author = await TestDb.CreateUserAsync(db, "visitor@test.com");
+        var boards = new BoardService(db);
+        var ids = new List<Guid>();
+        foreach (var name in new[] { "软件工程", "系统设计" })
+        {
+            var course = await TestDb.CreateCourseAsync(db, member.Id, name);
+            ids.Add(course.Id);
+            await boards.PublishAsync(member.Id, new CreatePostRequest
+                { Title = Topic, Content = Topic + "讨论", CourseIds = [course.Id] }, Ct);
+        }
+        var question = await boards.PublishAsync(author.Id, new CreatePostRequest
+            { Title = Topic, Content = "怎么理解", CourseIds = tagged ? ids.ToArray() : [] }, Ct);
+        var generator = new RecordingGenerator();
+        await CreateAgent(db, generator, confidence: 1).RunAsync(question.Id, Ct);
+        Assert.Equal(1, generator.Calls);
+        var answer = Assert.Single((await boards.GetPostAsync(author.Id, question.Id, Ct))!.Comments);
+        Assert.True(answer.IsAIAnswer);
+        Assert.Equal(2, answer.AISources!.Count);
+    }
+
     [Fact]
     public async Task Trigger_OnlyAuthorCanEnqueue_AndReturnsBeforeProcessing()
     {
@@ -31,7 +58,7 @@ public class GenieAgentJobTests
         db.Enrollments.Add(new Enrollment
         {
             UserId = anotherUser.Id,
-            CourseOfferingId = post.Board.CourseOfferingId,
+            CourseOfferingId = post.Board!.CourseOfferingId,
             Status = EnrollmentStatus.Active
         });
         await db.SaveChangesAsync();

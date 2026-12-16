@@ -126,7 +126,7 @@ export function GeniePage() {
             <p className="small muted">这是基于同学分享内容的建议性回答，请结合课程资料自行判断。</p>
           ) : null}
           {result.answerType === 'Refused' ? (
-            <p className="small muted">可以换个问法，或把问题发到课程板块的学习问答区。</p>
+            <p className="small muted">可以换个问法，或把问题发到校园论坛的学习问答区。</p>
           ) : null}
           {result.hasUnverifiedSource ? (
             <div className="card card-tight" role="note">

@@ -78,7 +78,7 @@ public class GenieConceptQaTests
         Assert.True(log.WasSuccessful);
         Assert.Equal(response.Confidence, log.Confidence);
         Assert.False(log.UsedModel); // L1 抽取式，未调用大模型
-        Assert.Contains("课程板块", log.References);
+        Assert.Contains("校园论坛", log.References);
     }
 
     // 2) 无相关内容 → 拒答并推荐提问对象，记录低置信度
@@ -91,7 +91,7 @@ public class GenieConceptQaTests
 
         Assert.Equal(GenieAnswerType.Concept, response.AnswerType);
         Assert.Contains("还没有找到足够的课程资料", response.Answer);
-        Assert.Contains("《软件工程》板块", response.Answer); // 推荐提问对象
+        Assert.Contains("《软件工程》标签", response.Answer); // 推荐提问对象
         Assert.Empty(response.Sources);
 
         var log = await db.QueryLogs.SingleAsync();

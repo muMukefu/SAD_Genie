@@ -14,7 +14,7 @@ public record RetrievedPost(
     double RelevanceScore);
 
 /// <summary>
-/// 概念问答检索：从课程板块 QnA 分区检索与问题相关的内容。
+/// 概念问答检索：从校园论坛 QnA 分区检索与问题相关的内容。
 /// SQLite 阶段用 2-gram 关键词评分（标题命中权重 3、正文命中权重 1，长度归一 + 新鲜度衰减）；
 /// 后续可替换为 PostgreSQL pgvector 向量实现。
 /// </summary>
@@ -37,14 +37,19 @@ public class KeywordConceptRetriever : IConceptRetriever
         if (questionTerms.Count == 0)
             return Array.Empty<RetrievedPost>();
 
+        // 发布到全站的自动回复不能引用作者有权查看的受限旧帖。
+        var publicOnly = excludedPostId.HasValue && await _db.Posts
+            .AnyAsync(p => p.Id == excludedPostId && p.BoardId == null, cancellationToken);
         var enrolled = _db.Enrollments.Where(entry => entry.UserId == userId && entry.IsConfirmed && entry.Status == EnrollmentStatus.Active)
             .Select(entry => entry.CourseOfferingId);
         var posts = _db.Posts.AsNoTracking()
             .Where(post => post.Zone == PostZone.QnA
                 && (excludedPostId == null || post.Id != excludedPostId)
-                && enrolled.Contains(post.Board.CourseOfferingId));
+                && (post.BoardId == null || (!publicOnly && enrolled.Contains(post.Board!.CourseOfferingId))));
         if (courseIds.Count > 0)
-            posts = posts.Where(post => courseIds.Contains(post.Board.CourseOfferingId));
+            posts = posts.Where(post => post.BoardId == null
+                ? post.Tags.Any(t => courseIds.Contains(t.CourseOfferingId))
+                : courseIds.Contains(post.Board!.CourseOfferingId));
 
         var candidates = await posts.Select(post => new
             {
@@ -53,7 +58,8 @@ public class KeywordConceptRetriever : IConceptRetriever
                 post.Content,
                 post.CreatedAt,
                 AuthorNickname = post.Author.Nickname,
-                CourseName = post.Board.CourseOffering.Name
+                CourseName = post.Board!.CourseOffering.Name ?? post.Tags.OrderBy(t => t.CourseOfferingId)
+                    .Select(t => t.CourseOffering.Name).FirstOrDefault() ?? "校园论坛"
             })
             .ToListAsync(cancellationToken);
 

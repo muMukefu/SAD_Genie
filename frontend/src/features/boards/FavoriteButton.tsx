@@ -31,7 +31,14 @@ export function FavoriteButton({ post }: { post: PostResponse }) {
       patch(favorited, Math.max(0, post.favoriteCount + (favorited === post.favoritedByMe ? 0 : favorited ? 1 : -1)));
       return previous;
     },
-    onSuccess: (result) => patch(result.favorited, result.favoriteCount),
+    onSuccess: (result) => {
+      patch(result.favorited, result.favoriteCount);
+      if (!post.boardId) {
+        for (const sort of ['hot', 'recommended']) {
+          void client.invalidateQueries({ queryKey: ['boardPosts', null, { sort }] });
+        }
+      }
+    },
     onError: (_error, _variables, previous) => { if (previous) patch(previous.favorited, previous.count); },
     onSettled: () => {
       busy.current = false;

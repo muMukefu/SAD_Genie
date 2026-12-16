@@ -139,6 +139,24 @@ namespace Genie.Api.Migrations
                     b.ToTable("CourseBoards");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.CourseFollow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("UserId", "CourseOfferingId");
+
+                    b.HasIndex("CourseOfferingId");
+
+                    b.ToTable("CourseFollows");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.CourseOffering", b =>
                 {
                     b.Property<Guid>("Id")
@@ -308,6 +326,38 @@ namespace Genie.Api.Migrations
                     b.ToTable("EventSubscriptions");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.ForumActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CommentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("CommentId");
+
+                    b.HasIndex("PostId", "ReadAt", "CreatedAt");
+
+                    b.ToTable("ForumActivities");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.GenieAgentRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -461,7 +511,7 @@ namespace Genie.Api.Migrations
                     b.Property<Guid>("AuthorId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("BoardId")
+                    b.Property<Guid?>("BoardId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Content")
@@ -496,9 +546,27 @@ namespace Genie.Api.Migrations
 
                     b.HasIndex("AuthorId");
 
-                    b.HasIndex("BoardId");
+                    b.HasIndex("BoardId", "CreatedAt", "Id");
 
                     b.ToTable("Posts");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.PostCourseTag", b =>
+                {
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("PostId", "CourseOfferingId");
+
+                    b.HasIndex("CourseOfferingId", "PostId");
+
+                    b.ToTable("PostCourseTag");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.PostFavorite", b =>
@@ -517,6 +585,22 @@ namespace Genie.Api.Migrations
                     b.HasIndex("PostId");
 
                     b.ToTable("PostFavorites");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.PostHighlight", b =>
+                {
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsFeatured")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("PostId");
+
+                    b.ToTable("PostHighlights");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.PostLike", b =>
@@ -939,6 +1023,21 @@ namespace Genie.Api.Migrations
                     b.Navigation("CourseOffering");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.CourseFollow", b =>
+                {
+                    b.HasOne("Genie.Api.Models.CourseOffering", null)
+                        .WithMany()
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Genie.Api.Models.CourseSchedule", b =>
                 {
                     b.HasOne("Genie.Api.Models.Enrollment", "Enrollment")
@@ -986,6 +1085,32 @@ namespace Genie.Api.Migrations
                     b.Navigation("Event");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.ForumActivity", b =>
+                {
+                    b.HasOne("Genie.Api.Models.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.Comment", "Comment")
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Genie.Api.Models.Post", "Post")
+                        .WithMany()
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("Comment");
+
+                    b.Navigation("Post");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.GenieCommentFeedback", b =>
@@ -1043,12 +1168,30 @@ namespace Genie.Api.Migrations
                     b.HasOne("Genie.Api.Models.CourseBoard", "Board")
                         .WithMany("Posts")
                         .HasForeignKey("BoardId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("Author");
 
                     b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.PostCourseTag", b =>
+                {
+                    b.HasOne("Genie.Api.Models.CourseOffering", "CourseOffering")
+                        .WithMany()
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Genie.Api.Models.Post", "Post")
+                        .WithMany("Tags")
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("Post");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.PostFavorite", b =>
@@ -1068,6 +1211,15 @@ namespace Genie.Api.Migrations
                     b.Navigation("Post");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.PostHighlight", b =>
+                {
+                    b.HasOne("Genie.Api.Models.Post", null)
+                        .WithOne("Highlight")
+                        .HasForeignKey("Genie.Api.Models.PostHighlight", "PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Genie.Api.Models.PostLike", b =>
@@ -1207,7 +1359,11 @@ namespace Genie.Api.Migrations
                 {
                     b.Navigation("Comments");
 
+                    b.Navigation("Highlight");
+
                     b.Navigation("Likes");
+
+                    b.Navigation("Tags");
                 });
 
             modelBuilder.Entity("Genie.Api.Models.Todo", b =>

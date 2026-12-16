@@ -39,16 +39,22 @@ internal sealed class PgvectorConceptRetriever(
         if (topK <= 0 || string.IsNullOrWhiteSpace(question))
             return [];
 
+        // 发布到全站的自动回复不能引用作者有权查看的受限旧帖。
+        var publicOnly = excludedPostId.HasValue && await db.Posts
+            .AnyAsync(p => p.Id == excludedPostId && p.BoardId == null, cancellationToken);
         var enrolled = db.Enrollments.Where(entry => entry.UserId == userId && entry.IsConfirmed && entry.Status == EnrollmentStatus.Active)
             .Select(entry => entry.CourseOfferingId);
         var posts = db.Posts.AsNoTracking().Where(post => post.Zone == PostZone.QnA
             && (excludedPostId == null || post.Id != excludedPostId)
-            && enrolled.Contains(post.Board.CourseOfferingId));
+            && (post.BoardId == null || (!publicOnly && enrolled.Contains(post.Board!.CourseOfferingId))));
         if (courseIds.Count > 0)
-            posts = posts.Where(post => courseIds.Contains(post.Board.CourseOfferingId));
+            posts = posts.Where(post => post.BoardId == null
+                ? post.Tags.Any(t => courseIds.Contains(t.CourseOfferingId))
+                : courseIds.Contains(post.Board!.CourseOfferingId));
 
         var candidates = await posts.OrderByDescending(post => post.CreatedAt).ThenBy(post => post.Id)
-            .Take(500).Select(post => new RetrievedPost(post.Id, post.Board.CourseOffering.Name,
+            .Take(500).Select(post => new RetrievedPost(post.Id, post.Board!.CourseOffering.Name ?? post.Tags.OrderBy(t => t.CourseOfferingId)
+                    .Select(t => t.CourseOffering.Name).FirstOrDefault() ?? "校园论坛",
                 post.Title, post.Content, post.Author.Nickname, post.CreatedAt, 0))
             .ToListAsync(cancellationToken);
         if (candidates.Count == 0)

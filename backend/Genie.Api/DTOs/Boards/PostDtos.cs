@@ -5,7 +5,7 @@ namespace Genie.Api.DTOs.Boards;
 
 public record PostResponse(
     Guid Id,
-    Guid BoardId,
+    Guid? BoardId,
     string Title,
     string Content,
     PostZone Zone,
@@ -17,7 +17,14 @@ public record PostResponse(
     bool LikedByMe = false,
     Guid AuthorId = default,
     bool FavoritedByMe = false,
-    int FavoriteCount = 0);
+    int FavoriteCount = 0,
+    IReadOnlyList<CourseTagResponse>? Tags = null)
+{
+    public bool IsPinned { get; init; }
+    public bool IsFeatured { get; init; }
+}
+
+public record CourseTagResponse(Guid Id, string Name, string Code);
 
 public record PostsPageResponse(
     IReadOnlyList<PostResponse> Items,
@@ -56,6 +63,9 @@ public record GeniePostCitation(Guid PostId, string Title, string SourceUrl);
 
 public class CreatePostRequest
 {
+    [Required, MaxLength(3)]
+    public Guid[] CourseIds { get; set; } = [];
+
     [Required, MaxLength(100)]
     public string Title { get; set; } = string.Empty;
 

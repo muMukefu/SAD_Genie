@@ -1,8 +1,8 @@
 # 济你太美 Genie — 数据库设计与 API 接口清单
 
-> **v1.4 评审稿 · 2026-12-15**　现状基线为 `main@08f96f2`。本次只修订课程、选课、课表、关联待办及提醒的设计。
-> [SRS v1.2](docs/SRS_extracted.md) · [设计 R14](docs/Assignment2_Design.md#r14) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
-> §1.1 和 §3.2 记录现状。§1.1.1 与 §3.2.1 是拟议变更，尚无对应迁移或后端实现。下表的 ✅ 仅说明现有接口可用。
+> **v1.5 · 2026-12-15**　基线 `ce51fb7`，新增 [公共论坛一期](docs/public-forum-phase1.md)。
+> [SRS v1.3](docs/SRS_extracted.md) · [系统设计](docs/Assignment2_Design.md) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
+> §1.1 与 §3.2 中的旧共享排课说明用于迁移对照。个人排课见 §1.1.1 和 §3.2.1，论坛以 §3.6 为准。
 >
 > **实现状态图例**：
 > - ✅ **已实现** — 代码已完成，前端可直接对接
@@ -66,7 +66,7 @@ dotnet test
 
 ### 1.1 用户与课程
 
-**现状**　排课直接属于公共课程。即使选课关系按用户分开，两个成员仍会读取和修改同一组排课。课程编辑还会同步重命名板块。
+**历史结构**　排课直接属于公共课程。即使选课关系按用户分开，两个成员仍会读取和修改同一组排课。课程编辑还会同步重命名板块。
 
 ```mermaid
 erDiagram
@@ -213,7 +213,7 @@ erDiagram
 | ImportSnapshot | 每条选课至多一份当前基线，`EnrollmentId` 唯一。`Source` 区分教务与 ICS，`SourceKey` 区分具体日历或来源，使用稳定标识，不存凭据。`ConfirmedSlots` 存上次同步的来源课次 JSON。来源接管时替换基线，审计另存 ImportHistory |
 | TermCalendar | `(UserId, AcademicYear, Semester)` 唯一，统一按本人 `FirstWeekMonday` 计算日期。增加 `ScheduleRevision`，初值 0。首次写入按唯一键建行，尚无校历时允许锚点为空，不推算具体日期 |
 | ClassReminderDelivery | 收件人必须与排课所属用户相同。排课外键改为 Restrict，保留原唯一键。另按用户、课程、实际开课时间和渠道校验投递唯一性，排课 ID 变化时复用原投递。已发送记录保留，取消失效的待发送及稍后提醒 |
-| CourseBoard | 公共课程最多一个板块，按有效且已确认的成员关系授权。最后一名成员退课也保留板块及帖子 |
+| CourseBoard | 公共课程最多一个板块，仅旧讨论按有效且已确认的成员关系授权。最后一名成员退课也保留板块及帖子 |
 | Todo | 新增可空外键 `LinkedEnrollmentId → Enrollment.Id` 并建索引，仅 Personal 可填，所有者必须等于选课用户。空值表示独立待办。Course 范围公共通知仍用 `CourseOfferingId`，两种关联互斥，关联个人课程不改变可见范围 |
 
 **删除边界**　换号、退课、批量退课及完整来源移除课程统一走选课归档事务。以本人 ID、Personal 范围和原 `LinkedEnrollmentId` 限定级联删除。先取消相关待发送提醒，已发送历史保留必要快照并解除对待办的强依赖，再删除命中的个人待办。归档属于状态变更，由服务在事务内执行级联。禁止通过删除公共课程实现换课。同号调课只更新课次及课前提醒。
@@ -266,12 +266,30 @@ erDiagram
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | Id | Guid | 主键 |
-| BoardId | Guid | 外键 |
+| BoardId | Guid? | 新帖为 null，全站登录可见。旧帖保留板块外键，限定原受众 |
 | AuthorId | Guid | 作者 |
 | Title / Content | string | 标题/正文 |
 | Zone | enum | QnA（Genie 唯一可作用分区） / Casual |
 | TeachingWeek | int? | 教学周（1-30） |
 | CreatedAt | DateTime | 发布时间 |
+
+#### PostCourseTag（课程标签关联）
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| PostId | Guid | 帖子外键，删帖时级联清除 |
+| CourseOfferingId | Guid | 公共课程外键，禁止级联删除帖子 |
+| CreatedAt | DateTime | 关联创建时间 |
+
+联合主键为 `(PostId, CourseOfferingId)`，反向索引为 `(CourseOfferingId, PostId)`。迁移 `20261215142358_PublicForum` 按原板块回填课程标签，不清空旧帖 BoardId。原有评论、点赞和收藏保留。旧结构无法容纳无板块帖子，禁止直接降级。
+
+#### 社区增强（迁移 20261215143952_Community）
+
+| 表 | 字段与约束 | 用途 |
+|---|---|---|
+| CourseFollows | UserId 和 CourseOfferingId 两个 Guid 外键联合主键，CreatedAt 为 UTC 时间 | 主动关注，与 Enrollment 无依赖 |
+| PostHighlights | PostId 为 Guid 主外键，IsPinned、IsFeatured 为布尔值 | 缺行表示两个标记均关闭，删帖级联清除 |
+| ForumActivities | Id 为 Guid 主键，ActorId、PostId 为必填外键，CommentId 可空，CreatedAt 与可空 ReadAt 使用 UTC | 空评论表示点赞，帖子作者收件。删帖或删除关联评论时级联清除，取消点赞同步删除。按 PostId、ReadAt、CreatedAt 建联合索引 |
 
 #### PostLike（帖子点赞）
 | 字段 | 类型 | 说明 |
@@ -511,17 +529,27 @@ erDiagram
 
 原有triggered和snooze端点同时处理课程和待办记录，均校验当前账号。课程推迟时间必须早于上课时间。课程记录存于ClassReminderDeliveries，以ScheduleId/UserId/ClassStartTime/Channel唯一；后台扫描与待发送查询同步未来两周计划，遵守当前学期、确认状态、活跃选课、周次与免打扰。已触发记录不重复创建。
 
-### 3.6 论坛 `/api/boards` & `/api/posts`
+### 3.6 校园公共论坛
+
+以下接口均需登录。全站列表只返回 BoardId 为空的公开帖。[第二期推荐](docs/public-forum-phase2.md)综合有效选课、时间、互动和关注。各模式同分按发布时间和 ID 降序稳定分页，同帖匹配多标签仍只计一次。正文和标题搜索同时匹配课程号和课程名。旧讨论的详情、互动、收藏、搜索和 AI 反馈保留原成员检查。
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | GET | `/api/boards/{boardId}/posts?page=&pageSize=&zone=` | 课程看板帖子列表（分页） | ✅ |
-| POST | `/api/boards/{boardId}/posts` | 发帖（zone=QnA 时 Genie 可作用） | ✅ |
+| GET | `/api/course-tags?search=` | 已确认公共课程的 id、name、code，支持名称和课程号过滤 | ✅ |
+| GET | `/api/posts` | search、zone、courseId、sort=latest、recommended、hot、featured 或 mine、page、pageSize（1–50）。返回 items、total、page、pageSize，每条含 tags、isPinned、isFeatured | ✅ |
+| GET | `/api/community` | followed 为本人关注的标签 ID，hot 为近七天发帖量前六的标签 id 和 count，unread 为本人的未读数 | ✅ |
+| PUT、DELETE | `/api/community/follows/{courseId}` | 关注或取消关注，成功返回 204 | ✅ |
+| GET | `/api/community/comments`、`/api/community/messages` | 我的评论、收到的互动，page 从 1 开始，每页 10 条，返回 total 和 items | ✅ |
+| PUT | `/api/community/messages/read` | 传查询参数 id 标记本人单条消息，省略时全部已读 | ✅ |
+| PUT | `/api/community/highlights/{postId}` | 管理员提交 isPinned 与 isFeatured 两个布尔值，非管理员返回 403 | ✅ |
+| POST | `/api/posts` | title（1–100）、content（1–2000）、zone（QnA 或 Casual）、可选 teachingWeek（1–30）、courseIds（0–3 个不同的有效公共课程 ID）。成功返回 201 | ✅ |
+| POST | `/api/boards/{boardId}/posts` | 已停用，返回 410，防止旧客户端在未提示范围时公开发帖 | 已停用 |
 | GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
 | POST | `/api/posts/{id}/comments` | 发表评论 | ✅ |
 | DELETE | `/api/posts/{id}` | 删帖（仅作者本人；非作者返回 404，不泄露存在性。管理员不通过此接口删帖） | ✅ |
 | GET | `/api/boards` | 我加入的看板列表（从 Enrollment 推导） | ✅ |
-| GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，限定 boardId，分页同列表） | ✅ |
+| GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，仅用于旧帖，分页同列表） | ✅ |
 | POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
 | DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人可删自己的人工评论；AI 回答不允许物理删除，其下架走管理员复核「驳回」，见 §3.6.1） | ✅ |
 

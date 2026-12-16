@@ -61,8 +61,8 @@ public class AdminReviewService : IAdminReviewService
                 AnswerCreatedAt = comment.CreatedAt,
                 PostId = comment.Post.Id,
                 PostTitle = comment.Post.Title,
-                BoardId = comment.Post.Board.Id,
-                CourseName = comment.Post.Board.CourseOffering.Name
+                BoardId = comment.Post.BoardId ?? Guid.Empty,
+                CourseName = comment.Post.BoardId == null ? "校园论坛" : comment.Post.Board!.CourseOffering.Name
             })
             .ToListAsync(cancellationToken);
 

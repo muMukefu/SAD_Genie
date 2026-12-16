@@ -39,21 +39,8 @@ public class BoardsController : ControllerBase
         return result is null ? NotFound() : Ok(result);
     }
 
-    /// <summary>
-    /// 发帖（QnA 分区帖子将作为 Genie 概念问答的检索语料）。
-    /// </summary>
+    // 旧版客户端没有公开范围提示，禁止将其原本的限定讨论静默发布到全站。
     [HttpPost("{boardId:guid}/posts")]
-    public async Task<ActionResult<PostResponse>> CreatePost(Guid boardId, CreatePostRequest request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var post = await _boardService.CreatePostAsync(User.GetUserId(), boardId, request, cancellationToken);
-            return CreatedAtAction(nameof(PostsController.GetPost), "Posts", new { postId = post.Id }, post);
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound();
-        }
-    }
+    public IActionResult CreatePost(Guid boardId) =>
+        StatusCode(StatusCodes.Status410Gone, new { message = "请更新客户端，确认公开范围后在校园论坛发帖。" });
 }
