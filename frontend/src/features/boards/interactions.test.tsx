@@ -40,6 +40,64 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('论坛操作', () => {
+  it('未选课用户可筛选全站、多标签帖只显示一次', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    const tags = [{ id: 'a', name: '语音识别', code: '101' }, { id: 'b', name: '数据结构', code: '102' }];
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue(tags);
+    const feed = vi.spyOn(boardsApi, 'feed').mockResolvedValue({
+      items: [{ ...post, boardId: null, tags }], total: 1, page: 1, pageSize: 10,
+    });
+    mount(h(BoardListPage), '/boards');
+    expect(await screen.findAllByText(post.title)).toHaveLength(1);
+    fireEvent.click(screen.getByText('#语音识别'));
+    fireEvent.change(screen.getByLabelText('排序'), { target: { value: 'latest' } });
+    fireEvent.click(screen.getByRole('button', { name: '学习问答' }));
+    fireEvent.change(screen.getByLabelText('搜索论坛'), { target: { value: '复习' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() => expect(feed).toHaveBeenLastCalledWith({
+      courseId: 'a', page: 1, search: '复习', sort: 'latest', zone: 'QnA',
+    }, expect.any(AbortSignal)));
+  });
+
+  it('热门课程可以主动关注，互动消息支持标为已读', async () => {
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([{ id: 'a', name: '网络', code: '101' }]);
+    const summary = vi.spyOn(boardsApi, 'community').mockResolvedValue({
+      followed: [], hot: [{ id: 'a', count: 3 }], unread: 1,
+    });
+    const follow = vi.spyOn(boardsApi, 'follow').mockResolvedValue(undefined);
+    vi.spyOn(boardsApi, 'feed').mockResolvedValue({ items: [post], total: 1, page: 1, pageSize: 10 });
+    vi.spyOn(boardsApi, 'activity').mockResolvedValue({ total: 1, items: [{
+      id: 'm', postId: post.id, title: post.title, content: '好问题', nickname: '同学', createdAt: post.createdAt,
+    }] });
+    const read = vi.spyOn(boardsApi, 'read').mockResolvedValue(undefined);
+    mount(h(BoardListPage), '/boards');
+    fireEvent.click(await screen.findByText('热门榜'));
+    await screen.findByText('第 1 名');
+    fireEvent.click(screen.getByText('#网络 · 3 篇'));
+    summary.mockResolvedValue({ followed: ['a'], hot: [], unread: 1 });
+    fireEvent.click(await screen.findByText('关注此标签'));
+    await screen.findByText('取消关注');
+    expect(follow).toHaveBeenCalledWith('a', true);
+    fireEvent.click(screen.getByText('互动消息'));
+    await screen.findByText('好问题');
+    fireEvent.click(screen.getByText('标为已读'));
+    await waitFor(() => expect(read.mock.calls[0]?.[0]).toBe('m'));
+  });
+
+  it('发帖支持从公共目录搜索、添加和移除课程标签', async () => {
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([{ id: 'a', name: '语音识别', code: '101' }]);
+    const publish = vi.spyOn(boardsApi, 'publish').mockRejectedValue(new Error('测试停止提交'));
+    mount(h(PostCreatePage), '/boards/new');
+    fireEvent.click(await screen.findByText('语音识别 · 101'));
+    fireEvent.click(screen.getByText('#语音识别 ×'));
+    fireEvent.change(screen.getByPlaceholderText('搜索课程名或课程号'), { target: { value: '101' } });
+    fireEvent.click(screen.getByText('语音识别 · 101'));
+    fireEvent.change(screen.getByPlaceholderText('一句话描述问题或分享'), { target: { value: '问题' } });
+    fireEvent.change(screen.getByPlaceholderText('写清楚背景、已经尝试过什么，方便同学和 Genie 理解。'), { target: { value: '正文' } });
+    fireEvent.click(screen.getByRole('button', { name: '发布帖子' }));
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ courseIds: ['a'] })));
+  });
+
   it('浏览器后退恢复搜索框和结果，未提交草稿不覆盖历史关键词', async () => {
     vi.spyOn(coursesApi, 'list').mockResolvedValue([]);
     vi.spyOn(boardsApi, 'searchPosts').mockImplementation(async (_id, keyword, page) => ({ items: [{ ...post, title: `结果：${keyword}` }], total: 1, page, pageSize: 10 }));

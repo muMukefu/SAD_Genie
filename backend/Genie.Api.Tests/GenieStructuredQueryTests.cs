@@ -796,6 +796,48 @@ public class GenieStructuredQueryTests
         Assert.Contains("1月11日", ddl.Answer);
     }
 
+    [Theory]
+    [InlineData("周三到周五", "345")]
+    [InlineData("周三至周五", "345")]
+    [InlineData("周三和周五", "35")]
+    [InlineData("周四", "4")]
+    [InlineData("", "3456")]
+    public async Task TeachingWeek_TimetableAndAssignmentsUseSameWeekdays(string weekdays, string expected)
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var enrollment = course.Enrollments.Single();
+        var monday = new DateOnly(2027, 1, 4);
+        db.TermCalendars.Add(new TermCalendar
+        {
+            UserId = user.Id, AcademicYear = course.AcademicYear, Semester = course.Semester,
+            FirstWeekMonday = monday
+        });
+        var todos = new TodoService(db, new ReminderPlanner(db));
+        for (var day = 3; day <= 6; day++)
+        {
+            db.CourseSchedules.Add(new CourseSchedule
+            {
+                Enrollment = enrollment, DayOfWeek = day, StartPeriod = 1, EndPeriod = 2,
+                StartWeek = 1, EndWeek = 4, WeekPattern = WeekPattern.Even, Classroom = $"B20{day}"
+            });
+            await db.SaveChangesAsync();
+            var midnight = monday.AddDays(7 + day - 1).ToDateTime(TimeOnly.MinValue);
+            await todos.CreateAsync(user.Id, new CreateTodoRequest
+            {
+                Scope = EventScope.Personal, Type = TodoType.Assignment, Title = $"习题{day}",
+                DueTime = new DateTimeOffset(midnight, TimeSpan.FromHours(8)), LinkedEnrollmentId = enrollment.Id
+            }, default);
+        }
+
+        var timetable = await genie.QueryAsync(user.Id, $"第2教学周{weekdays}有什么课", TZ_CN, default);
+        var ddl = await genie.QueryAsync(user.Id, $"第2教学周{weekdays}有什么作业", TZ_CN, default);
+        for (var day = 3; day <= 6; day++)
+        {
+            Assert.Equal(expected.Contains(day.ToString()), timetable.Answer.Contains($"B20{day}"));
+            Assert.Equal(expected.Contains(day.ToString()), ddl.Answer.Contains($"习题{day}"));
+        }
+    }
+
     [Fact]
     public async Task TeachingWeekDdl_DefaultCalendarIsNotAnAnchor()
     {

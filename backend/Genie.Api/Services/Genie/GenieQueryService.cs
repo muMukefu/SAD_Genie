@@ -207,12 +207,11 @@ public partial class GenieQueryService : IGenieQueryService
             if (dates.Count != 1 || dates[0] is not DateOnly firstMonday || firstMonday > DateOnly.MaxValue.AddDays(-210))
                 return QueryResult.Of(GenieAnswerType.Structured, "无法确认该查询的学期起始日期，请提供公历日期或指定有校历的课程。");
             var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
-            var date = firstMonday.AddDays((week - 1) * 7);
-            var weekday = DateExpression().Matches(timeQuestion).FirstOrDefault(match => match.Groups["weekday"].Success);
-            if (weekday is not null)
-                date = date.AddDays(WeekdayNumber(weekday.Groups["weekday"].Value) - 1);
-            var start = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), offset);
-            ranges = new[] { new TimeRange(start, start.AddDays(weekday is null ? 7 : 1)) };
+            var monday = firstMonday.AddDays((week - 1) * 7);
+            var start = new DateTimeOffset(monday.ToDateTime(TimeOnly.MinValue), offset);
+            ranges = TeachingWeekIntervals(timeQuestion)
+                .Select(span => new TimeRange(start.AddDays(span.First - 1), start.AddDays(span.Last)))
+                .ToList();
         }
         if (MentionsUnmatchedCourse(timeQuestion))
         {
@@ -656,13 +655,35 @@ public partial class GenieQueryService : IGenieQueryService
         }).ToList();
     }
 
-    private static List<ScheduleDay> TeachingWeekDays(string question)
+    // 周一为 1，周日为 7。课表和作业共用闭区间，只有范围连接词才补齐中间的日期。
+    private static IEnumerable<(int First, int Last)> TeachingWeekIntervals(string question)
     {
-        var requested = DateExpression().Matches(question).Where(part => part.Groups["weekday"].Success)
-            .Select(part => WeekdayNumber(part.Groups["weekday"].Value)).Distinct().Order().ToList();
-        IEnumerable<int> weekdays = requested.Count == 0 ? Enumerable.Range(1, 7) : requested;
-        return weekdays.Select(day => new ScheduleDay(null, day, FormatWeekday(day))).ToList();
+        var days = DateExpression().Matches(question).Where(m => m.Groups["weekday"].Success).ToArray();
+        if (days.Length == 0) yield return (1, 7);
+        for (var i = 0; i < days.Length; i++)
+        {
+            var first = WeekdayNumber(days[i].Groups["weekday"].Value);
+            var last = first;
+            if (i + 1 < days.Length && IsRange(question, days[i], days[i + 1]))
+            {
+                var end = WeekdayNumber(days[i + 1].Groups["weekday"].Value);
+                if (end >= first)
+                {
+                    last = end;
+                    i++;
+                }
+            }
+            yield return (first, last);
+        }
     }
+
+    private static List<ScheduleDay> TeachingWeekDays(string question) =>
+        TeachingWeekIntervals(question)
+            .SelectMany(span => Enumerable.Range(span.First, span.Last - span.First + 1))
+            .Distinct().Order().Select(day => new ScheduleDay(null, day, FormatWeekday(day))).ToList();
+
+    private static bool IsRange(string question, Match first, Match second) =>
+        question[(first.Index + first.Length)..second.Index].Trim() is "至" or "到" or "～" or "~" or "—";
 
     private static string FormatScheduleWeeks(int start, int end, WeekPattern pattern, string? customWeeks)
     {
@@ -740,8 +761,7 @@ public partial class GenieQueryService : IGenieQueryService
             if (index + 1 < matches.Count)
             {
                 var second = matches[index + 1];
-                var connector = question[(first.Index + first.Length)..second.Index].Trim();
-                if (connector is "至" or "到" or "～" or "~" or "—")
+                if (IsRange(question, first, second))
                 {
                     // “下周三到周五”里的周五沿用起始日期所在的自然周。
                     var end = ResolveDateExpression(second, today,
