@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { eventsApi } from '../../api/events';
@@ -156,4 +156,3 @@ export function TodoListPage() {
     </div>
   );
 }
-

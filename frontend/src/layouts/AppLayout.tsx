@@ -1,4 +1,4 @@
-﻿import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../app/session/SessionContext';
 import { ReminderHost } from '../features/reminders/ReminderHost';
 import styles from './layout.module.css';
@@ -85,5 +85,3 @@ export function AppLayout() {
     </div>
   );
 }
-
-
