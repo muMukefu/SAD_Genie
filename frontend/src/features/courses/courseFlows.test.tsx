@@ -28,9 +28,11 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 it('建课必须有排课，拒绝重复时段，提交含所有排课的单个请求', async () => {
   const create = vi.spyOn(coursesApi, 'create').mockRejectedValue(new Error('测试结束'));
   vi.spyOn(coursesApi, 'termVersion').mockResolvedValue(0);
+  vi.spyOn(coursesApi, 'termCalendar').mockRejectedValue(new (await import('../../api/client')).ApiError('http', '未设置校历', 404));
   mount(<CourseCreatePage />);
   fireEvent.change(screen.getByLabelText(/课程号/), { target: { value: '001' } });
   fireEvent.change(screen.getByLabelText(/课程名称/), { target: { value: '设计' } });
+  fireEvent.change(await screen.findByLabelText('第一教学周周一'), { target: { value: '2026-09-14' } });
   expect(screen.getByText('创建课程').hasAttribute('disabled')).toBe(true);
   click('＋ 添加排课');
   click('保存排课');
@@ -45,6 +47,7 @@ it('建课必须有排课，拒绝重复时段，提交含所有排课的单个�
   await screen.findByText('测试结束');
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0][0].schedules.map((s) => s.dayOfWeek)).toEqual([1, 3]);
+  expect(create.mock.calls[0][0].firstWeekMonday).toBe('2026-09-14');
 });
 
 it('筛选后清空选择，批量退课仅提交当前选中的课程', async () => {

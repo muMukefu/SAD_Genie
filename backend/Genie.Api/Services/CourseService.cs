@@ -179,6 +179,15 @@ public partial class CourseService : ICourseService
         if (await IsEnrolledAsync(userId, course.Id, cancellationToken)) throw new DomainException("已经选择该课程");
         var entry = await Join(userId, course, cancellationToken);
         await Touch(entry, cancellationToken, true);
+        if (request.FirstWeekMonday is { } firstMonday)
+        {
+            if (firstMonday.DayOfWeek != DayOfWeek.Monday)
+                throw new DomainException("第一教学周日期必须是周一");
+            var term = await Term(userId, course.AcademicYear, course.Semester, cancellationToken);
+            if (term.FirstWeekMonday != default && term.FirstWeekMonday != firstMonday)
+                throw new DomainException("该学期已有不同的校历起始日期，请核对后重试");
+            term.FirstWeekMonday = firstMonday;
+        }
         await EnsureNoConflictsAsync(userId, normalized, null, course, cancellationToken);
         _db.CourseSchedules.AddRange(normalized.Select(n => Slot(entry, n.Input, n.CustomWeeks)));
         await _db.SaveChangesAsync(cancellationToken);

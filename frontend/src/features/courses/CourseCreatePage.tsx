@@ -7,6 +7,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { coursesApi } from '../../api/courses';
+import { ApiError } from '../../api/client';
 import { Button } from '../../shared/components/Button';
 import { FormField, Select, TextInput } from '../../shared/components/FormField';
 import { PageHeader } from '../../shared/components/PageHeader';
@@ -25,6 +26,7 @@ export function CourseCreatePage() {
   const [teacher, setTeacher] = useState('');
   const [academicYear, setAcademicYear] = useState('2026-2027');
   const [semester, setSemester] = useState(normalizeSemester(SEMESTERS[0]));
+  const [firstWeekMonday, setFirstWeekMonday] = useState('');
   const [error, setError] = useState<unknown>(null);
 
   const version = useQuery({
@@ -32,6 +34,15 @@ export function CourseCreatePage() {
     queryFn: () => coursesApi.termVersion(academicYear.trim(), normalizeSemester(semester)),
     enabled: Boolean(academicYear.trim() && semester),
     refetchOnWindowFocus: false,
+  });
+  const calendar = useQuery({
+    queryKey: ['courses', 'calendar', academicYear.trim(), normalizeSemester(semester)],
+    queryFn: async () => {
+      try { return await coursesApi.termCalendar(academicYear.trim(), normalizeSemester(semester)); }
+      catch (err) { if (err instanceof ApiError && err.status === 404) return null; throw err; }
+    },
+    enabled: Boolean(academicYear.trim() && semester),
+    retry: false,
   });
   async function lookup(input: HTMLInputElement) {
     const number = input.value.trim();
@@ -56,6 +67,7 @@ export function CourseCreatePage() {
         teacher: teacher.trim() || null,
         academicYear: academicYear.trim(),
         semester: normalizeSemester(semester),
+        firstWeekMonday: calendar.data ? null : firstWeekMonday,
       }, version.data ?? 0),
     onSuccess: async (course) => {
       await invalidateCourseData(queryClient);
@@ -68,6 +80,9 @@ export function CourseCreatePage() {
     event.preventDefault();
     if (mutation.isPending || !schedules.length) return;
     if (!code.trim()) return setError(new Error("请填写课程号"));
+    if (calendar.isError) return setError(calendar.error);
+    if (!calendar.data && (!firstWeekMonday || new Date(`${firstWeekMonday}T00:00:00Z`).getUTCDay() !== 1))
+      return setError(new Error('请填写第一教学周的周一日期'));
     setError(null);
     mutation.mutate();
   }
@@ -139,6 +154,13 @@ export function CourseCreatePage() {
           </FormField>
         </div>
 
+        <FormField label="第一教学周周一" htmlFor="course-first-week" hint={calendar.data
+          ? `本学期校历已设置：${calendar.data.firstWeekMonday}`
+          : '首次手动建课必填，用于把教学周换算成首页日期和课前提醒。'}>
+          <TextInput id="course-first-week" type="date" value={calendar.data?.firstWeekMonday ?? firstWeekMonday}
+            disabled={Boolean(calendar.data)} onChange={(event) => setFirstWeekMonday(event.target.value)} />
+        </FormField>
+
         <div className={styles.filters}>
           <FormField label="授课教师" htmlFor="course-teacher" hint="选填，最多 50 字符" error={fieldError(error, 'teacher')}>
             <TextInput
@@ -176,7 +198,7 @@ export function CourseCreatePage() {
         <p className="small muted">创建成功后进入课程详情，可核对信息并点击「确认课程」。</p>
 
         <div className="row">
-          <Button type="submit" loading={mutation.isPending} disabled={!schedules.length || !name.trim() || !academicYear.trim()}>
+          <Button type="submit" loading={mutation.isPending} disabled={!schedules.length || !name.trim() || !academicYear.trim() || calendar.isPending}>
             {mutation.isPending ? '创建中…' : '创建课程'}
           </Button>
           <Button variant="secondary" onClick={() => navigate('/courses')} disabled={mutation.isPending}>
