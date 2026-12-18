@@ -73,7 +73,8 @@ public partial class CourseService : ICourseService
         return entries.Select(e =>
         {
             var c = e.CourseOffering;
-            var term = terms.FirstOrDefault(t => t.AcademicYear == c.AcademicYear && t.Semester == c.Semester);
+            var term = terms.FirstOrDefault(t => t.AcademicYear == c.AcademicYear &&
+                SemesterNormalizer.Same(t.Semester, c.Semester));
             return new CourseResponse(c.Id, e.DisplayName ?? c.Name, c.Code, e.TeacherNote ?? c.Teacher,
                 c.AcademicYear, c.Semester, e.IsConfirmed ? CourseStatus.Confirmed : CourseStatus.Pending,
                 e.IsConfirmed ? c.CourseBoard?.Id ?? Guid.Empty : Guid.Empty, e.Id, e.Revision,
@@ -95,10 +96,13 @@ public partial class CourseService : ICourseService
     // in UPDATE predicates and rolls back the entire SaveChanges on a lost race.
     private async Task<TermCalendar> Term(Guid user, string year, string semester, CancellationToken ct)
     {
-        var term = _db.TermCalendars.Local.FirstOrDefault(t => t.UserId == user &&
-            t.AcademicYear == year && t.Semester == semester) ??
-            await _db.TermCalendars.SingleOrDefaultAsync(t => t.UserId == user &&
-                t.AcademicYear == year && t.Semester == semester, ct);
+        var matching = (await _db.TermCalendars.Where(t => t.UserId == user && t.AcademicYear == year)
+            .ToListAsync(ct)).Where(t => SemesterNormalizer.Same(t.Semester, semester)).ToList();
+        matching.AddRange(_db.TermCalendars.Local.Where(t => _db.Entry(t).State == EntityState.Added && t.UserId == user &&
+            t.AcademicYear == year && SemesterNormalizer.Same(t.Semester, semester)));
+        if (matching.Count > 1)
+            throw new DomainException("同一学期存在多份校历，请先核对学期起始日期");
+        var term = matching.SingleOrDefault();
         return term ?? _db.TermCalendars.Add(new TermCalendar
             { UserId = user, AcademicYear = year, Semester = semester }).Entity;
     }
@@ -500,7 +504,7 @@ public partial class CourseService : ICourseService
     {
         var scheduleQuery = _db.Enrollments
             .Where(e => e.UserId == userId && e.Status == EnrollmentStatus.Active)
-            .Where(e => e.CourseOffering.AcademicYear == course.AcademicYear && e.CourseOffering.Semester == course.Semester)
+            .Where(e => e.CourseOffering.AcademicYear == course.AcademicYear)
             .SelectMany(e => e.Schedules);
         if (replacing != null) scheduleQuery = scheduleQuery.Where(s => !replacing.Contains(s.EnrollmentId));
         if (excludeScheduleId is Guid excluded)
@@ -510,6 +514,7 @@ public partial class CourseService : ICourseService
             .Select(s => new
             {
                 s.Enrollment.CourseOffering.Name,
+                s.Enrollment.CourseOffering.Semester,
                 s.DayOfWeek,
                 s.StartPeriod,
                 s.EndPeriod,
@@ -525,7 +530,7 @@ public partial class CourseService : ICourseService
         {
             var s = normalized[i].Input;
 
-            foreach (var existing in mySchedules)
+            foreach (var existing in mySchedules.Where(item => SemesterNormalizer.Same(item.Semester, course.Semester)))
             {
                 if (existing.DayOfWeek == s.DayOfWeek
                     && PeriodsOverlap(existing.StartPeriod, existing.EndPeriod, s.StartPeriod, s.EndPeriod)
@@ -595,11 +600,12 @@ public partial class CourseService : ICourseService
     {
         var year = academicYear.Trim();
         var term = SemesterNormalizer.Normalize(semester);
-        var calendar = await _db.TermCalendars
-            .AsNoTracking()
-            .FirstOrDefaultAsync(item => item.UserId == userId
-                && item.AcademicYear == year
-                && item.Semester == term, cancellationToken);
+        var matching = (await _db.TermCalendars.AsNoTracking()
+            .Where(item => item.UserId == userId && item.AcademicYear == year)
+            .ToListAsync(cancellationToken))
+            .Where(item => SemesterNormalizer.Same(item.Semester, term)).ToList();
+        var calendar = matching.Select(item => item.FirstWeekMonday).Distinct().Count() == 1
+            ? matching.First() : null;
 
         return calendar is null || calendar.FirstWeekMonday == default
             ? null

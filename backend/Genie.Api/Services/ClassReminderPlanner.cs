@@ -1,4 +1,5 @@
 using Genie.Api.Data;
+using Genie.Api.Common;
 using Genie.Api.DTOs.Reminders;
 using Genie.Api.Enums;
 using Genie.Api.Models;
@@ -26,17 +27,25 @@ public sealed class ClassReminderPlanner(GenieDbContext db, TimeProvider? clock 
         var existing = await db.ClassReminderDeliveries.IgnoreQueryFilters().Include(d => d.Schedule).ThenInclude(s => s.Enrollment).Where(item => item.UserId == userId).ToListAsync(ct);
         var expected = new HashSet<(Guid, DateTimeOffset, ReminderChannel)>();
         var now = Now;
-        var calendar = await db.TermCalendars.AsNoTracking().FirstOrDefaultAsync(c =>
-            c.UserId == userId && c.AcademicYear == user.ReminderAcademicYear &&
-            c.Semester == user.ReminderSemester && c.FirstWeekMonday != default, ct);
-        if (user.ClassRemindersEnabled && (calendar?.FirstWeekMonday ?? user.FirstWeekMonday) is { } monday
+        var termCalendars = await db.TermCalendars.AsNoTracking()
+            .Where(c => c.UserId == userId && c.AcademicYear == user.ReminderAcademicYear
+                && c.FirstWeekMonday != default).ToListAsync(ct);
+        var matchingCalendars = termCalendars
+            .Where(c => SemesterNormalizer.Same(c.Semester, user.ReminderSemester)).ToList();
+        var distinctMondays = matchingCalendars.Select(c => c.FirstWeekMonday).Distinct().ToList();
+        DateOnly? firstMonday = distinctMondays.Count == 1 ? distinctMondays[0]
+            : matchingCalendars.Count == 0 ? user.FirstWeekMonday : null;
+        if (user.ClassRemindersEnabled && firstMonday is { } monday && monday != default
             && ReminderPolicy.IsEnabled(user, user.ClassReminderChannel))
         {
-            var schedules = await db.CourseSchedules.AsNoTracking().Include(s => s.Enrollment).Where(schedule =>
-                schedule.Enrollment.UserId == userId && schedule.Enrollment.IsConfirmed
-                && schedule.Enrollment.Status == EnrollmentStatus.Active
-                && schedule.Enrollment.CourseOffering.AcademicYear == user.ReminderAcademicYear
-                && schedule.Enrollment.CourseOffering.Semester == user.ReminderSemester).ToListAsync(ct);
+            var schedules = await db.CourseSchedules.AsNoTracking()
+                .Include(s => s.Enrollment).ThenInclude(e => e.CourseOffering)
+                .Where(schedule => schedule.Enrollment.UserId == userId && schedule.Enrollment.IsConfirmed
+                    && schedule.Enrollment.Status == EnrollmentStatus.Active
+                    && schedule.Enrollment.CourseOffering.AcademicYear == user.ReminderAcademicYear)
+                .ToListAsync(ct);
+            schedules = schedules.Where(schedule =>
+                SemesterNormalizer.Same(schedule.Enrollment.CourseOffering.Semester, user.ReminderSemester)).ToList();
             var offset = TimeSpan.FromMinutes(user.TimezoneOffsetMinutes);
             var today = DateOnly.FromDateTime(now.ToOffset(offset).DateTime);
             foreach (var schedule in schedules)

@@ -4,6 +4,7 @@ using Genie.Api.Data;
 using Genie.Api.DTOs.Genie;
 using Genie.Api.Enums;
 using Genie.Api.Models;
+using Genie.Api.Services.Ics;
 using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Services.Genie;
@@ -277,6 +278,7 @@ public partial class GenieQueryService : IGenieQueryService
             .ToListAsync(cancellationToken))
             .Where(item => (item.DueTime ?? item.StartTime) is DateTimeOffset anchor
                 && anchor >= now
+                && (range.From is null || anchor >= range.From)
                 && (range.To is null || anchor < range.To))
             .OrderBy(item => item.DueTime ?? item.StartTime)
             .ToList();
@@ -391,9 +393,11 @@ public partial class GenieQueryService : IGenieQueryService
         var timeQuestion = WithoutCourseMentions(question, mentions);
         if (location)
             timeQuestion = LocationWords().Replace(timeQuestion, " ");
-        var requestedWeek = TeachingWeekExpression().Match(timeQuestion);
-        int? teachingWeek = requestedWeek.Success ? ParseTeachingWeek(requestedWeek.Groups["number"].Value) : null;
-        if (teachingWeek is < 1 or > 30)
+        var weekMatches = TeachingWeekExpression().Matches(timeQuestion).ToArray();
+        var requestedWeeks = weekMatches
+            .Select(match => ParseTeachingWeek(match.Groups["number"].Value)).Distinct().ToList();
+        int? teachingWeek = requestedWeeks.Count > 0 ? requestedWeeks[0] : null;
+        if (requestedWeeks.Any(week => week is < 1 or > 30))
             return QueryResult.Of(GenieAnswerType.Structured, "请输入第 1 至第 30 教学周。");
 
         var ranges = ParseDateRanges(timeQuestion, tzOffsetMinutes);
@@ -407,17 +411,61 @@ public partial class GenieQueryService : IGenieQueryService
             : timeQuestion.Contains("单周") ? WeekPattern.Odd
             : timeQuestion.Contains("双周") ? WeekPattern.Even : (WeekPattern?)null;
         var patternOnly = pattern.HasValue && !teachingWeek.HasValue && ranges.Count == 0;
+        var nextOnly = ContainsAny(timeQuestion, "下节课", "下一节", "next class");
+        var morningOnly = ContainsAny(timeQuestion, "上午", "早上", "早晨");
+        var afternoonOnly = ContainsAny(timeQuestion, "下午", "午后");
+        var eveningOnly = ContainsAny(timeQuestion, "晚上", "晚间", "夜间");
         var days = teachingWeek.HasValue || patternOnly
             ? TeachingWeekDays(timeQuestion)
-            : ranges.DefaultIfEmpty().SelectMany(range => ResolveDays(range, now))
+            : (nextOnly && ranges.Count == 0
+                ? new[] { new TimeRange(now, now.AddDays(7)) }
+                : ranges.DefaultIfEmpty()).SelectMany(range => ResolveDays(range, now))
                 .DistinctBy(day => day.Date).OrderBy(day => day.Date).ToList();
         var selected = MentionedCourses(mentions).Select(course => course.Id).ToHashSet();
         var weekdays = days.Select(day => day.Weekday).Distinct().ToArray();
         var rows = await PersonalSchedule.ForWeekdaysAsync(_db, userId, weekdays, cancellationToken);
 
+        if (nextOnly)
+        {
+            var next = days.Where(day => day.Date.HasValue)
+                .SelectMany(day => PersonalSchedule.OnDate(rows, day.Date!.Value)
+                    .Where(row => selected.Count == 0 || selected.Contains(row.CourseId))
+                    .Select(row => new { Day = day, Row = row,
+                        Start = TongjiPeriodTable.Periods.FirstOrDefault(period => period.No == row.Slot.StartPeriod) }))
+                .Where(item => item.Start is not null && item.Row.FirstWeekMonday != default)
+                .Where(item => (!morningOnly || item.Start!.Start.Hour < 12)
+                    && (!afternoonOnly || item.Start!.Start.Hour is >= 12 and < 18)
+                    && (!eveningOnly || item.Start!.Start.Hour >= 18))
+                .Select(item => new { item.Row, item.Day,
+                    At = new DateTimeOffset(item.Day.Date!.Value.ToDateTime(item.Start!.Start), offset) })
+                .Where(item => item.At > now)
+                .OrderBy(item => item.At).FirstOrDefault();
+            if (next is not null)
+                return QueryResult.Of(GenieAnswerType.Structured,
+                    $"下一节课是{next.At:M月d日 HH:mm}第{next.Row.Slot.StartPeriod}-{next.Row.Slot.EndPeriod}节《{next.Row.Name}》（{next.Row.Slot.Classroom ?? "教室待定"}）。",
+                    null, new[] { new GenieAnswerSource("课程表", null, null, true) });
+            if (rows.Any(row => row.FirstWeekMonday == default &&
+                (selected.Count == 0 || selected.Contains(row.CourseId))))
+                return QueryResult.Of(GenieAnswerType.Structured,
+                    "缺少学期起始日期，无法确认下一节课。请先导入课表或补充校历。");
+            return QueryResult.Of(GenieAnswerType.Structured, "当前查询范围内没有尚未开始的课程。");
+        }
+
         var confirmed = new List<string>();
         var pending = new List<string>();
-        foreach (var day in days)
+        var requests = weekMatches.Length > 0
+            ? weekMatches.SelectMany((match, index) =>
+            {
+                var start = match.Index + match.Length;
+                var end = index + 1 < weekMatches.Length ? weekMatches[index + 1].Index : timeQuestion.Length;
+                var clause = timeQuestion[start..end];
+                var clauseHasWeekday = DateExpression().Matches(clause)
+                    .Any(item => item.Groups["weekday"].Success);
+                return (clauseHasWeekday ? TeachingWeekDays(clause) : days)
+                    .Select(day => (Day: day, Week: (int?)ParseTeachingWeek(match.Groups["number"].Value)));
+            }).DistinctBy(item => (item.Week, item.Day.Weekday))
+            : days.Select(day => (Day: day, Week: (int?)null));
+        foreach (var (day, requestedTeachingWeek) in requests)
         {
             var schedules = day.Date is DateOnly date
                 ? PersonalSchedule.OnDate(rows, date)
@@ -426,12 +474,17 @@ public partial class GenieQueryService : IGenieQueryService
             {
                 if (selected.Count > 0 && !selected.Contains(row.CourseId)) continue;
                 var schedule = row.Slot;
-                if (teachingWeek is int week && !CourseService.IsActiveInWeek(schedule, week)) continue;
+                if (requestedTeachingWeek is int week && !CourseService.IsActiveInWeek(schedule, week)) continue;
+                var slotStart = TongjiPeriodTable.Periods.FirstOrDefault(period => period.No == schedule.StartPeriod)?.Start;
+                if ((morningOnly && slotStart?.Hour >= 12)
+                    || (afternoonOnly && (slotStart?.Hour < 12 || slotStart?.Hour >= 18))
+                    || (eveningOnly && slotStart?.Hour < 18)) continue;
                 if (pattern is WeekPattern requestedPattern &&
                     !MatchesWeekPattern(requestedPattern, schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks))
                     continue;
 
-                var label = days.Count == 1 ? "" : ranges.Count > 1 && day.Date.HasValue
+                var label = requestedWeeks.Count > 1 ? $"第 {requestedTeachingWeek} 教学周{day.Label} "
+                    : days.Count == 1 ? "" : ranges.Count > 1 && day.Date.HasValue
                     ? $"{day.Date:M月d日} {FormatWeekday(day.Weekday)} " : $"{day.Label} ";
                 var line = $"· {label}第{schedule.StartPeriod}-{schedule.EndPeriod}节《{row.Name}》"
                     + $"（{schedule.Classroom ?? "教室待定"}）";
@@ -448,6 +501,7 @@ public partial class GenieQueryService : IGenieQueryService
             {
                 WeekPattern.Odd => "单周", WeekPattern.Even => "双周", _ => "自定义周"
             }
+            : requestedWeeks.Count > 1 ? $"第 {string.Join("、", requestedWeeks)} 教学周"
             : teachingWeek is int number ? $"第 {number} 教学周{(days.Count == 1 ? days[0].Label : "")}"
             : days.Count == 1 ? days[0].Label : string.Join("、", ranges.Select(range =>
                 FormatDateRange(range.From!.Value, range.To!.Value, tzOffsetMinutes)).Distinct());

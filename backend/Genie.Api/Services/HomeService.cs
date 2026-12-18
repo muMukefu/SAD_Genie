@@ -104,12 +104,7 @@ public class HomeService : IHomeService
             })
             .ToListAsync(cancellationToken);
 
-        var anchors = (await _db.TermCalendars
-                .AsNoTracking()
-                .Where(calendar => calendar.FirstWeekMonday != default && calendar.UserId == userId)
-                .ToListAsync(cancellationToken))
-            .ToDictionary(calendar => (calendar.AcademicYear, calendar.Semester),
-                calendar => calendar.FirstWeekMonday);
+        var anchors = await PersonalSchedule.CalendarDatesAsync(_db, userId, cancellationToken);
 
         var missing = new HashSet<string>();
 
@@ -122,7 +117,7 @@ public class HomeService : IHomeService
 
             foreach (var schedule in schedules.Where(item => item.DayOfWeek == dayOfWeek))
             {
-                var term = (schedule.AcademicYear, SemesterNormalizer.Normalize(schedule.Semester));
+                var term = PersonalSchedule.TermKey(schedule.AcademicYear, schedule.Semester);
                 if (!anchors.TryGetValue(term, out var firstMonday))
                 {
                     missing.Add($"{schedule.AcademicYear} · {term.Item2}");

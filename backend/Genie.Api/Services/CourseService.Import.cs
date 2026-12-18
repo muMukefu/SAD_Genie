@@ -20,8 +20,9 @@ public partial class CourseService
         var key = Guid.NewGuid();
         var rows = new List<IcsCourseDraft>();
         term = SemesterNormalizer.Normalize(term);
-        var existing = await Mine(user).Include(e => e.Schedules).Where(e =>
-            e.CourseOffering.AcademicYear == year && e.CourseOffering.Semester == term).ToListAsync(ct);
+        var existing = (await Mine(user).Include(e => e.Schedules).Where(e =>
+            e.CourseOffering.AcademicYear == year).ToListAsync(ct))
+            .Where(e => SemesterNormalizer.Same(e.CourseOffering.Semester, term)).ToList();
         foreach (var draft in courses)
         {
             var conflicts = existing.Where(e => !courses.Any(c => c.Code != null && c.Code.Trim() == e.CourseOffering.Code)
@@ -56,8 +57,9 @@ public partial class CourseService
             string.IsNullOrWhiteSpace(d.Name) || d.Schedules.Count == 0))
             throw new DomainException("请核对学期、课程名和完整排课");
         var term = await Term(user, year, semester, ct);
-        var entries = await Mine(user).Include(e => e.Schedules).Where(e => e.CourseOffering.AcademicYear == year &&
-            e.CourseOffering.Semester == semester).OrderBy(e => e.Id).ToListAsync(ct);
+        var entries = (await Mine(user).Include(e => e.Schedules).Where(e => e.CourseOffering.AcademicYear == year)
+            .OrderBy(e => e.Id).ToListAsync(ct))
+            .Where(e => SemesterNormalizer.Same(e.CourseOffering.Semester, semester)).ToList();
         var codes = r.Courses.Select(Code).ToHashSet();
         var removed = entries.Where(e => e.Snapshot?.SourceKey == SourceKey(r, official) &&
             !codes.Contains(e.CourseOffering.Code!)).ToList();
