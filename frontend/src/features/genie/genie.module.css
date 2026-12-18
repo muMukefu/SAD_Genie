@@ -10,7 +10,7 @@
 
 .concept {
   border-color: #d6bbfb;
-  background: linear-gradient(180deg, #faf8ff, #ffffff);
+  background: var(--color-surface-soft);
 }
 
 .refused {

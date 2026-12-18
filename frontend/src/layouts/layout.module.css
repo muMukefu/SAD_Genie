@@ -35,8 +35,8 @@
 .brandMark {
   width: 32px;
   height: 32px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #6366f1, #a855f7);
+  border-radius: 5px;
+  background: var(--color-primary);
   color: #fff;
   display: grid;
   place-items: center;
@@ -225,4 +225,18 @@
   justify-content: center;
   gap: var(--space-3);
   text-align: center;
+}
+
+.authShell { background: var(--color-surface-soft); }
+@media (min-width: 768px) {
+.header { position: fixed; inset: 0 auto 0 0; width: 224px; background: #f7f8fa; backdrop-filter: none; border-bottom: 0; border-right: 1px solid var(--color-line); }
+.headerInner { height: 100%; padding: 20px 12px 12px; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 28px; }
+.brand { padding: 0 8px; font-weight: 600; }
+.nav { flex-direction: column; align-items: stretch; gap: 4px; }
+.navLink { min-height: 36px; padding: 0 10px; border-radius: 5px; font-weight: 400; gap: 10px; }
+.navLinkActive { font-weight: 600; background: var(--color-primary-weak); }
+.headerRight { margin-top: auto; border-top: 1px solid var(--color-line); padding-top: 12px; }
+.userLink { width: 100%; border-radius: 5px; overflow-wrap: anywhere; }
+.sideIcon { width: 18px; text-align: center; font-size: 18px; }
+.accountHint { display: block; color: var(--color-muted); font-size: 12px; }
 }

@@ -1,13 +1,14 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+﻿import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../app/session/SessionContext';
 import { ReminderHost } from '../features/reminders/ReminderHost';
 import styles from './layout.module.css';
 
 const NAV_ITEMS = [
-  { to: '/home', label: '首页', icon: '⌂' },
-  { to: '/courses', label: '课程', icon: '▤' },
-  { to: '/boards', label: '论坛', icon: '◎' },
-  { to: '/todos', label: '待办', icon: '✓' },
+  { to: '/home', label: '学业工作台', icon: '⌂' },
+  { to: '/courses', label: '我的课程', icon: '▤' },
+  { to: '/courses/timetable', label: '周课表', icon: '▦' },
+  { to: '/todos', label: '待办事项', icon: '✓' },
+  { to: '/boards', label: '校园论坛', icon: '◎' },
   { to: '/me', label: '我的', icon: '◉' },
 ];
 
@@ -33,12 +34,12 @@ export function AppLayout() {
             <span className={styles.brandMark} aria-hidden="true">
               G
             </span>
-            济你太美 Genie
+            Genie
           </Link>
           <nav className={styles.nav} aria-label="主导航">
-            {NAV_ITEMS.map((item) => (
-              <NavLink key={item.to} to={item.to} className={({ isActive }) => navClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
-                {item.label}
+            {NAV_ITEMS.filter((item) => item.to !== '/me').map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.to === '/courses' && location.pathname.startsWith('/courses/timetable')} className={({ isActive }) => navClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
+                <span className={styles.sideIcon} aria-hidden="true">{item.icon}</span>{item.label}
               </NavLink>
             ))}
           </nav>
@@ -47,7 +48,7 @@ export function AppLayout() {
               <span className={styles.avatar} aria-hidden="true">
                 {initial}
               </span>
-              {session?.nickname}
+              <span>{session?.nickname}<small className={styles.accountHint}>个人设置</small></span>
             </Link>
           </div>
         </div>
@@ -58,7 +59,7 @@ export function AppLayout() {
           <span className={styles.brandMark} aria-hidden="true">
             G
           </span>
-          济你太美 Genie
+          Genie
         </Link>
         <Link to="/me" className={styles.avatar} aria-label={`我的：${session?.nickname ?? ''}`}>
           {initial}
@@ -71,12 +72,12 @@ export function AppLayout() {
       </main>
 
       <nav className={styles.bottomNav} aria-label="底部导航">
-        {NAV_ITEMS.map((item) => (
+        {NAV_ITEMS.filter((item) => item.to !== '/courses/timetable').map((item) => (
           <NavLink key={item.to} to={item.to} className={({ isActive }) => bottomClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
             <span className={styles.bottomIcon} aria-hidden="true">
               {item.icon}
             </span>
-            {item.label}
+            {({ '/home': '首页', '/courses': '课程', '/boards': '论坛', '/todos': '待办', '/me': '我的' } as Record<string, string>)[item.to]}
           </NavLink>
         ))}
       </nav>
@@ -84,3 +85,5 @@ export function AppLayout() {
     </div>
   );
 }
+
+
