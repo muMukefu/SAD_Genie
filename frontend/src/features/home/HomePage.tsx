@@ -34,13 +34,17 @@ export function HomePage() {
     <div className="page">
       <header className="page-head">
         <h1 className="page-title">首页</h1>
-        <Link className={buttonClass('secondary', 'sm')} to="/genie">✦ 问问 Genie</Link>
       </header>
       <nav className={styles.shortcuts} aria-label="快捷入口">
         <Link to="/courses">我的课程</Link>
         <Link to="/courses/new">＋ 新建课程</Link>
         <Link to="/todos/new">＋ 新建待办</Link>
       </nav>
+      <Link className={`card ${styles.genieEntry}`} to="/genie">
+        <span className={styles.genieIcon} aria-hidden="true">✦</span>
+        <span><strong>问问 Genie</strong><span className="small muted">查询课程、作业和校园信息</span></span>
+        <span aria-hidden="true">→</span>
+      </Link>
       <div className="row-between">
         <div className={styles.ranges} role="group" aria-label="日程范围">
           {([1, 3, 7] as const).map((days) => (
