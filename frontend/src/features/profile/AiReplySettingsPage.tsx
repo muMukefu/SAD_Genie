@@ -34,7 +34,7 @@ export function AiReplySettingsPage() {
     AiBaseUrl: null, AiModel: null, HasCustomCredential: false,
     DailyQuota: { Limit: 0, Used: 0, Date: '' },
   } : undefined);
-  const available = Boolean(data);
+  const available = Boolean(preference.data);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -96,7 +96,7 @@ export function AiReplySettingsPage() {
         <label><input type="checkbox" checked={privacyConfirmed} onChange={event => setPrivacyConfirmed(event.target.checked)} /> 我了解：使用自备 API 时，问题内容将发送给我选择的模型服务商。</label>
         <div className="row"><Button onClick={() => void saveCredential()} disabled={!available || !privacyConfirmed || !baseUrl.trim() || !model.trim() || !apiKey.trim() || busy}>验证并保存</Button>{data.HasCustomCredential && <Button variant="secondary" onClick={() => void clearCredential()} disabled={busy}>清除凭据</Button>}</div>
       </section>}
-      {available && <p className="small muted">今日用量：{data.DailyQuota.Used} / {data.DailyQuota.Limit}（{data.DailyQuota.Date}）</p>}
+      {available && data.DailyQuota?.Date && data.DailyQuota.Limit > 0 && <p className="small muted">今日用量：{data.DailyQuota.Used} / {data.DailyQuota.Limit}（{data.DailyQuota.Date}）</p>}
       {message && <p role="status">{message}</p>}{failure && <p className="form-error" role="alert">{failure}</p>}
     </>}
   </div>;
