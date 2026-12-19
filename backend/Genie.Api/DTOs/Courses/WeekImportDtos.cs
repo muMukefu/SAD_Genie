@@ -28,6 +28,9 @@ public class WeekScheduleInput
 
     /// <summary>教室（选填）。</summary>
     public string? Classroom { get; set; }
+
+    /// <summary>该排课的任课教师，留空沿用课程默认信息。</summary>
+    public string? Teacher { get; set; }
 }
 
 /// <summary>已废弃：请改用 AddSchedulesRequest（全周校验，无需基准周）。</summary>

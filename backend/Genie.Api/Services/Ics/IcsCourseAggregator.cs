@@ -18,8 +18,7 @@ internal record ParsedEvent(
 public static class IcsCourseAggregator
 {
     /// <summary>
-    /// 课程级按 (名称, 代码, 教师) 分组；时间槽级按 (周几, 起始节次, 结束节次, 教室) 分组，
-    /// 同槽内所有事件的周次集合决定 StartWeek/EndWeek/WeekPattern。
+    /// 有课程号时只按号识别课程。缺号时保留名称和教师的区别，待用户补号。
     /// </summary>
     internal static List<IcsCourseDraft> Aggregate(List<ParsedEvent> events, string academicYear, string semester)
     {
@@ -27,14 +26,20 @@ public static class IcsCourseAggregator
         var sm = string.IsNullOrEmpty(semester) ? "1" : semester;
 
         return events
-            .GroupBy(e => (e.Name, Code: e.Code ?? string.Empty, Teacher: e.Teacher ?? string.Empty))
+            .GroupBy(e => string.IsNullOrWhiteSpace(e.Code)
+                ? (Code: (string?)null, Name: e.Name.Trim(), Teacher: e.Teacher?.Trim() ?? "")
+                : (Code: e.Code.Trim(), Name: "", Teacher: ""))
             .Select(courseGroup =>
             {
-                var first = courseGroup.First();
+                var teachers = MergeTeachers(courseGroup.OrderBy(e => e.Week).Select(e => e.Teacher));
+                // 同一课次合授只生成一条记录。再按任课教师合并周次，保留轮换与停课。
                 var schedules = courseGroup
-                    .GroupBy(e => (e.DayOfWeek, e.StartPeriod, e.EndPeriod, Location: e.Location ?? string.Empty))
+                    .GroupBy(e => (e.Week, e.DayOfWeek, e.StartPeriod, e.EndPeriod, Location: e.Location?.Trim()))
+                    .Select(g => g.First() with { Teacher = MergeTeachers(g.Select(e => e.Teacher)), Location = g.Key.Location })
+                    .GroupBy(e => (e.DayOfWeek, e.StartPeriod, e.EndPeriod, e.Location, e.Teacher))
                     .OrderBy(g => g.Key.DayOfWeek)
                     .ThenBy(g => g.Key.StartPeriod)
+                    .ThenBy(g => g.Min(e => e.Week))
                     .Select(sg =>
                     {
                         var weeks = sg.Where(e => e.Week.HasValue)
@@ -47,24 +52,33 @@ public static class IcsCourseAggregator
                         var (pattern, customWeeks) = ClassifyWeekPattern(weeks, startWeek, endWeek);
                         return new IcsScheduleDraft(
                             sg.Key.DayOfWeek, sg.Key.StartPeriod, sg.Key.EndPeriod,
-                            startWeek, endWeek, pattern, customWeeks, sg.Key.Location);
+                            startWeek, endWeek, pattern, customWeeks, sg.Key.Location, sg.Key.Teacher);
                     })
                     .ToList();
 
                 return new IcsCourseDraft(
-                    courseGroup.Key.Name,
-                    string.IsNullOrEmpty(first.Code) ? null : first.Code,
-                    string.IsNullOrEmpty(first.Teacher) ? null : first.Teacher,
+                    courseGroup.First().Name.Trim(),
+                    courseGroup.Key.Code,
+                    teachers,
                     ay, sm, schedules, Array.Empty<string>());
             })
             .OrderBy(c => c.Name, StringComparer.Ordinal)
             .ToList();
     }
 
+    // 按首次授课顺序保留教师，兼容教务同时返回教师名单和分段任课人的情况。
+    internal static string? MergeTeachers(IEnumerable<string?> teachers)
+    {
+        var names = teachers.SelectMany(t => (t ?? "").Split([',', '，', '、', '/'],
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).Distinct();
+        var result = string.Join(", ", names);
+        return result.Length == 0 ? null : result;
+    }
+
     /// <summary>
     /// 根据实际出现的周次集合判断周模式：连续→Every，全奇→Odd，全偶→Even，否则→Custom。
     /// </summary>
-    private static (WeekPattern, string?) ClassifyWeekPattern(List<int> weeks, int startWeek, int endWeek)
+    internal static (WeekPattern, string?) ClassifyWeekPattern(List<int> weeks, int startWeek, int endWeek)
     {
         if (weeks.Count == 0) return (WeekPattern.Every, null);
 

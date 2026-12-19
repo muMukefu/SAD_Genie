@@ -185,7 +185,7 @@ export function CourseCreatePage() {
             <div key={index} className={styles.scheduleRow}>
               <div>
                 <strong>{weekdayLabel(item.dayOfWeek)} · {formatPeriodLabel(item.startPeriod, item.endPeriod)}</strong>
-                <p className="small muted">{scheduleWeekLabel(item)} · {item.classroom || '教室待定'}</p>
+                <p className="small muted">{[scheduleWeekLabel(item), item.classroom || '教室待定', item.teacher || teacher].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="row">
                 <Button variant="secondary" size="sm" disabled={mutation.isPending} onClick={() => setSlot(index)}>编辑</Button>

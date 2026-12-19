@@ -647,6 +647,89 @@ public class CourseTests
     }
 
     [Fact]
+    public async Task ConfirmIcsImport_补齐相同课程号后合并课程_保留不同任课教师和教室()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "split-ics@test.com");
+        var service = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var drafts = IcsCourseAggregator.Aggregate([
+            new ParsedEvent("嵌入式系统", null, "吴坚", "A101", 5, 3, 4, 9),
+            new ParsedEvent("嵌入式系统", null, "郭玉臣", "B202", 5, 3, 4, 1)
+        ], "2026-2027", "1");
+        Assert.Equal(2, drafts.Count);
+        var request = new IcsImportConfirmRequest { Source = "test.ics",
+            Courses = drafts.Select(d => d with { Code = "101099" }).ToList() };
+        var result = await service.ConfirmIcsImportAsync(user.Id, request, default);
+        Assert.Equal("郭玉臣, 吴坚", Assert.Single(result.Courses).Teacher);
+        Assert.Equal(2, await db.CourseSchedules.CountAsync());
+        Assert.Single(db.Enrollments);
+
+        request.Courses[0] = request.Courses[0] with { Name = "嵌入式系统（后半学期）" };
+        var imported = await service.ConfirmIcsImportAsync(user.Id, request, default);
+        Assert.Equal(result.Courses[0].Id, Assert.Single(imported.Courses).Id);
+        var rows = await service.GetScheduleAsync(user.Id, result.Courses[0].Id, default);
+        Assert.Equal(new (string?, string?)[] { ("郭玉臣", "B202"), ("吴坚", "A101") },
+            rows!.Select(s => (s.Teacher, s.Classroom)));
+    }
+
+    [Fact]
+    public async Task 每周换老师_同号异名合为一门_同课次可合授_首页只展示本周教师()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "rotate@test.com");
+        var service = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var home = new HomeService(db, new TodoService(db, new ReminderPlanner(db)));
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).DateTime);
+        int day = ((int)today.DayOfWeek + 6) % 7 + 1;
+        var monday = today.AddDays(1 - day);
+        var events = Enumerable.Range(1, 16).Select(week => new ParsedEvent(
+            $"轮讲课（第{week}讲）", " 099 ", $"教师{week}", "A", day, 1, 2, week)).ToList();
+        events.Add(events[7] with { Teacher = "助教", Code = "099" });
+        events.Add(events[7]);
+        var draft = Assert.Single(IcsCourseAggregator.Aggregate(events, "2026-2027", "1"));
+        Assert.Equal(16, draft.Schedules.Count);
+        foreach (int week in new[] { 1, 8, 9, 16 })
+        {
+            var result = await service.ConfirmIcsImportAsync(user.Id, new IcsImportConfirmRequest
+            {
+                Source = "rotate.ics", Courses = [draft], FirstWeekMonday = monday.AddDays(-7 * (week - 1))
+            }, default);
+            Assert.Equal(1, result.ImportedCount);
+            var agenda = await home.GetAgendaAsync(user.Id, 480, 1, null, default);
+            var lesson = Assert.Single(Assert.Single(agenda.Days).Courses);
+            Assert.Equal(week, lesson.Week);
+            Assert.Equal(week == 8 ? "教师8, 助教" : $"教师{week}", lesson.Teacher);
+        }
+        Assert.Single(db.CourseOfferings);
+        Assert.Equal(16, await db.CourseSchedules.CountAsync());
+    }
+
+    [Fact]
+    public async Task 手动排课_可设置和清空分周教师_课程汇总保留默认教师()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "manual-teachers@test.com");
+        var service = new CourseService(db, new ReminderPlanner(db), new IcsParser(), null!);
+        var request = NewCourseRequest();
+        request.Schedules[0].EndWeek = 8;
+        var second = new WeekScheduleInput
+        {
+            DayOfWeek = 1, StartPeriod = 1, EndPeriod = 2, StartWeek = 9, EndWeek = 16, Teacher = " 吴坚 "
+        };
+        request.Schedules.Add(second);
+        var course = await service.CreateAsync(user.Id, request, default);
+        Assert.Equal("张教授, 吴坚", course.ScheduledTeachers);
+        var rows = (await service.GetScheduleAsync(user.Id, course.Id, default))!;
+        Assert.Null(rows[0].Teacher);
+        Assert.Equal("吴坚", rows[1].Teacher);
+        second.Teacher = null;
+        var edited = await service.UpdateScheduleAsync(user.Id, course.Id, rows[1].Id, second, default);
+        Assert.NotNull(edited);
+        Assert.Null(edited.Teacher);
+        Assert.Equal("张教授", Assert.Single(await service.GetMineAsync(user.Id, default)).ScheduledTeachers);
+    }
+
+    [Fact]
     public async Task ConfirmIcsImport_同号重导_仅更新个人资料与排课()
     {
         await using var db = TestDb.Create();

@@ -30,8 +30,8 @@ public class CoursesController : ControllerBase
         var course = await db.CourseOfferings.AsNoTracking().Include(c => c.OfficialSlots)
             .SingleOrDefaultAsync(c => c.Code == code.Trim(), ct);
         if (course == null) return NoContent();
-        var schedules = course.OfficialSlots.GroupBy(s => new { s.DayOfWeek, s.StartPeriod, s.EndPeriod, s.Classroom })
-            .Select(g => new { g.Key.DayOfWeek, g.Key.StartPeriod, g.Key.EndPeriod, g.Key.Classroom,
+        var schedules = course.OfficialSlots.GroupBy(s => new { s.DayOfWeek, s.StartPeriod, s.EndPeriod, s.Classroom, s.Teacher })
+            .Select(g => new { g.Key.DayOfWeek, g.Key.StartPeriod, g.Key.EndPeriod, g.Key.Classroom, g.Key.Teacher,
                 StartWeek = g.Min(s => s.Week), EndWeek = g.Max(s => s.Week), WeekPattern = WeekPattern.Custom,
                 CustomWeeks = string.Join(",", g.Select(s => s.Week).Order()) });
         return Ok(new { course.Name, course.Teacher, course.AcademicYear, course.Semester, schedules });

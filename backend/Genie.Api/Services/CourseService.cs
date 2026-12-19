@@ -65,6 +65,7 @@ public partial class CourseService : ICourseService
     public async Task<IReadOnlyList<CourseResponse>> GetMineAsync(Guid userId, CancellationToken cancellationToken)
     {
         var entries = await _db.Enrollments.AsNoTracking().Include(e => e.CourseOffering).ThenInclude(c => c.CourseBoard)
+            .Include(e => e.Schedules)
             .Where(e => e.UserId == userId && e.Status == EnrollmentStatus.Active)
             .OrderBy(e => e.CourseOffering.Name).ToListAsync(cancellationToken);
         var terms = await _db.TermCalendars.AsNoTracking().Where(t => t.UserId == userId).ToListAsync(cancellationToken);
@@ -75,11 +76,14 @@ public partial class CourseService : ICourseService
             var c = e.CourseOffering;
             var term = terms.FirstOrDefault(t => t.AcademicYear == c.AcademicYear &&
                 SemesterNormalizer.Same(t.Semester, c.Semester));
+            var teachers = IcsCourseAggregator.MergeTeachers(e.Schedules.OrderBy(s => s.StartWeek)
+                .ThenBy(s => s.DayOfWeek).ThenBy(s => s.StartPeriod)
+                .Select(s => s.Teacher ?? e.TeacherNote ?? c.Teacher));
             return new CourseResponse(c.Id, e.DisplayName ?? c.Name, c.Code, e.TeacherNote ?? c.Teacher,
                 c.AcademicYear, c.Semester, e.IsConfirmed ? CourseStatus.Confirmed : CourseStatus.Pending,
                 e.IsConfirmed ? c.CourseBoard?.Id ?? Guid.Empty : Guid.Empty, e.Id, e.Revision,
                 term?.ScheduleRevision ?? 0, c.Name, c.Teacher,
-                todos.Where(t => t.LinkedEnrollmentId == e.Id).Select(t => t.Title).ToArray());
+                todos.Where(t => t.LinkedEnrollmentId == e.Id).Select(t => t.Title).ToArray(), teachers);
         }).ToList();
     }
 
@@ -167,7 +171,7 @@ public partial class CourseService : ICourseService
     {
         Enrollment = e, DayOfWeek = s.DayOfWeek, StartPeriod = s.StartPeriod, EndPeriod = s.EndPeriod,
         StartWeek = s.StartWeek, EndWeek = s.EndWeek, WeekPattern = s.WeekPattern, CustomWeeks = weeks,
-        Classroom = NormalizeText(s.Classroom)
+        Classroom = NormalizeText(s.Classroom), Teacher = NormalizeText(s.Teacher)
     };
 
     public async Task<CourseResponse> CreateAsync(Guid userId, CreateCourseRequest request, CancellationToken cancellationToken)
@@ -233,9 +237,10 @@ public partial class CourseService : ICourseService
             .Where(s => s.Enrollment.CourseOfferingId == courseId && s.Enrollment.UserId == userId)
             .OrderBy(s => s.DayOfWeek)
             .ThenBy(s => s.StartPeriod)
+            .ThenBy(s => s.StartWeek)
             .Select(s => new CourseScheduleResponse(
                 s.Id, s.DayOfWeek, s.StartPeriod, s.EndPeriod,
-                s.StartWeek, s.EndWeek, s.WeekPattern, s.CustomWeeks, s.Classroom))
+                s.StartWeek, s.EndWeek, s.WeekPattern, s.CustomWeeks, s.Classroom, s.Teacher))
             .ToListAsync(cancellationToken);
     }
 
@@ -294,6 +299,7 @@ public partial class CourseService : ICourseService
         schedule.WeekPattern = item.WeekPattern;
         schedule.CustomWeeks = customWeeks;
         schedule.Classroom = string.IsNullOrWhiteSpace(item.Classroom) ? null : item.Classroom.Trim();
+        schedule.Teacher = NormalizeText(item.Teacher);
 
         await _db.SaveChangesAsync(cancellationToken);
         return ToScheduleResponse(schedule);
@@ -321,7 +327,7 @@ public partial class CourseService : ICourseService
 
     private static CourseScheduleResponse ToScheduleResponse(CourseSchedule schedule)
         => new(schedule.Id, schedule.DayOfWeek, schedule.StartPeriod, schedule.EndPeriod,
-            schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks, schedule.Classroom);
+            schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks, schedule.Classroom, schedule.Teacher);
 
     /// <summary>
     /// 编辑本人别名与教师备注，显式 null 清除覆盖。

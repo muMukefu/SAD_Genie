@@ -39,6 +39,7 @@ export interface CourseResponse {
   linkedTodos?: string[];
   officialName?: string;
   officialTeacher?: string | null;
+  scheduledTeachers?: string | null;
   id: string;
   name: string;
   code: string | null;
@@ -51,6 +52,7 @@ export interface CourseResponse {
 
 export interface CourseScheduleResponse {
   id: string;
+  teacher?: string | null;
   dayOfWeek: number;
   startPeriod: number;
   endPeriod: number;
@@ -234,6 +236,7 @@ export interface UpdateCoursePayload {
 }
 
 export interface IcsScheduleDraft {
+  teacher?: string | null;
   dayOfWeek: number;
   startPeriod: number;
   endPeriod: number;

@@ -18,4 +18,5 @@ public class OfficialSlot
     public int StartPeriod { get; set; }
     public int EndPeriod { get; set; }
     public string? Classroom { get; set; }
+    public string? Teacher { get; set; }
 }
