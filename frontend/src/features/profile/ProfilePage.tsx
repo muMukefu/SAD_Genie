@@ -32,6 +32,9 @@ export function ProfilePage() {
       <section className="card stack">
         <h2 className="section-title">个人内容与设置</h2>
         <div className={styles.links}>
+          <Link className={styles.linkRow} to="/me/ai-reply">
+            <span>AI 回复</span><span className={styles.linkHint}>默认开关 · 等待时间 · 模型来源 →</span>
+          </Link>
           <Link className={styles.linkRow} to="/me/favorites">
             <span>我的收藏</span><span className={styles.linkHint}>收藏的帖子 →</span>
           </Link>
