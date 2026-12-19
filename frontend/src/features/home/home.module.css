@@ -83,7 +83,12 @@
 }
 .courseEmpty svg { color: #9caabb; margin-bottom: 4px; }
 .courseEmpty a, .todoEmpty a { font-size: 13px; }
-.courseEmpty a { flex-shrink: 0; } .todoEmpty { border-top: 1px solid var(--color-line); padding: 16px 0; color: var(--color-muted); display: grid; gap: 8px; } .assistant { display: flex; justify-content: flex-end; } .filter { font-weight: 400; padding: 5px 8px; }
+.courseEmpty a { flex-shrink: 0; } .todoEmpty { border-top: 1px solid var(--color-line); padding: 16px 0; color: var(--color-muted); display: grid; gap: 8px; } .filter { font-weight: 400; padding: 5px 8px; }
+.assistant { display: flex; align-items: center; gap: 14px; padding: 18px 22px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); text-decoration: none; }
+.assistant > span:nth-child(2) { display: flex; flex: 1; flex-direction: column; gap: 4px; }
+.assistant strong { font-size: 18px; }
+.assistant small { color: var(--color-muted); }
+.assistantIcon { color: var(--color-primary-strong); font-size: 28px; }
 
 .homePage.homePage { max-width: 920px; margin-inline: auto; gap: 24px; }
 .todoEmpty { padding: 16px 0 24px; background: transparent; border-radius: 0; justify-items: start; }

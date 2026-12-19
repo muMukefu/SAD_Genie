@@ -148,7 +148,7 @@ export function HomePage() {
           </section>
         </div>
       )}
-      <div className={styles.assistant}><Link className={buttonClass('secondary', 'sm')} to="/genie">问问 Genie</Link></div>
+      <Link className={styles.assistant} to="/genie"><span className={styles.assistantIcon} aria-hidden="true">✦</span><span><strong>问问 Genie</strong><small>查询课程、作业和校园信息</small></span><span aria-hidden="true">→</span></Link>
     </div>
   );
 }
