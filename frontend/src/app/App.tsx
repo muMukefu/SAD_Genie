@@ -21,7 +21,6 @@ import { BoardPage } from '../features/boards/BoardPage';
 import { PostCreatePage } from '../features/boards/PostCreatePage';
 import { PostDetailPage } from '../features/boards/PostDetailPage';
 import { GeniePage } from '../features/genie/GeniePage';
-import { FavoritesPage } from '../features/boards/FavoritesPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { SettingsPage } from '../features/profile/SettingsPage';
 import { AiReplySettingsPage } from '../features/profile/AiReplySettingsPage';
@@ -86,7 +85,7 @@ export function AppRoutes() {
         <Route path="/me" element={<ProfilePage />} />
         <Route path="/me/settings" element={<SettingsPage />} />
         <Route path="/me/ai-reply" element={<AiReplySettingsPage />} />
-        <Route path="/me/favorites" element={<FavoritesPage />} />
+        <Route path="/me/favorites" element={<Navigate to="/me?tab=favorites" replace />} />
         <Route
           path="/admin/reviews"
           element={session?.role === 'Admin' ? <ReviewQueuePage /> : <Navigate to="/me" replace />}

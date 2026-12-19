@@ -16,6 +16,11 @@ public sealed class PostFavoritesController(PostFavoriteService favorites) : Con
         CancellationToken cancellationToken = default) =>
         favorites.ListAsync(User.GetUserId(), Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken);
 
+    [HttpGet("liked")]
+    public Task<PostsPageResponse> Liked([FromQuery] int page = 1, [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default) =>
+        favorites.ListLikedAsync(User.GetUserId(), Math.Clamp(page, 1, 10000), Math.Clamp(pageSize, 1, 50), cancellationToken);
+
     [HttpPut("{postId:guid}/favorite")]
     public async Task<ActionResult<FavoriteResponse>> Add(Guid postId, CancellationToken cancellationToken)
     {

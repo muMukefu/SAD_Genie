@@ -43,6 +43,7 @@ export function FavoriteButton({ post }: { post: PostResponse }) {
     onSettled: () => {
       busy.current = false;
       void client.invalidateQueries({ queryKey: ['favoritePosts'] });
+      void client.invalidateQueries({ queryKey: ['profilePosts'] });
     },
   });
   return <span>

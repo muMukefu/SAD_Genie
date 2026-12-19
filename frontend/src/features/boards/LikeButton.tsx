@@ -43,7 +43,7 @@ export function LikeButton({ post }: { post: PostResponse }) {
     onError: (_error, _variables, previous) => {
       if (previous) patch(previous.liked, previous.count);
     },
-    onSettled: () => { busy.current = false; },
+    onSettled: () => { busy.current = false; void client.invalidateQueries({ queryKey: ['profilePosts'] }); },
   });
   return <span>
     <Button size="sm" variant={post.likedByMe ? 'primary' : 'secondary'}
