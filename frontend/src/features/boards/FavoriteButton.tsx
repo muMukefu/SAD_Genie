@@ -35,7 +35,7 @@ export function FavoriteButton({ post }: { post: PostResponse }) {
       patch(result.favorited, result.favoriteCount);
       if (!post.boardId) {
         for (const sort of ['hot', 'recommended']) {
-          void client.invalidateQueries({ queryKey: ['boardPosts', null, { sort }] });
+          void client.invalidateQueries({ queryKey: ['boardPosts', null, { sort }], refetchType: 'inactive' });
         }
       }
     },
@@ -43,6 +43,7 @@ export function FavoriteButton({ post }: { post: PostResponse }) {
     onSettled: () => {
       busy.current = false;
       void client.invalidateQueries({ queryKey: ['favoritePosts'] });
+      void client.invalidateQueries({ queryKey: ['profilePosts'] });
     },
   });
   return <span>

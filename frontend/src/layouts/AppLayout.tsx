@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: '/courses', label: '我的课程', icon: '▤' },
   { to: '/courses/timetable', label: '周课表', icon: '▦' },
   { to: '/todos', label: '待办事项', icon: '✓' },
+  { to: '/genie', label: '问问 Genie', icon: '✦' },
   { to: '/boards', label: '校园论坛', icon: '◎' },
   { to: '/me', label: '我的', icon: '◉' },
 ];
@@ -72,7 +73,7 @@ export function AppLayout() {
       </main>
 
       <nav className={styles.bottomNav} aria-label="底部导航">
-        {NAV_ITEMS.filter((item) => item.to !== '/courses/timetable').map((item) => (
+        {NAV_ITEMS.filter((item) => item.to !== '/courses/timetable' && item.to !== '/genie').map((item) => (
           <NavLink key={item.to} to={item.to} className={({ isActive }) => bottomClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
             <span className={styles.bottomIcon} aria-hidden="true">
               {item.icon}

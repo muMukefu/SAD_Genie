@@ -17,6 +17,9 @@ export function LikeButton({ post }: { post: PostResponse }) {
     client.setQueriesData<PostsPageResponse>({ queryKey: ['favoritePosts'] }, (data) => data && ({
       ...data, items: data.items.map((item) => item.id === post.id ? { ...item, likedByMe, likeCount } : item),
     }));
+    client.setQueriesData<PostsPageResponse>({ queryKey: ['profilePosts'] }, (data) => data && ({
+      ...data, items: data.items.map((item) => item.id === post.id ? { ...item, likedByMe, likeCount } : item),
+    }));
     client.setQueryData<PostDetailResponse>(['post', post.id], (data) => data && ({
       ...data, post: { ...data.post, likedByMe, likeCount },
     }));
@@ -36,14 +39,14 @@ export function LikeButton({ post }: { post: PostResponse }) {
       patch(result.liked, result.likeCount);
       if (!post.boardId) {
         for (const sort of ['hot', 'recommended']) {
-          void client.invalidateQueries({ queryKey: ['boardPosts', null, { sort }] });
+          void client.invalidateQueries({ queryKey: ['boardPosts', null, { sort }], refetchType: 'inactive' });
         }
       }
     },
     onError: (_error, _variables, previous) => {
       if (previous) patch(previous.liked, previous.count);
     },
-    onSettled: () => { busy.current = false; },
+    onSettled: () => { busy.current = false; void client.invalidateQueries({ queryKey: ['profilePosts'], refetchType: 'inactive' }); },
   });
   return <span>
     <Button size="sm" variant={post.likedByMe ? 'primary' : 'secondary'}

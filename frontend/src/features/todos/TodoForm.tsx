@@ -25,9 +25,7 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
   const [type, setType] = useState<TodoType>(initial?.type ?? 'Assignment');
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
-  const [startTime, setStartTime] = useState(toDateTimeInputValue(initial?.startTime));
   const [dueTime, setDueTime] = useState(toDateTimeInputValue(initial?.dueTime));
-  const [endTime, setEndTime] = useState(toDateTimeInputValue(initial?.endTime));
   const [location, setLocation] = useState(initial?.location ?? '');
   const [priority, setPriority] = useState<TodoPriority>(initial?.priority ?? 'Medium');
   const [status] = useState<TodoStatus>(initial?.status ?? 'Published');
@@ -38,8 +36,7 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
     if (linked && !enrollment) next.link = '请选择关联课程';
     if (!title.trim()) next.title = '请填写标题';
     if (title.trim().length > 200) next.title = '标题最多 200 个字符';
-    if (!startTime && !dueTime) next.time = '开始时间与截止时间至少填写一个';
-    if (endTime && startTime && new Date(endTime) < new Date(startTime)) next.endTime = '结束时间不能早于开始时间';
+    if (!dueTime) next.time = '请填写截止时间，以便安排提醒';
     setLocalErrors(next);
     return Object.keys(next).length === 0;
   }
@@ -53,9 +50,9 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
       scope: 'Personal',
       title: title.trim(),
       description: description.trim() || null,
-      startTime: fromDateTimeInputValue(startTime),
+      startTime: initial?.startTime ?? null,
       dueTime: fromDateTimeInputValue(dueTime),
-      endTime: fromDateTimeInputValue(endTime),
+      endTime: initial?.endTime ?? null,
       location: location.trim() || null,
       priority,
       courseOfferingId: null,
@@ -65,7 +62,7 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
     });
   }
 
-  const timeError = localErrors.time ?? fieldError(error, 'dueTime') ?? fieldError(error, 'startTime');
+  const timeError = localErrors.time ?? fieldError(error, 'dueTime');
 
   return (
     <form className={`card stack-lg ${styles.formCard}`} onSubmit={handleSubmit} noValidate>
@@ -117,20 +114,7 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
       </FormField>
 
       <div className={styles.formGrid}>
-        <FormField
-          label="开始时间"
-          htmlFor="todo-start"
-          hint="与截止时间至少填写一个"
-          error={fieldError(error, 'startTime')}
-        >
-          <TextInput
-            id="todo-start"
-            type="datetime-local"
-            value={startTime}
-            onChange={(event) => setStartTime(event.target.value)}
-          />
-        </FormField>
-        <FormField label="截止时间" htmlFor="todo-due" hint="按 Asia/Shanghai 提交" error={fieldError(error, 'dueTime')}>
+        <FormField label="截止时间" htmlFor="todo-due" required hint="提醒会以此时间为准（北京时间）" error={fieldError(error, 'dueTime')}>
           <TextInput
             id="todo-due"
             type="datetime-local"
@@ -138,17 +122,8 @@ export function TodoForm({ initial, submitLabel, submitting, error, onSubmit, on
             onChange={(event) => setDueTime(event.target.value)}
           />
         </FormField>
-        <FormField label="结束时间" htmlFor="todo-end" hint="选填" error={localErrors.endTime ?? fieldError(error, 'endTime')}>
-          <TextInput
-            id="todo-end"
-            type="datetime-local"
-            value={endTime}
-            invalid={Boolean(localErrors.endTime)}
-            onChange={(event) => setEndTime(event.target.value)}
-          />
-        </FormField>
       </div>
-      {timeError && !fieldError(error, 'startTime') && !fieldError(error, 'dueTime') ? (
+      {timeError && !fieldError(error, 'dueTime') ? (
         <p className="form-error" role="alert">
           {timeError}
         </p>

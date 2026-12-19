@@ -1,21 +1,27 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { boardsApi } from '../../api/boards';
+import { ErrorState, LoadingState } from '../../shared/components/States';
+import { ZoneBadge } from '../../shared/components/Badges';
+import { LikeButton } from '../boards/LikeButton';
+import { FavoriteButton } from '../boards/FavoriteButton';
 import { useSession } from '../../app/session/SessionContext';
-import { Button } from '../../shared/components/Button';
-import { PageHeader } from '../../shared/components/PageHeader';
 import styles from './profile.module.css';
 
 export function ProfilePage() {
-  const { session, signOut } = useSession();
-  const navigate = useNavigate();
-
-  function handleLogout() {
-    signOut();
-    navigate('/login', { replace: true });
-  }
+  const { session } = useSession();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'favorites' ? 'favorites' : 'likes';
+  const requestedPage = Number(params.get('page') ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
+  const posts = useQuery({ queryKey: ['profilePosts', tab, page], queryFn: ({ signal }) =>
+    tab === 'likes' ? boardsApi.liked(page, signal) : boardsApi.favorites(page, signal) });
+  const pageCount = Math.max(1, Math.ceil((posts.data?.total ?? 0) / 10));
 
   return (
-    <div className="page">
-      <PageHeader title="我的" subtitle="查看登录信息、提醒与快捷入口。" />
+    <div className={`page ${styles.profilePage}`}>
+      <div className={styles.profileHeader}><h1 className="page-title">我的</h1><Link className={styles.settingsButton} to="/me/settings">⚙ 设置</Link></div>
 
       <section className={`card ${styles.profileCard}`}>
         <div className={styles.identity}>
@@ -27,53 +33,37 @@ export function ProfilePage() {
             <span className="small muted">{session?.email}</span>
           </div>
         </div>
-        <div className="stack" style={{ gap: 2 }}>
-          <span className={styles.linkHint}>用户 ID</span>
-          <span className="small">{session?.userId}</span>
+      </section>
+
+      <section className={styles.activity} aria-label="我的帖子互动">
+        <div className={styles.tabs} role="tablist" aria-label="帖子互动类型">
+          <button type="button" role="tab" aria-selected={tab === 'likes'} className={tab === 'likes' ? styles.tabActive : ''} onClick={() => setParams({ tab: 'likes' })}>点赞</button>
+          <button type="button" role="tab" aria-selected={tab === 'favorites'} className={tab === 'favorites' ? styles.tabActive : ''} onClick={() => setParams({ tab: 'favorites' })}>收藏</button>
         </div>
-        <p className="small muted">
-          登录凭证保存在当前标签页的 sessionStorage 中，关闭标签页即失效；退出会清除会话与所有查询缓存。
-        </p>
-        <div className="row">
-          <Button variant="dangerGhost" onClick={handleLogout}>
-            安全退出
-          </Button>
+        <div role="tabpanel" className={styles.activityBody}>
+          {posts.isPending && <LoadingState label={`正在加载${tab === 'likes' ? '点赞' : '收藏'}…`} />}
+          {posts.isError && <ErrorState error={posts.error} onRetry={() => void posts.refetch()} />}
+          {posts.isSuccess && posts.data.total === 0 && <div className={styles.emptyActivity}>
+            <div className={styles.emptyArtwork}><img src="/illustrations/empty-star-soft.png" alt="" width="160" height="160" /></div>
+            <h2>{tab === 'likes' ? '还没有点赞的帖子' : '还没有收藏的帖子'}</h2>
+            <p>去校园论坛看看，遇到喜欢的内容就能在这里找到。</p>
+          </div>}
+          {posts.data && posts.data.items.length > 0 && <div className={styles.postGrid}>{posts.data.items.map(post =>
+            <article key={post.id} className={styles.postCard}>
+              <div className="row-between"><ZoneBadge zone={post.zone} /></div>
+              <Link className={styles.postTitle} to={`/posts/${post.id}`} state={{ from: `/me?tab=${tab}&page=${page}` }}>{post.title}</Link>
+              <p className="small muted">{post.authorNickname} · {post.replyCount} 条回复</p>
+              <div className="row"><LikeButton post={post} /><FavoriteButton post={post} /></div>
+            </article>)}</div>}
+          {posts.isSuccess && posts.data.total > 0 && <div className={styles.pagination}>
+            <button type="button" disabled={page === 1} onClick={() => setParams({ tab, page: String(page - 1) })}>上一页</button>
+            <span>第 {page} / {pageCount} 页 · 共 {posts.data.total} 条</span>
+            <button type="button" disabled={page >= pageCount} onClick={() => setParams({ tab, page: String(page + 1) })}>下一页</button>
+          </div>}
         </div>
       </section>
 
-      <section className="card stack">
-        <h2 className="section-title">快捷入口</h2>
-        <div className={styles.links}>
-          {session?.role === 'Admin' && (
-            <Link className={styles.linkRow} to="/admin/reviews">
-              <span>AI 回答复核</span>
-              <span className={styles.linkHint}>管理员 →</span>
-            </Link>
-          )}
-          <Link className={styles.linkRow} to="/me/reminders">
-            <span>提醒设置</span>
-            <span className={styles.linkHint}>待发送 · 规则 · 历史 · 设置 →</span>
-          </Link>
-          <Link className={styles.linkRow} to="/boards">
-            <span>校园论坛</span>
-            <span className={styles.linkHint}>学习问答 · 闲聊分享 →</span>
-          </Link>
-          <Link className={styles.linkRow} to="/me/favorites">
-            <span>我的收藏</span><span className={styles.linkHint}>收藏的论坛帖子 →</span>
-          </Link>
-          <Link className={styles.linkRow} to="/genie">
-            <span>Genie 查询</span>
-            <span className={styles.linkHint}>事实检索与概念建议 →</span>
-          </Link>
-        </div>
-      </section>
-
-      <section className="card stack">
-        <h2 className="section-title">尚未接入的能力</h2>
-        <p className="small muted">
-          按条设置提前量、关闭网页后的离线推送、邮件通知、课程资料与 Canvas 入口尚未接入。
-        </p>
-      </section>
+      {session?.role === 'Admin' && <section className={styles.adminSection}><h2 className="section-title">管理功能</h2><Link className={styles.settingRow} to="/admin/reviews"><span><strong>AI 回答复核</strong><small>查看并处理待复核回答</small></span><span aria-hidden="true">→</span></Link></section>}
     </div>
   );
 }
