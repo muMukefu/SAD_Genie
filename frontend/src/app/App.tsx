@@ -23,6 +23,7 @@ import { PostDetailPage } from '../features/boards/PostDetailPage';
 import { GeniePage } from '../features/genie/GeniePage';
 import { FavoritesPage } from '../features/boards/FavoritesPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import { SettingsPage } from '../features/profile/SettingsPage';
 import { AiReplySettingsPage } from '../features/profile/AiReplySettingsPage';
 import { RemindersPage } from '../features/reminders/RemindersPage';
 import { NotFoundPage } from '../features/notfound/NotFoundPage';
@@ -83,6 +84,7 @@ export function AppRoutes() {
         <Route path="/posts/:postId" element={<PostDetailPage />} />
         <Route path="/genie" element={<GeniePage />} />
         <Route path="/me" element={<ProfilePage />} />
+        <Route path="/me/settings" element={<SettingsPage />} />
         <Route path="/me/ai-reply" element={<AiReplySettingsPage />} />
         <Route path="/me/favorites" element={<FavoritesPage />} />
         <Route
