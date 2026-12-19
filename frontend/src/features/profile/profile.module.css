@@ -55,3 +55,23 @@
   color: var(--color-muted);
   font-size: 12px;
 }
+
+.profilePage { max-width: 1180px; }
+.profileCard { max-width: 560px; }
+.contentGrid { display: grid; grid-template-columns: minmax(280px, 0.9fr) minmax(360px, 1.1fr); gap: 32px; align-items: start; }
+.collectionSection, .settingsSection, .adminSection { display: grid; gap: 14px; }
+.collectionCard { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-height: 220px; padding: 26px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); text-decoration: none; }
+.collectionCard:hover { border-color: var(--color-primary); text-decoration: none; }
+.collectionCard strong { font-size: 21px; }
+.collectionIcon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--color-primary-weak); color: var(--color-primary-strong); font-size: 27px; }
+.collectionAction { margin-top: auto; color: var(--color-primary-strong); font-weight: 600; }
+.settingsList { border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); overflow: hidden; }
+.settingRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 86px; padding: 16px 22px; color: var(--color-text); text-decoration: none; }
+.settingRow + .settingRow { border-top: 1px solid var(--color-line); }
+.settingRow:hover { background: var(--color-primary-weak); text-decoration: none; }
+.settingRow > span:first-child { display: grid; gap: 6px; }
+.settingRow strong { font-size: 16px; }
+.settingRow small { color: var(--color-muted); }
+.adminSection { max-width: 560px; }
+.adminSection .settingRow { border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); }
+@media (max-width: 800px) { .contentGrid { grid-template-columns: 1fr; gap: 28px; } .profileCard { max-width: none; } }
