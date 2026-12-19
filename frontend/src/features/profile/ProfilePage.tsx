@@ -30,8 +30,7 @@ export function ProfilePage() {
       </section>
 
       <div className={styles.contentGrid}>
-        <section className={styles.collectionSection} aria-labelledby="my-content-title">
-          <h2 className="section-title" id="my-content-title">我的内容</h2>
+        <section className={styles.collectionSection} aria-label="我的收藏">
           <Link className={styles.collectionCard} to="/me/favorites">
             <span className={styles.collectionIcon} aria-hidden="true">☆</span>
             <strong>我的收藏</strong>
