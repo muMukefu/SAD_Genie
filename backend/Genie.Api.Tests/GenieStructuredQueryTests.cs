@@ -121,15 +121,19 @@ public class GenieStructuredQueryTests
         Assert.True(response.Answer.IndexOf("作业B") < response.Answer.IndexOf("作业A"), "应按截止时间排序");
     }
 
-    // 5) 下一节课：按今天课表节次回答，并说明节次映射
+    // 5) 下一节课：按日期选最近一节，而不是列出整天课程。
     [Fact]
     public async Task NextClass_ReturnsTodaySchedules()
     {
         var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var tomorrow = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(TZ_CN)).DateTime).AddDays(1);
+        var monday = tomorrow.AddDays(-(((int)tomorrow.DayOfWeek + 6) % 7));
+        db.TermCalendars.Add(new TermCalendar { UserId = user.Id, AcademicYear = course.AcademicYear,
+            Semester = course.Semester, FirstWeekMonday = monday });
         db.CourseSchedules.Add(new CourseSchedule
         {
             EnrollmentId = course.Enrollments.Single().Id,
-            DayOfWeek = TodayWeekdayCn(),
+            DayOfWeek = ((int)tomorrow.DayOfWeek + 6) % 7 + 1,
             StartPeriod = 3,
             EndPeriod = 4,
             Classroom = "A302",
@@ -138,12 +142,12 @@ public class GenieStructuredQueryTests
         });
         await db.SaveChangesAsync();
 
-        var response = await genie.QueryAsync(user.Id, "我下节课是什么", TZ_CN, CancellationToken.None);
+        var response = await genie.QueryAsync(user.Id, "明天下节课是什么", TZ_CN, CancellationToken.None);
 
         Assert.Equal(GenieIntent.NextClass, response.Intent);
         Assert.Contains("第3-4节《数据库系统》", response.Answer);
         Assert.Contains("A302", response.Answer);
-        Assert.Contains("节次", response.Answer);
+        Assert.Contains("下一节课", response.Answer);
         Assert.Contains(response.Sources, source => source.Label == "课程表");
     }
 

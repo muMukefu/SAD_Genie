@@ -9,10 +9,12 @@ import { CourseCreatePage } from './CourseCreatePage';
 import { CourseListPage } from './CourseListPage';
 import { TodoForm } from '../todos/TodoForm';
 import { HomePage } from '../home/HomePage';
+import { SessionProvider } from '../../app/session/SessionContext';
+import type { TodoResponse } from '../../api/types';
 
 function mount(page: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><MemoryRouter>{page}</MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><SessionProvider><MemoryRouter>{page}</MemoryRouter></SessionProvider></QueryClientProvider>);
 }
 
 beforeEach(() => {
@@ -26,9 +28,11 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 it('建课必须有排课，拒绝重复时段，提交含所有排课的单个请求', async () => {
   const create = vi.spyOn(coursesApi, 'create').mockRejectedValue(new Error('测试结束'));
   vi.spyOn(coursesApi, 'termVersion').mockResolvedValue(0);
+  vi.spyOn(coursesApi, 'termCalendar').mockRejectedValue(new (await import('../../api/client')).ApiError('http', '未设置校历', 404));
   mount(<CourseCreatePage />);
   fireEvent.change(screen.getByLabelText(/课程号/), { target: { value: '001' } });
   fireEvent.change(screen.getByLabelText(/课程名称/), { target: { value: '设计' } });
+  fireEvent.change(await screen.findByLabelText('第一教学周周一'), { target: { value: '2026-09-14' } });
   expect(screen.getByText('创建课程').hasAttribute('disabled')).toBe(true);
   click('＋ 添加排课');
   click('保存排课');
@@ -43,6 +47,7 @@ it('建课必须有排课，拒绝重复时段，提交含所有排课的单个�
   await screen.findByText('测试结束');
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0][0].schedules.map((s) => s.dayOfWeek)).toEqual([1, 3]);
+  expect(create.mock.calls[0][0].firstWeekMonday).toBe('2026-09-14');
 });
 
 it('筛选后清空选择，批量退课仅提交当前选中的课程', async () => {
@@ -71,15 +76,49 @@ it('首页只有一个 Genie 入口，按范围和类型加载，缺校历时引
   mount(<HomePage />);
   await screen.findByText(/第一学期/);
   expect(screen.getAllByRole('link', { name: /Genie/ })).toHaveLength(1);
-  expect(screen.getByText(/新建课程/).getAttribute('href')).toBe('/courses/new');
+  expect(screen.getByRole('link', { name: /周课表/ }).getAttribute('href')).toBe('/courses/timetable');
   expect(screen.getByText(/新建待办/).getAttribute('href')).toBe('/todos/new');
   expect(screen.queryByText('今天没有排课')).toBeNull();
+  const splitter = screen.getByRole('separator', { name: '调整课程与待办宽度' });
+  expect(splitter.getAttribute('aria-valuenow')).toBe('50');
+  click('放大课程');
+  expect(splitter.getAttribute('aria-valuenow')).toBe('60');
+  click('恢复均分');
+  expect(splitter.getAttribute('aria-valuenow')).toBe('50');
+  fireEvent.keyDown(splitter, { key: 'ArrowLeft' });
+  expect(splitter.getAttribute('aria-valuenow')).toBe('48');
+  expect(localStorage.getItem('genie-home-ratio-v2')).toBe('48');
   click('未来 3 天');
   await screen.findByLabelText('待办类型');
   click('未来 7 天');
   fireEvent.change(await screen.findByLabelText('待办类型'), { target: { value: 'Exam' } });
   await waitFor(() => expect(agenda.mock.calls.map(([days, type]) => [days, type]))
     .toEqual([[1, ''], [3, ''], [7, ''], [7, 'Exam']]));
+});
+
+it('首页真实日程保留课程详情和待办状态入口', async () => {
+  const todo: TodoResponse = {
+    id: 'todo-1', type: 'Assignment', scope: 'Personal', title: '课程报告',
+    description: null, startTime: null, endTime: null, dueTime: '2026-12-18T15:59:00Z',
+    location: null, priority: 'High', status: 'Completed', sourceType: 'Manual',
+    sourceUrl: null, lastVerifiedAt: null, courseOfferingId: 'course-1',
+    courseName: '软件工程', isSubscribed: false, updatedAt: '2026-12-18T00:00:00Z',
+  };
+  vi.spyOn(homeApi, 'agenda').mockResolvedValue({
+    dayCount: 1, from: '2026-12-18', to: '2026-12-18', missingCalendars: [],
+    days: [{ date: '2026-12-18', dayOfWeek: 5, courses: [{
+      courseId: 'course-1', scheduleId: 'schedule-1', courseName: '软件工程',
+      teacher: '教师', classroom: 'A101', startPeriod: 1, endPeriod: 2,
+      week: 14, startTime: '2026-12-18T00:00:00Z', endTime: '2026-12-18T01:35:00Z',
+    }], todos: [todo] }],
+  });
+  mount(<HomePage />);
+  expect((await screen.findByRole('link', { name: /软件工程.*A101/ })).getAttribute('href')).toBe('/courses/course-1');
+  const todoLink = screen.getByRole('link', { name: /课程报告/ });
+  expect(todoLink.getAttribute('href')).toBe('/todos/todo-1');
+  expect(todoLink.textContent).toContain('已完成');
+  expect(todoLink.textContent).toContain('高优先级');
+  expect(todoLink.textContent).toContain('作业');
 });
 
 it('个人待办只显示本人已确认的课程，关闭关联后提交空键', async () => {

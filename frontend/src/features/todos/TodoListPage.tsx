@@ -51,7 +51,7 @@ export function TodoListPage() {
   return (
     <div className="page">
       <PageHeader
-        title="待办"
+        title="待办事项"
         subtitle="作业、考试、答辩、讲座与自定义事项统一管理。"
         actions={
           <Link className={buttonClass('primary', 'sm')} to="/todos/new">

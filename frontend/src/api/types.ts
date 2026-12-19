@@ -220,6 +220,7 @@ export interface ReminderRuleItem {
 
 export interface CreateCoursePayload {
   schedules: WeekScheduleInput[];
+  firstWeekMonday?: string | null;
   name: string;
   code?: string | null;
   teacher?: string | null;

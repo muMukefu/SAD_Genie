@@ -47,7 +47,7 @@
 }
 
 .hero {
-  background: linear-gradient(135deg, #4f46e5, #7c3aed 70%);
+  background: var(--color-primary);
   color: #fff;
   border-radius: var(--radius-lg);
   padding: var(--space-5);

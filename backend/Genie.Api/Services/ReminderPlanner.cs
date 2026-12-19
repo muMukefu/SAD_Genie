@@ -66,9 +66,15 @@ public class ReminderPlanner : IReminderPlanner
             if (!ReminderPolicy.IsEnabled(user, plan.Channel)) continue;
             var scheduledTime = anchor.Value.AddMinutes(-plan.OffsetMinutes);
             if (plan.RespectQuietHours && quietHours is not null)
-                scheduledTime = ShiftOutOfQuietHours(scheduledTime, quietHours);
+            {
+                var shifted = ShiftOutOfQuietHours(scheduledTime, quietHours);
+                scheduledTime = campusEvent.DueTime is { } deadline && shifted >= deadline
+                    ? BeforeQuietHours(scheduledTime, quietHours)
+                    : shifted;
+            }
 
-            if (scheduledTime <= DateTimeOffset.UtcNow)
+            if (scheduledTime <= DateTimeOffset.UtcNow ||
+                (campusEvent.DueTime is { } due && scheduledTime >= due))
                 continue;
 
             // 免打扰顺延后不同提前量可能落到同一时刻，内存去重避免唯一索引冲突。
@@ -188,6 +194,20 @@ public class ReminderPlanner : IReminderPlanner
             windowEnd = windowEnd.AddDays(1);
 
         return windowEnd;
+    }
+
+    // 顺延会越过截止时间时，尝试在这次免打扰开始前一分钟提醒。
+    // 若该时刻已过去，调用方会跳过，避免生成截止后的提醒。
+    private static DateTimeOffset BeforeQuietHours(DateTimeOffset scheduledTime, QuietHours quietHours)
+    {
+        var offset = TimeSpan.FromMinutes(quietHours.TimezoneOffsetMinutes);
+        var local = scheduledTime.ToOffset(offset);
+        var start = new DateTimeOffset(local.Year, local.Month, local.Day,
+            quietHours.StartMinute / 60, quietHours.StartMinute % 60, 0, offset);
+        if (quietHours.StartMinute > quietHours.EndMinute &&
+            local.Hour * 60 + local.Minute < quietHours.EndMinute)
+            start = start.AddDays(-1);
+        return start.AddMinutes(-1);
     }
 
     private static IReadOnlyList<int> DefaultOffsets(TodoType type) => type switch

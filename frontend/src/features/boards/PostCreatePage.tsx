@@ -139,9 +139,9 @@ export function PostCreatePage() {
         </FormField>
 
         <FormField
-          label="教学周"
+          label="帖子相关教学周（选填）"
           htmlFor="post-week"
-          hint="选填，1–30。没有可信周次时留空，不做自动填充。"
+          hint="标记帖子涉及本学期的第几周，方便同学了解讨论背景。"
           error={localErrors.teachingWeek ?? fieldError(error, 'teachingWeek')}
         >
           <TextInput

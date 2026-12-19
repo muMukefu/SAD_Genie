@@ -72,6 +72,30 @@ public class CourseTests
     }
 
     [Fact]
+    public async Task Create_WithManualFirstWeek_SetsUserTermCalendar()
+    {
+        var (db, courses, user) = await SetupAsync();
+        var request = NewCourseRequest();
+        request.FirstWeekMonday = new DateOnly(2026, 9, 14);
+
+        await courses.CreateAsync(user.Id, request, CancellationToken.None);
+
+        var calendar = Assert.Single(await db.TermCalendars.Where(t => t.UserId == user.Id).ToListAsync());
+        Assert.Equal(new DateOnly(2026, 9, 14), calendar.FirstWeekMonday);
+        Assert.NotNull(await courses.GetTermCalendarAsync(user.Id, "2026-2027", "1", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Create_RejectsNonMondayFirstWeek()
+    {
+        var (_, courses, user) = await SetupAsync();
+        var request = NewCourseRequest();
+        request.FirstWeekMonday = new DateOnly(2026, 9, 15);
+
+        await Assert.ThrowsAsync<DomainException>(() => courses.CreateAsync(user.Id, request, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Create_WithoutSchedules_Throws()
     {
         var (_, courses, user) = await SetupAsync();

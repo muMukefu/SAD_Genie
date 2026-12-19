@@ -235,8 +235,9 @@ public class ReminderService : IReminderService
             if (request.FirstWeekMonday is DateOnly anchor && !string.IsNullOrWhiteSpace(user.ReminderAcademicYear)
                 && !string.IsNullOrWhiteSpace(user.ReminderSemester))
             {
-                var term = await _db.TermCalendars.SingleOrDefaultAsync(t => t.UserId == userId &&
-                    t.AcademicYear == user.ReminderAcademicYear && t.Semester == user.ReminderSemester, cancellationToken);
+                var term = (await _db.TermCalendars.Where(t => t.UserId == userId &&
+                    t.AcademicYear == user.ReminderAcademicYear).ToListAsync(cancellationToken))
+                    .FirstOrDefault(t => SemesterNormalizer.Same(t.Semester, user.ReminderSemester));
                 if (term == null)
                     term = _db.TermCalendars.Add(new TermCalendar { UserId = userId,
                         AcademicYear = user.ReminderAcademicYear, Semester = user.ReminderSemester }).Entity;
