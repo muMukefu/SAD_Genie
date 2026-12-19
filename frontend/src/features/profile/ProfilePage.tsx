@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
-import { EmptyState, ErrorState, LoadingState } from '../../shared/components/States';
+import { ErrorState, LoadingState } from '../../shared/components/States';
 import { ZoneBadge } from '../../shared/components/Badges';
 import { LikeButton } from '../boards/LikeButton';
 import { FavoriteButton } from '../boards/FavoriteButton';
@@ -50,7 +50,11 @@ export function ProfilePage() {
         <div role="tabpanel" className={styles.activityBody}>
           {posts.isPending && <LoadingState label={`正在加载${tab === 'likes' ? '点赞' : '收藏'}…`} />}
           {posts.isError && <ErrorState error={posts.error} onRetry={() => void posts.refetch()} />}
-          {posts.isSuccess && posts.data.total === 0 && <EmptyState title={tab === 'likes' ? '还没有点赞的帖子' : '还没有收藏的帖子'} description="在校园论坛发现感兴趣的内容后，可以在这里回看。" />}
+          {posts.isSuccess && posts.data.total === 0 && <div className={styles.emptyActivity}>
+            <img src="/illustrations/empty-star-gray.png" alt="" width="160" height="160" />
+            <h2>{tab === 'likes' ? '还没有点赞的帖子' : '还没有收藏的帖子'}</h2>
+            <p>去校园论坛看看，遇到喜欢的内容就能在这里找到。</p>
+          </div>}
           {posts.data && posts.data.items.length > 0 && <div className={styles.postGrid}>{posts.data.items.map(post =>
             <article key={post.id} className={styles.postCard}>
               <div className="row-between"><ZoneBadge zone={post.zone} /></div>
