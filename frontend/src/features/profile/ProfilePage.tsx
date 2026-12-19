@@ -61,10 +61,6 @@ export function ProfilePage() {
           <Link className={styles.linkRow} to="/me/favorites">
             <span>我的收藏</span><span className={styles.linkHint}>收藏的论坛帖子 →</span>
           </Link>
-          <Link className={styles.linkRow} to="/genie">
-            <span>Genie 查询</span>
-            <span className={styles.linkHint}>事实检索与概念建议 →</span>
-          </Link>
         </div>
       </section>
 
