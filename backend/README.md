@@ -42,6 +42,10 @@
 - 拒答时记录实际置信度（QueryLog.Confidence），用于阈值校准；
 - 板块内容属于未确认来源，响应 `hasUnverifiedSource=true` 提示。
 
+## 开发环境本机配置
+
+首次拉取此变更前，请将已有的 appsettings.Development.json 备份到仓库外。仓库中的同名文件只保存共享默认值，切勿填写真实密钥。将备份放在 backend/Genie.Api/appsettings.Development.local.json，或复制共享文件为该文件并填写自己的配置。Development 环境会加载本机覆盖值，环境变量优先。本机文件不随项目发布。
+
 ## Genie 直接问答使用 DeepSeek Flash
 
 项目临时使用限制仅适用于此后端的 DeepSeek 直接问答。北京时间 2027-01-21 00:00 起停止新调用。应用迁移 `DeepSeekProjectBudget` 后，同一数据库内的所有用户共享累计 10 元预估预算。请求前按输入 UTF-8 字节数加消息余量、最大输出预留，收到 usage 后按输入 2 元、输出 8 元每百万 tokens 保守结算。无用量返回则保留预留额。费率参考 [DeepSeek 官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。预算不足或到期时走本地路径。
@@ -92,7 +96,7 @@
 
 千问方案使用 `Genie:Model:Provider=DashScope`、`AuthMode=Bearer`、`ChatDeployment=qwen3.8-flash` 和 `EmbeddingDeployment=text-embedding-v4`。千问 AI 平台按量计费的 `BaseUrl` 为 `https://maas.qianwenaiapi.com/compatible-mode/v1`。如果使用阿里云百炼工作空间，填其 OpenAI 兼容根地址（北京地域示例 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`）。`ApiKey` 使用对应平台和地域的密钥。生成采用非思考 JSON 模式，向量请求每批最多 10 条。 [千问聊天配置](https://platform.qianwenai.com/docs/developer-guides/clients-and-developer-tools/chatbox) · [千问向量接口](https://platform.qianwenai.com/docs/api-reference/text-embedding/openai-embedding)
 
-配置可通过上表的环境变量提供，也可写入已被 Git 忽略的 `backend/Genie.Api/appsettings.Development.json`。`ConnectionStrings:GenieVector` 填已执行初始化 SQL 的 PostgreSQL 数据库连接串。从仓库根目录运行以下命令。
+配置可通过上表的环境变量提供，也可写入已被 Git 忽略的 `backend/Genie.Api/appsettings.Development.local.json`。`ConnectionStrings:GenieVector` 填已执行初始化 SQL 的 PostgreSQL 数据库连接串。从仓库根目录运行以下命令。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1 -CheckConfiguration

@@ -49,6 +49,8 @@ pnpm-debug.log*
 *.db-shm
 *.db-wal
 appsettings.Development.json
+!backend/Genie.Api/appsettings.Development.json
+appsettings.Development.local.json
 .keys/
 
 # =========================

@@ -17,6 +17,18 @@ using Hangfire;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Environment.IsDevelopment())
+{
+    // 本机配置覆盖共享默认值，仍允许环境变量和命令行覆盖。
+    var sources = builder.Configuration.Sources;
+    var defaults = sources.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationSource>()
+        .First(s => s.Path == "appsettings.Development.json");
+    sources.Insert(sources.IndexOf(defaults) + 1, new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+    {
+        Path = "appsettings.Development.local.json", Optional = true, ReloadOnChange = true,
+        FileProvider = builder.Environment.ContentRootFileProvider
+    });
+}
 builder.Services.AddHttpContextAccessor();
 
 // Windows 非管理员环境下默认 EventLog Provider 可能导致请求失败，统一使用控制台/调试日志。
@@ -204,7 +216,7 @@ if (app.Environment.IsDevelopment())
     sp.GetRequiredService<GenieDbContext>().Database.Migrate();
 
     // C11：开发环境按配置白名单种 / 提升管理员（幂等，仅 Development；生产不种）。
-    // 真实口令放在 appsettings.Development.json（已 gitignore），仓库内 appsettings.json 只留空 schema。
+    // 真实口令放在 appsettings.Development.local.json 或环境变量中。
     var adminEmails = builder.Configuration.GetSection("Admin:Emails").Get<string[]>() ?? Array.Empty<string>();
     if (adminEmails.Length > 0)
     {
