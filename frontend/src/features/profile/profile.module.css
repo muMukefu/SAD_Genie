@@ -84,18 +84,18 @@
 .savedRow { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--color-line); color: var(--color-text); font-weight: 600; text-decoration: none; }
 .savedRow span:last-child { margin-left: auto; color: var(--color-muted); }
 .savedRow:hover { background: var(--color-primary-weak); text-decoration: none; }
-.logoutButton { align-self: flex-start; }
 .settingsPage { max-width: 760px; }
+.settingsFooter { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--color-line); }
 .activity { display: grid; gap: 22px; min-height: 260px; }
 .tabs { display: flex; align-items: stretch; gap: 30px; border-bottom: 1px solid var(--color-line); }
 .tabs button { min-width: 120px; padding: 14px 10px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--color-muted); font: inherit; font-weight: 600; cursor: pointer; }
 .tabs button.tabActive { border-bottom-color: var(--color-primary); color: var(--color-primary-strong); }
 .tabs button:hover { color: var(--color-primary-strong); }
 .activityBody { min-height: 180px; }
-.emptyActivity { min-height: clamp(320px, 43vh, 470px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
-.emptyArtwork { position: relative; width: 210px; height: 170px; display: grid; place-items: center; }
-.emptyArtwork::before { content: ''; position: absolute; width: 188px; height: 140px; border-radius: 50%; background: #f6f8fb; }
-.emptyArtwork img { position: relative; width: 160px; height: 160px; object-fit: contain; }
+.emptyActivity { min-height: clamp(240px, 31vh, 310px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+.emptyArtwork { position: relative; width: 168px; height: 136px; display: grid; place-items: center; }
+.emptyArtwork::before { content: ''; position: absolute; width: 150px; height: 112px; border-radius: 50%; background: #f6f8fb; }
+.emptyArtwork img { position: relative; width: 132px; height: 132px; object-fit: contain; }
 .emptyActivity h2 { margin: 0; font-size: 20px; color: var(--color-text); }
 .emptyActivity p { margin: 0; color: var(--color-muted); font-size: 14px; }
 .postGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }

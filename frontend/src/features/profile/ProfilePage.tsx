@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
@@ -7,12 +7,10 @@ import { ZoneBadge } from '../../shared/components/Badges';
 import { LikeButton } from '../boards/LikeButton';
 import { FavoriteButton } from '../boards/FavoriteButton';
 import { useSession } from '../../app/session/SessionContext';
-import { Button } from '../../shared/components/Button';
 import styles from './profile.module.css';
 
 export function ProfilePage() {
-  const { session, signOut } = useSession();
-  const navigate = useNavigate();
+  const { session } = useSession();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'favorites' ? 'favorites' : 'likes';
   const requestedPage = Number(params.get('page') ?? 1);
@@ -20,11 +18,6 @@ export function ProfilePage() {
   const posts = useQuery({ queryKey: ['profilePosts', tab, page], queryFn: ({ signal }) =>
     tab === 'likes' ? boardsApi.liked(page, signal) : boardsApi.favorites(page, signal) });
   const pageCount = Math.max(1, Math.ceil((posts.data?.total ?? 0) / 10));
-
-  function handleLogout() {
-    signOut();
-    navigate('/login', { replace: true });
-  }
 
   return (
     <div className={`page ${styles.profilePage}`}>
@@ -71,7 +64,6 @@ export function ProfilePage() {
       </section>
 
       {session?.role === 'Admin' && <section className={styles.adminSection}><h2 className="section-title">管理功能</h2><Link className={styles.settingRow} to="/admin/reviews"><span><strong>AI 回答复核</strong><small>查看并处理待复核回答</small></span><span aria-hidden="true">→</span></Link></section>}
-      <Button className={styles.logoutButton} variant="dangerGhost" size="sm" onClick={handleLogout}>退出登录</Button>
     </div>
   );
 }
