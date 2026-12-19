@@ -38,5 +38,8 @@ public class CourseSchedule
     [MaxLength(100)]
     public string? Classroom { get; set; }
 
+    // 仅适用于本排课的生效周。旧记录没有分周教师时沿用课程默认信息。
+    public string? Teacher { get; set; }
+
     public Enrollment Enrollment { get; set; } = null!;
 }

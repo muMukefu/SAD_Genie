@@ -98,7 +98,7 @@ public class HomeService : IHomeService
                 schedule.CustomWeeks,
                 schedule.Classroom,
                 CourseName = schedule.Enrollment.DisplayName ?? schedule.Enrollment.CourseOffering.Name,
-                Teacher = schedule.Enrollment.TeacherNote ?? schedule.Enrollment.CourseOffering.Teacher,
+                Teacher = schedule.Teacher ?? schedule.Enrollment.TeacherNote ?? schedule.Enrollment.CourseOffering.Teacher,
                 AcademicYear = schedule.Enrollment.CourseOffering.AcademicYear,
                 Semester = schedule.Enrollment.CourseOffering.Semester
             })

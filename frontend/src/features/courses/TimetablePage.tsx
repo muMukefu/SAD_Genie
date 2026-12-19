@@ -84,12 +84,20 @@ export function TimetablePage() {
   const courses = useMemo(() => coursesQuery.data?.filter(c => c.status === 'Confirmed') ?? [], [coursesQuery.data]);
   const terms = useMemo(() => buildTermOptions(courses), [courses]);
   const [selectedTerm, setSelectedTerm] = useState('');
-  const [week, setWeek] = useState(1);
+  const [chosenWeek, setWeek] = useState<number | null>(null);
+  const [openedAt] = useState(() => Date.now());
+  const term = terms.find((item) => item.key === selectedTerm);
+  const calendar = useQuery({
+    queryKey: ['courses', 'calendar', term?.academicYear, term?.semester],
+    queryFn: ({ signal }) => coursesApi.termCalendar(term!.academicYear, term!.semester, signal),
+    enabled: Boolean(term),
+    retry: false,
+  });
 
   useEffect(() => {
     if (terms.length > 0 && !terms.some((term) => term.key === selectedTerm)) {
       setSelectedTerm(terms[0].key);
-      setWeek(1);
+      setWeek(null);
     }
   }, [terms, selectedTerm]);
 
@@ -123,9 +131,12 @@ export function TimetablePage() {
     return Math.min(30, max);
   }, [schedules]);
 
-  useEffect(() => {
-    if (week > maxWeek) setWeek(maxWeek);
-  }, [maxWeek, week]);
+  // 与首页日程采用相同的北京时间。手动选周优先，缺少校历时仍可从第 1 周浏览。
+  const start = Date.parse(`${calendar.data?.firstWeekMonday}T00:00:00+08:00`);
+  const currentWeek = Math.floor((openedAt - start) / (7 * 86400000)) + 1;
+  const week = chosenWeek === null
+    ? (currentWeek >= 1 && currentWeek <= maxWeek ? currentWeek : 1)
+    : Math.min(chosenWeek, maxWeek);
 
   const lessonsByDay = useMemo(() => {
     const base = new Map<number, { key: string; course: CourseResponse; schedule: CourseScheduleResponse }[]>();
@@ -194,7 +205,7 @@ export function TimetablePage() {
               value={selectedTerm}
               onChange={(event) => {
                 setSelectedTerm(event.target.value);
-                setWeek(1);
+                setWeek(null);
               }}
               style={{ width: 220 }}
             >
@@ -206,14 +217,14 @@ export function TimetablePage() {
             </Select>
 
             <div className="row">
-              <Button variant="secondary" size="sm" onClick={() => setWeek((value) => Math.max(1, value - 1))} aria-label="上一周">
+              <Button variant="secondary" size="sm" onClick={() => setWeek(Math.max(1, week - 1))} aria-label="上一周">
                 ‹
               </Button>
               <span className="small strong">第 {week} 周</span>
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setWeek((value) => Math.min(maxWeek, value + 1))}
+                onClick={() => setWeek(Math.min(maxWeek, week + 1))}
                 aria-label="下一周"
               >
                 ›
@@ -290,11 +301,14 @@ export function TimetablePage() {
                       const top = (lesson.schedule.startPeriod - 1) * ROW_HEIGHT + 2;
                       const height = (lesson.schedule.endPeriod - lesson.schedule.startPeriod + 1) * ROW_HEIGHT - 4;
                       const width = 100 / lesson.laneCount;
+                      const teacher = lesson.schedule.teacher || lesson.course.teacher;
+                      const compact = lesson.schedule.startPeriod === lesson.schedule.endPeriod;
+                      const room = lesson.schedule.classroom ?? '教室待定';
                       return (
                         <Link
                           key={lesson.key}
                           to={`/courses/${lesson.course.id}`}
-                          className={styles.lessonBlock}
+                          className={compact ? `${styles.lessonBlock} ${styles.compactLesson}` : styles.lessonBlock}
                           style={{
                             top,
                             height,
@@ -304,13 +318,14 @@ export function TimetablePage() {
                           title={`${lesson.course.name} · ${formatPeriodLabel(
                             lesson.schedule.startPeriod,
                             lesson.schedule.endPeriod,
-                          )} · ${formatPeriodTime(lesson.schedule.startPeriod, lesson.schedule.endPeriod)}`}
+                          )} · ${formatPeriodTime(lesson.schedule.startPeriod, lesson.schedule.endPeriod)} · ${room}${teacher ? ` · ${teacher}` : ''}`}
                         >
                           <span className={styles.lessonName}>{lesson.course.name}</span>
-                          <span className={styles.lessonMeta}>
+                          {teacher && <span className={styles.lessonMeta}>{teacher}</span>}
+                          {!compact && <span className={styles.lessonMeta}>
                             {formatPeriodLabel(lesson.schedule.startPeriod, lesson.schedule.endPeriod)}
-                          </span>
-                          <span className={styles.lessonMeta}>{lesson.schedule.classroom ?? '教室待定'}</span>
+                          </span>}
+                          <span className={styles.lessonMeta}>{room}</span>
                         </Link>
                       );
                     })}

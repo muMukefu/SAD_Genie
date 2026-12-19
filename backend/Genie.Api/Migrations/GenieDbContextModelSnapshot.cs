@@ -272,6 +272,9 @@ namespace Genie.Api.Migrations
                     b.Property<int>("StartWeek")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Teacher")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("WeekPattern")
                         .HasColumnType("INTEGER");
 
@@ -581,6 +584,9 @@ namespace Genie.Api.Migrations
 
                     b.Property<int>("StartPeriod")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Teacher")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("Week")
                         .HasColumnType("INTEGER");

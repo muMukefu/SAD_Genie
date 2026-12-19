@@ -22,6 +22,7 @@ interface FormState {
   weekPattern: WeekPattern;
   customWeeks: string;
   classroom: string;
+  teacher: string;
 }
 
 const initialState: FormState = {
@@ -33,6 +34,7 @@ const initialState: FormState = {
   weekPattern: 'Every',
   customWeeks: '',
   classroom: '',
+  teacher: '',
 };
 
 const WEEK_PATTERNS = ['Every', 'Odd', 'Even', 'Custom'] as const;
@@ -40,7 +42,7 @@ const WEEK_PATTERNS = ['Every', 'Odd', 'Even', 'Custom'] as const;
 export function ScheduleFormDialog({ initial, courseName, onSave, onClose }: ScheduleFormDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState<FormState>(() => initial ? {
-    ...initial, classroom: initial.classroom ?? '', customWeeks: initial.customWeeks ?? '',
+    ...initial, classroom: initial.classroom ?? '', customWeeks: initial.customWeeks ?? '', teacher: initial.teacher ?? '',
   } : initialState);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -88,6 +90,7 @@ export function ScheduleFormDialog({ initial, courseName, onSave, onClose }: Sch
         weekPattern: form.weekPattern,
         customWeeks: form.weekPattern === 'Custom' ? parseCustomWeeks(form.customWeeks).join(',') : null,
         classroom: form.classroom.trim() || null,
+        teacher: form.teacher.trim() || null,
       };
       await onSave(schedule);
       onClose();
@@ -192,6 +195,11 @@ export function ScheduleFormDialog({ initial, courseName, onSave, onClose }: Sch
             />
           </FormField>
         ) : null}
+
+        <FormField label="本段任课教师" htmlFor="sched-teacher" hint="留空沿用课程教师。不同周由不同老师授课时，请分段添加排课。">
+          <TextInput id="sched-teacher" value={form.teacher}
+            onChange={(event) => set('teacher', event.target.value)} placeholder="选填，多位教师用顿号分隔" />
+        </FormField>
 
         <FormField label="教室" htmlFor="sched-room">
           <TextInput

@@ -7,6 +7,7 @@ import { coursesApi } from '../../api/courses';
 import { homeApi } from '../../api/home';
 import { CourseCreatePage } from './CourseCreatePage';
 import { CourseListPage } from './CourseListPage';
+import { TimetablePage } from './TimetablePage';
 import { TodoForm } from '../todos/TodoForm';
 import { HomePage } from '../home/HomePage';
 import { SessionProvider } from '../../app/session/SessionContext';
@@ -35,6 +36,7 @@ it('建课必须有排课，拒绝重复时段，提交含所有排课的单个�
   fireEvent.change(await screen.findByLabelText('第一教学周周一'), { target: { value: '2026-09-14' } });
   expect(screen.getByText('创建课程').hasAttribute('disabled')).toBe(true);
   click('＋ 添加排课');
+  fireEvent.change(screen.getByLabelText('本段任课教师'), { target: { value: ' 郭玉臣 ' } });
   click('保存排课');
   await screen.findByText('移除');
   click('＋ 添加排课');
@@ -47,7 +49,33 @@ it('建课必须有排课，拒绝重复时段，提交含所有排课的单个�
   await screen.findByText('测试结束');
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0][0].schedules.map((s) => s.dayOfWeek)).toEqual([1, 3]);
+  expect(create.mock.calls[0][0].schedules.map((s) => s.teacher)).toEqual(['郭玉臣', null]);
   expect(create.mock.calls[0][0].firstWeekMonday).toBe('2026-09-14');
+});
+
+it('周课表默认打开北京时间当前周，换周显示对应老师并跳过停课周', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T00:10:00+08:00'));
+  vi.spyOn(coursesApi, 'list').mockResolvedValue([{
+    id: 'c1', name: '嵌入式系统', code: '101099', teacher: '郭玉臣, 吴坚',
+    academicYear: '2026-2027', semester: '1', boardId: 'b1', status: 'Confirmed',
+  }]);
+  vi.spyOn(coursesApi, 'termCalendar').mockResolvedValue({
+    academicYear: '2026-2027', semester: '1', firstWeekMonday: '2026-09-14',
+  });
+  const slot = { dayOfWeek: 5, startPeriod: 3, endPeriod: 4, classroom: '智信馆319' };
+  vi.spyOn(coursesApi, 'schedule').mockResolvedValue([
+    { ...slot, id: 's1', startWeek: 1, endWeek: 8, weekPattern: 'Custom', customWeeks: '1,4,5,6,7,8', teacher: '郭玉臣' },
+    { ...slot, id: 's2', startWeek: 9, endWeek: 15, weekPattern: 'Every', customWeeks: null, teacher: '吴坚' },
+  ]);
+  mount(<TimetablePage />);
+  const lesson = () => screen.getByRole('link', { name: /嵌入式系统/ });
+  await screen.findByText('吴坚');
+  expect(lesson().textContent).not.toContain('郭玉臣');
+  click('上一周');
+  expect(lesson().textContent).toContain('郭玉臣');
+  expect(lesson().textContent).not.toContain('吴坚');
+  fireEvent.change(screen.getByLabelText('选周'), { target: { value: '2' } });
+  expect(screen.queryByRole('link', { name: /嵌入式系统/ })).toBeNull();
 });
 
 it('筛选后清空选择，批量退课仅提交当前选中的课程', async () => {
@@ -113,7 +141,7 @@ it('首页真实日程保留课程详情和待办状态入口', async () => {
     }], todos: [todo] }],
   });
   mount(<HomePage />);
-  expect((await screen.findByRole('link', { name: /软件工程.*A101/ })).getAttribute('href')).toBe('/courses/course-1');
+  expect((await screen.findByRole('link', { name: /软件工程.*A101.*教师/ })).getAttribute('href')).toBe('/courses/course-1');
   const todoLink = screen.getByRole('link', { name: /课程报告/ });
   expect(todoLink.getAttribute('href')).toBe('/todos/todo-1');
   expect(todoLink.textContent).toContain('已完成');

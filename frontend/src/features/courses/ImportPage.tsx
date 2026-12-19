@@ -624,7 +624,8 @@ export function ImportPage() {
                   onChange={e => patchDraft(course.key, {code:e.target.value})} />
               </FormField>
               {course.schedules.map(s => <p key={s.key}>{scheduleSummary(s)} ·
-                {s.customWeeks || `${s.startWeek}–${s.endWeek}`} 周 · {WEEK_PATTERN_LABELS[s.weekPattern]} · {s.classroom || '教室未提供'}</p>)}
+                {s.customWeeks || `${s.startWeek}–${s.endWeek}`} 周 · {WEEK_PATTERN_LABELS[s.weekPattern]} · {s.classroom || '教室未提供'}
+                {s.teacher && ` · ${s.teacher}`}</p>)}
               {course.conflicts.map(c => <p key={c} className={styles.conflicts}>{c}</p>)}
             </article>
           ))}

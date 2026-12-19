@@ -165,11 +165,28 @@
 .lessonName {
   font-weight: 650;
   color: inherit;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .lessonMeta {
   font-size: 11px;
   opacity: 0.85;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.compactLesson {
+  padding: 4px 6px;
+  line-height: 1.25;
+  gap: 1px;
+}
+
+.compactLesson .lessonName {
+  -webkit-line-clamp: 1;
 }
 
 .weekToolbar {

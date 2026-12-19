@@ -14,4 +14,5 @@ public record CourseScheduleResponse(
     int EndWeek,
     WeekPattern WeekPattern,
     string? CustomWeeks,
-    string? Classroom);
+    string? Classroom,
+    string? Teacher = null);
