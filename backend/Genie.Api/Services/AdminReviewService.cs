@@ -1,6 +1,7 @@
 using Genie.Api.Data;
 using Genie.Api.DTOs.Admin;
 using Genie.Api.Enums;
+using Genie.Api.Services.Genie;
 using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Services;
@@ -94,8 +95,9 @@ public class AdminReviewService : IAdminReviewService
 
     public async Task<bool> PassAsync(Guid requesterId, Guid commentId, CancellationToken cancellationToken)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
         await EnsureAdminAsync(requesterId, cancellationToken);
-        var answer = await _db.Comments
+        var answer = await _db.Comments.Include(c => c.Post)
             .FirstOrDefaultAsync(comment => comment.Id == commentId
                 && comment.IsAIAnswer
                 && !comment.IsGenieGuidance
@@ -105,14 +107,24 @@ public class AdminReviewService : IAdminReviewService
 
         answer.ReviewStatus = ReviewStatus.Passed;
         answer.IsHidden = false;
+        var guidance = await _db.Comments.FirstOrDefaultAsync(c => c.PostId == answer.PostId && c.IsGenieGuidance &&
+            c.Content == GenieCommentFeedbackService.HiddenNotice, cancellationToken);
+        if (guidance != null)
+        {
+            _db.Comments.Remove(guidance);
+            answer.Post.ReplyCount = Math.Max(0, answer.Post.ReplyCount - 1);
+        }
+        ModerationService.Log(_db, requesterId, "通过 AI 回答", commentId, answer.Post.Title);
         await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
         return true;
     }
 
     public async Task<bool> RejectAsync(Guid requesterId, Guid commentId, CancellationToken cancellationToken)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
         await EnsureAdminAsync(requesterId, cancellationToken);
-        var answer = await _db.Comments
+        var answer = await _db.Comments.Include(c => c.Post)
             .FirstOrDefaultAsync(comment => comment.Id == commentId
                 && comment.IsAIAnswer
                 && !comment.IsGenieGuidance
@@ -123,7 +135,13 @@ public class AdminReviewService : IAdminReviewService
         // 软删除：保留行数据作为负样本，仅标记驳回并隐藏（design §2.4 BR10）。
         answer.ReviewStatus = ReviewStatus.Rejected;
         answer.IsHidden = true;
+        var guidance = await _db.Comments.FirstOrDefaultAsync(c => c.PostId == answer.PostId && c.IsGenieGuidance &&
+            c.Content == GenieCommentFeedbackService.HiddenNotice, cancellationToken);
+        if (guidance != null)
+            guidance.Content = "这条 Genie 回答未通过复核。请同学或助教协助解答原帖。";
+        ModerationService.Log(_db, requesterId, "驳回 AI 回答", commentId, answer.Post.Title);
         await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
         return true;
     }
 }

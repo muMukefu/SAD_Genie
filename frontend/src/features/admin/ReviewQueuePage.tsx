@@ -4,7 +4,6 @@ import { adminApi, type ReviewItem } from '../../api/admin';
 import { ApiError } from '../../api/client';
 import { Button } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
-import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../shared/components/States';
 import { formatDateTime } from '../../shared/lib/datetime';
 import styles from './reviews.module.css';
@@ -42,6 +41,7 @@ export function ReviewQueuePage() {
         setNotice(decision === 'pass' ? '已通过，回答已恢复显示。' : '已驳回，回答将保持隐藏。');
       }
       void client.invalidateQueries({ queryKey: ['post', item.postId] });
+      void client.invalidateQueries({ queryKey: ['management'] });
       await client.invalidateQueries({ queryKey: ['reviewQueue'] });
     },
   });
@@ -50,18 +50,8 @@ export function ReviewQueuePage() {
   const pending = page <= lastPage ? data : undefined;
 
   return (
-    <div className="page">
-      <PageHeader
-        title="AI 回答复核"
-        backTo="/me"
-        backLabel="我的"
-        subtitle={pending ? `待复核 ${pending.total} 条` : undefined}
-        actions={
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void queue.refetch()}>
-            刷新
-          </Button>
-        }
-      />
+    <div className="stack">
+      <p className="muted">待复核 {pending?.total ?? '…'} 条 · 按回答时间从早到晚排列</p>
       {notice && <p className={`card card-tight ${styles.notice}`} role="status">{notice}</p>}
       {queue.isError ? (
         <ErrorState error={queue.error} onRetry={() => void queue.refetch()} />
@@ -73,7 +63,7 @@ export function ReviewQueuePage() {
         pending.items.map((item) => (
           <article key={item.commentId} className={`card stack ${styles.review}`}>
             <div className="row-between small">
-              <span className="muted">{item.courseName}</span>
+              <span className="muted">{item.courseName} · {item.isHidden ? '已隐藏' : '当前可见'} · 置信度 {item.confidence == null ? '未知' : Math.round(item.confidence * 100) + '%'}</span>
               <span className={styles.feedback}>负反馈 {item.negativeCount} 次</span>
             </div>
             <h2 className="section-title">{item.postTitle}</h2>

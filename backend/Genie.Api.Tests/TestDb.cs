@@ -32,6 +32,17 @@ public static class TestDb
         return user;
     }
 
+    // 在历史迁移节点插入旧版用户，不能依赖包含新字段的当前 EF 模型。
+    public static async Task<User> CreateLegacyUserAsync(GenieDbContext db, string email)
+    {
+        var user = new User { Id = Guid.NewGuid(), Email = email, Nickname = email.Split('@')[0] };
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO Users (Id, Email, PasswordHash, Nickname, EmailConfirmed, IdentityStatus, AIDisabled, CreatedAt, UpdatedAt)
+            VALUES ({user.Id}, {email}, 'test-hash', {user.Nickname}, 0, 0, 0, {user.CreatedAt}, {user.UpdatedAt})
+            """);
+        return user;
+    }
+
     /// <summary>
     /// 创建共享课程（含板块），并把 userId 加入为活跃选课学生。
     /// </summary>

@@ -48,6 +48,8 @@ public class User
     /// 角色（C11）。默认学生；管理员由启动引导从配置白名单提升，不开放注册。
     /// </summary>
     public UserRole Role { get; set; } = UserRole.Student;
+    public bool IsMuted { get; set; }
+    public string? MuteReason { get; set; }
 
     /// <summary>
     /// 是否关闭 AI 兜底（NFR-AI4）

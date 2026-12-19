@@ -58,13 +58,14 @@ public class PublicForumTests
         await connection.OpenAsync();
         await using var db = new GenieDbContext(new DbContextOptionsBuilder<GenieDbContext>().UseSqlite(connection).Options);
         await db.GetService<IMigrator>().MigrateAsync("20261215104841_PersonalSchedules");
-        var user = await TestDb.CreateUserAsync(db, "user@example.com");
-        var other = await TestDb.CreateUserAsync(db, "other@example.com");
+        var user = await TestDb.CreateLegacyUserAsync(db, "user@example.com");
+        var other = await TestDb.CreateLegacyUserAsync(db, "other@example.com");
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库");
         var service = new BoardService(db);
-        var old = await service.CreatePostAsync(user.Id, course.CourseBoard!.Id,
-            new CreatePostRequest { Title = "数据库事务", Content = "数据库事务" }, default);
-        await service.CreateCommentAsync(user.Id, old.Id, new CreateCommentRequest { Content = "原评论" }, default);
+        var old = new Models.Post { BoardId = course.CourseBoard!.Id, AuthorId = user.Id,
+            Title = "数据库事务", Content = "数据库事务", HasHumanReply = true, ReplyCount = 1 };
+        db.Comments.Add(new Models.Comment { Post = old, AuthorId = user.Id, Content = "原评论" });
+        await db.SaveChangesAsync();
         await db.Database.MigrateAsync();
         db.ChangeTracker.Clear();
         var detail = await service.GetPostAsync(user.Id, old.Id, default);

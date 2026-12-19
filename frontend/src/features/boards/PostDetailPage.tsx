@@ -12,7 +12,7 @@ import { formatDateTime } from '../../shared/lib/datetime';
 import { REVIEW_STATUS_LABELS, ZONE_LABELS } from '../../shared/lib/labels';
 import { LikeButton } from './LikeButton';
 import { FavoriteButton } from './FavoriteButton';
-import { CommentActions, PostDeleteButton } from './PostActions';
+import { CommentActions, PostDeleteButton, ReportButton } from './PostActions';
 import styles from './boards.module.css';
 
 export function PostDetailPage() {
@@ -29,15 +29,6 @@ export function PostDetailPage() {
     queryKey: ['post', postId],
     queryFn: ({ signal }) => boardsApi.post(postId, signal),
     enabled: Boolean(postId),
-  });
-
-  const highlight = useMutation({
-    mutationFn: ({ pinned, featured }: { pinned: boolean; featured: boolean }) =>
-      boardsApi.highlight(postId, pinned, featured),
-    onSuccess: async () => {
-      await Promise.all(['post', 'boardPosts', 'favoritePosts'].map(key =>
-        queryClient.invalidateQueries({ queryKey: [key] })));
-    },
   });
 
   const mutation = useMutation({
@@ -115,17 +106,12 @@ export function PostDetailPage() {
         </div>
         {post.boardId ? <span className="small muted">历史讨论 · 仅原课程成员可见</span> :
           <div className="row">{post.tags?.map(tag => <Link key={tag.id} to={`/boards?courseId=${tag.id}`}>#{tag.name}</Link>)}</div>}
-        {!post.boardId && session?.role === 'Admin' && <div className="row">
-          <Button size="sm" variant="secondary" disabled={highlight.isPending}
-            onClick={() => highlight.mutate({ pinned: !post.isPinned, featured: !!post.isFeatured })}>
-            {post.isPinned ? '取消置顶' : '置顶'}</Button>
-          <Button size="sm" variant="secondary" disabled={highlight.isPending}
-            onClick={() => highlight.mutate({ pinned: !!post.isPinned, featured: !post.isFeatured })}>
-            {post.isFeatured ? '取消精华' : '设为精华'}</Button>
-          {highlight.isError && <InlineError error={highlight.error} />}
-        </div>}
         <p className={styles.postContent}>{post.content}</p>
-        <div className="row"><LikeButton post={post} /><FavoriteButton post={post} /><PostDeleteButton post={post} backTo={backTo} cardRef={postCard} /></div>
+        <div className="row">
+          <LikeButton post={post} /><FavoriteButton post={post} />
+          {session && session.userId !== post.authorId && <ReportButton key={post.id} postId={post.id} />}
+          <PostDeleteButton post={post} backTo={backTo} cardRef={postCard} />
+        </div>
       </article>
 
       <section className="stack">
