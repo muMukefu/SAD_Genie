@@ -5,10 +5,10 @@ import styles from './layout.module.css';
 
 const NAV_ITEMS = [
   { to: '/home', label: '学业工作台', icon: '⌂' },
-  { to: '/genie', label: '问问 Genie', icon: '✦' },
   { to: '/courses', label: '我的课程', icon: '▤' },
   { to: '/courses/timetable', label: '周课表', icon: '▦' },
   { to: '/todos', label: '待办事项', icon: '✓' },
+  { to: '/genie', label: '问问 Genie', icon: '✦' },
   { to: '/boards', label: '校园论坛', icon: '◎' },
   { to: '/me', label: '我的', icon: '◉' },
 ];
