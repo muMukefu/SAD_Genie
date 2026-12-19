@@ -46,6 +46,7 @@ export function HomePage() {
         <div><h1 className="page-title">{greeting}，{session?.nickname || '同学'}</h1><p className="page-subtitle">{today}</p></div>
         <Link className={buttonClass('primary')} to="/todos/new">＋ 新建待办</Link>
       </header>
+      <Link className={styles.assistant} to="/genie"><span className={styles.assistantIcon} aria-hidden="true">✦</span><span><strong>问问 Genie</strong><small>查询课程、作业和校园信息</small></span><span aria-hidden="true">→</span></Link>
       <div className="row-between">
         <div className={styles.ranges} role="group" aria-label="日程范围">
           {([1, 3, 7] as const).map((days) => (
@@ -148,7 +149,6 @@ export function HomePage() {
           </section>
         </div>
       )}
-      <Link className={styles.assistant} to="/genie"><span className={styles.assistantIcon} aria-hidden="true">✦</span><span><strong>问问 Genie</strong><small>查询课程、作业和校园信息</small></span><span aria-hidden="true">→</span></Link>
     </div>
   );
 }
