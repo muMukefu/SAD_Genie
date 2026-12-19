@@ -51,7 +51,7 @@ export function ProfilePage() {
           {posts.isPending && <LoadingState label={`正在加载${tab === 'likes' ? '点赞' : '收藏'}…`} />}
           {posts.isError && <ErrorState error={posts.error} onRetry={() => void posts.refetch()} />}
           {posts.isSuccess && posts.data.total === 0 && <div className={styles.emptyActivity}>
-            <img src="/illustrations/empty-star-gray.png" alt="" width="160" height="160" />
+            <div className={styles.emptyArtwork}><img src="/illustrations/empty-star-soft.png" alt="" width="160" height="160" /></div>
             <h2>{tab === 'likes' ? '还没有点赞的帖子' : '还没有收藏的帖子'}</h2>
             <p>去校园论坛看看，遇到喜欢的内容就能在这里找到。</p>
           </div>}

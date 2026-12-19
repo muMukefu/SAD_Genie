@@ -93,7 +93,9 @@
 .tabs button:hover { color: var(--color-primary-strong); }
 .activityBody { min-height: 180px; }
 .emptyActivity { min-height: clamp(320px, 43vh, 470px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
-.emptyActivity img { width: 160px; height: 160px; object-fit: contain; }
+.emptyArtwork { position: relative; width: 210px; height: 170px; display: grid; place-items: center; }
+.emptyArtwork::before { content: ''; position: absolute; width: 188px; height: 140px; border-radius: 50%; background: #f6f8fb; }
+.emptyArtwork img { position: relative; width: 160px; height: 160px; object-fit: contain; }
 .emptyActivity h2 { margin: 0; font-size: 20px; color: var(--color-text); }
 .emptyActivity p { margin: 0; color: var(--color-muted); font-size: 14px; }
 .postGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
