@@ -44,7 +44,8 @@ public class BoardService : IBoardService
     private static readonly JsonSerializerOptions CitationJson = new(JsonSerializerDefaults.Web);
     private readonly GenieDbContext _db;
 
-    public BoardService(GenieDbContext db) => _db = db;
+    private readonly AiReplyPlanner? _planner;
+    public BoardService(GenieDbContext db, AiReplyPlanner? planner = null) => (_db, _planner) = (db, planner);
 
     public Task<List<CourseTagResponse>> TagsAsync(string? search, CancellationToken ct)
     {
@@ -111,6 +112,11 @@ public class BoardService : IBoardService
             p.Tags.OrderBy(t => t.CourseOffering.Name)
                 .Select(t => new CourseTagResponse(t.CourseOfferingId, t.CourseOffering.Name, t.CourseOffering.Code!)).ToList())
         {
+            AiReplyEnabled = p.AiReplyEnabled,
+            AiReplyDelayMinutes = p.AiReplyDelayMinutes,
+            AiReplyDueAt = p.AiReplyDueAt,
+            AiReplyState = p.AiReplyState,
+            AiReplySkipReason = p.AuthorId == userId ? p.AiReplySkipReason : null,
             IsPinned = p.Highlight != null && p.Highlight.IsPinned,
             IsFeatured = p.Highlight != null && p.Highlight.IsFeatured
         });
@@ -125,11 +131,12 @@ public class BoardService : IBoardService
         var post = new Post
         {
             AuthorId = userId, Title = request.Title.Trim(), Content = request.Content.Trim(),
+            AiReplyEnabled = request.AiReplyEnabled, AiReplyDelayMinutes = request.AiReplyDelayMinutes,
             Zone = request.Zone, TeachingWeek = request.TeachingWeek,
             Tags = ids.Select(id => new PostCourseTag { CourseOfferingId = id }).ToList()
         };
         _db.Posts.Add(post);
-        await _db.SaveChangesAsync(ct);
+        await SavePostAsync(post, ct);
         return await Project(_db.Posts.Where(p => p.Id == post.Id), userId).SingleAsync(ct);
     }
 
@@ -166,17 +173,19 @@ public class BoardService : IBoardService
             AuthorId = userId,
             Title = request.Title.Trim(),
             Content = request.Content.Trim(),
+            AiReplyEnabled = request.AiReplyEnabled, AiReplyDelayMinutes = request.AiReplyDelayMinutes,
             Zone = request.Zone,
             TeachingWeek = request.TeachingWeek
         };
         _db.Posts.Add(post);
-        await _db.SaveChangesAsync(cancellationToken);
+        await SavePostAsync(post, cancellationToken);
+        return await Project(_db.Posts.Where(p => p.Id == post.Id), userId).SingleAsync(cancellationToken);
+    }
 
-        return await _db.Posts.AsNoTracking()
-            .Where(item => item.Id == post.Id)
-            .Select(item => new PostResponse(item.Id, item.BoardId, item.Title, item.Content, item.Zone,
-                item.TeachingWeek, item.ReplyCount, item.Author.Nickname, item.CreatedAt, 0, false, item.AuthorId, false, 0, null))
-            .SingleAsync(cancellationToken);
+    private async Task SavePostAsync(Post post, CancellationToken ct)
+    {
+        if (_planner == null) await _db.SaveChangesAsync(ct);
+        else await _planner.SaveAsync(await _db.Users.SingleAsync(u => u.Id == post.AuthorId, ct), [post], ct);
     }
 
     public async Task<PostDetailResponse?> GetPostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
@@ -215,7 +224,7 @@ public class BoardService : IBoardService
                 comment.ReviewStatus,
                 comment.Content,
                 comment.CreatedAt,
-                comment.AISources
+                comment.AISources, comment.AuthorType, comment.AiModelName
             })
             .ToListAsync(cancellationToken);
 
@@ -224,7 +233,8 @@ public class BoardService : IBoardService
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
-                ReadCitations(comment.AISources), comment.AuthorId, comment.FeedbackSubmitted)).ToList());
+                ReadCitations(comment.AISources), comment.AuthorId, comment.FeedbackSubmitted,
+                comment.AuthorType, comment.AiModelName)).ToList());
     }
 
     public async Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
@@ -241,10 +251,16 @@ public class BoardService : IBoardService
             AuthorId = userId,
             Content = request.Content.Trim()
         };
+        var completedPlan = Guid.NewGuid();
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         var updated = await _db.Posts.Where(item => item.Id == postId)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(item => item.ReplyCount, item => item.ReplyCount + 1)
+                .SetProperty(item => item.AiPlanId, completedPlan)
+                .SetProperty(item => item.AiReplyState, p => p.AiReplyState == AiReplyState.Answered
+                    ? AiReplyState.Answered : AiReplyState.Skipped)
+                .SetProperty(item => item.AiReplyDueAt, (DateTime?)null)
+                .SetProperty(item => item.AiJobId, (string?)null)
                 .SetProperty(item => item.HasHumanReply, true), cancellationToken);
         if (updated == 0)
             throw new KeyNotFoundException("帖子不存在");
@@ -254,6 +270,10 @@ public class BoardService : IBoardService
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        _planner?.Cancel(post.AiJobId);
+        // ExecuteUpdate 绕过跟踪器，同一作用域后续写入须使用新版本。
+        if (_db.Posts.Local.FirstOrDefault(p => p.Id == postId) is Post tracked)
+            await _db.Entry(tracked).ReloadAsync(cancellationToken);
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
                 .SingleAsync(cancellationToken)),
@@ -268,6 +288,7 @@ public class BoardService : IBoardService
 
         _db.Posts.Remove(post); // 评论随级联删除
         await _db.SaveChangesAsync(cancellationToken);
+        _planner?.Cancel(post.AiJobId);
         return true;
     }
 

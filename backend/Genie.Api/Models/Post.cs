@@ -9,6 +9,15 @@ namespace Genie.Api.Models;
 /// </summary>
 public class Post
 {
+    public bool? AiReplyEnabled { get; set; }
+    public int? AiReplyDelayMinutes { get; set; }
+    public DateTime? AiReplyDueAt { get; set; }
+    public AiReplyState AiReplyState { get; set; }
+    public string? AiReplySkipReason { get; set; }
+    public string? AiJobId { get; set; }
+    [ConcurrencyCheck]
+    public Guid AiPlanId { get; set; }
+
     [Key]
     public Guid Id { get; set; }
 

@@ -97,11 +97,22 @@ else
 {
     builder.Services.AddKeyedScoped<IConceptRetriever, KeywordConceptRetriever>(GenieAgentJob.GeneratorKey);
 }
+builder.Services.AddScoped<AiReplyPlanner>();
+builder.Services.AddScoped<AiReplyGenerator>();
+builder.Services.AddScoped<AiCredentials>();
+builder.Services.AddHttpClient("CustomAi", client => client.MaxResponseContentBufferSize = 65536)
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(CustomAiClient.Handler);
+builder.Services.AddScoped<CustomAiClient>();
 builder.Services.AddScoped<GenieAgentJob>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<GenieAgentSweepJob>();
 builder.Services.AddScoped<GenieCommentFeedbackService>();
 builder.Services.AddScoped<GenieAgentStatsService>();
+builder.Services.AddHttpClient(DeepSeekQueryClient.ClientName, c => c.MaxResponseContentBufferSize = 65536)
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddScoped<DeepSeekQueryClient>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
 builder.Services.AddScoped<PostFavoriteService>();
@@ -255,6 +266,8 @@ app.MapHealthChecks("/health");
 // 用泛型重载 AddOrUpdate<T>，Hangfire 执行时会自动建 scope 解析 scoped 服务，不捕获任何局部变量。
 using (var scope = app.Services.CreateScope())
 {
+    await scope.ServiceProvider.GetRequiredService<AiReplyPlanner>()
+        .RestoreInMemoryQueueAsync(app.Lifetime.ApplicationStopping);
     var recurring = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
     var sweepMinutes = builder.Configuration.GetValue("Reminder:SweepIntervalMinutes", 5);
     var cron = $"*/{Math.Clamp(sweepMinutes, 1, 60)} * * * *";

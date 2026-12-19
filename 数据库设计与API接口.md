@@ -614,9 +614,32 @@ erDiagram
 ```
 > `confidence` 仅概念问答（Concept）有值；置信度公式为 5 项加权，详见 design §2.4。阈值默认 0.7（`Genie:ConceptThreshold`）。
 
-手动触发返回的 `Location` 指向帖子详情。前端可轮询该地址，读取评论的 `isAIAnswer`、`confidence` 和 `aiSources`，或通过 `isGenieGuidance` 识别系统引导。当前后台运行 SQLite 关键词检索和本地 L1 抽取式生成。
+#### Genie 直接问答接入 DeepSeek Flash
 
-自动触发默认等待 30 分钟。作者标记考试周，或未来 24 小时内有已发布的考试、作业或答辩待办时，等待 15 分钟；未来 24 小时内有已发布的高优先级待办时，等待 10 分钟。待办范围为作者本人及其已加入的课程。达到等待时间后由下一次扫描入队，手动触发可立即入队。
+`POST /api/genie/query` 的请求和响应结构保持不变。后端配置 `DEEPSEEK_API_KEY` 后，常见日程问题走本地解析，复杂问法可由模型提取意图、事件类型和成对的课程、日期原文，后端验证后从数据库获取事实，概念问题在证据充分时由模型基于授权论坛内容回答。模型回答的 sources 只包含已校验的引用。QueryLog.UsedModel 标记是否使用了模型解析或生成结果。无密钥或调用失败时本地处理。直接问答每次模型请求与论坛共用当日额度。
+
+#### 2026-12-19 更新 · AI 回复偏好与凭据（#39）
+
+所有接口要求登录。偏好响应与设置页约定使用 PascalCase，帖子响应沿用 camelCase。请求不接受自定义 prompt。
+
+| 接口 | 请求与结果 |
+| --- | --- |
+| GET /api/users/me/ai-preference | 返回下方偏好和当日用量，不返回密钥或密文 |
+| PUT /api/users/me/ai-preference | `{"AiReplyDefaultEnabled":true,"AiReplyDelayMinutes":30,"AiProvider":"School"}`，成功 204 |
+| POST /api/users/me/ai-credential | `{"BaseUrl":"https://example.org/v1","Model":"example","ApiKey":"<密钥>"}`，验证通过 204，失败 400 和脱敏原因 |
+| DELETE /api/users/me/ai-credential | 清空密文、地址和模型，切回 School，204 |
+| POST /api/posts | 新增可选 `aiReplyEnabled`、`aiReplyDelayMinutes`，分别继承用户设置 |
+| PATCH /api/posts/{postId}/ai-reply | `{"aiReplyEnabled":true,"aiReplyDelayMinutes":7}`，省略保持原值，null 恢复继承。204 成功，403 非作者，404 不存在，409 已回复或并发修改 |
+| GET /api/posts/{postId} | post 新增上述覆盖值、`aiReplyDueAt`、`aiReplyState` 和仅作者可见的 `aiReplySkipReason`。comments 新增 `authorType` 和 `aiModelName` |
+| POST /api/genie/trigger/{postId} | 无请求体，立即入队 202，Location 指向详情。不可见 404，不符合条件或外部配额用完 409 |
+
+```json
+{"AiReplyDefaultEnabled":true,"AiReplyDelayMinutes":30,"AiProvider":"School","AiBaseUrl":null,"AiModel":null,"HasCustomCredential":false,"DailyQuota":{"Limit":50,"Used":3,"Date":"2026-12-19"}}
+```
+
+Users 表用 `AiReplyDefaultEnabled = NOT AIDisabled` 迁移。新增整数等待时长、AiProvider（School/Custom）、AiBaseUrl、AiModel、AiApiKeyCipher、AiDailyQuotaUsed 和 AiDailyQuotaDate。每日按服务端本地日期扣减，每次外部生成含回退共占一次，超额自动回退 L1。Posts 表保存可空覆盖值、到期时间、状态 Waiting/Answered/Skipped/Failed 和跳过或回退原因，内部使用 AiPlanId、AiJobId 处理并发和取消。Comments 表用 AuthorType 区分 Human/Ai/Guidance/System，AiModelName 为实际模型或 L1，历史未知、引导和人工评论可为空。原 isAIAnswer、isGenieGuidance、confidence、aiSources 保留。
+
+等待时长为 0–120 的 JSON 整数，越界、小数、数字字符串均返回 400。到期时间从发帖时间计算，0 或重算已过期立即入队。考试周、24 小时内相关待办和高优先级待办分别将等待上限缩短到 15、15、10 分钟。Hangfire 延迟执行，每 5 分钟扫描补偿。人工回复、关闭开关或已有 Genie 评论都会阻止重复作答。
 
 负反馈请求使用 `{"kind":"Dislike"}` 或 `{"kind":"Report"}`。首次提交和重复提交均返回 `204`，计数与反馈类型以首次提交为准。无效类型返回 `400`，无权访问或目标不是 AI 回答时返回 `404`。新反馈将回答标为 `Pending`。置信度低于 0.70、介于 0.70（含）和 0.85（不含）、不低于 0.85 时分别累计 1、2、3 次隐藏。缺少置信度的历史回答按低档处理。低档回答达到门槛时在原帖追加一条求助引导。
 

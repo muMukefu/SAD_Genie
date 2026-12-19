@@ -7,7 +7,6 @@ namespace Genie.Api.Services.Genie;
 
 public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient jobs, TimeProvider clock)
 {
-    private const int DefaultWaitMinutes = 30;
     private const int ExamWeekWaitMinutes = 15;
     private const int HighPriorityWaitMinutes = 10;
     private const int MaxPostsPerSweep = 10;
@@ -18,18 +17,17 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
         var now = clock.GetUtcNow();
         // Post.CreatedAt 按服务端本地时间保存；待办使用带偏移的时间。
         var localNow = TimeZoneInfo.ConvertTime(now, clock.LocalTimeZone).DateTime;
-        var earliestCutoff = localNow.AddMinutes(-HighPriorityWaitMinutes);
         var candidates = await GenieAgentJob.EligiblePosts(db)
-            .Where(post => post.CreatedAt <= earliestCutoff)
+            .Where(post => post.CreatedAt <= localNow)
             .OrderBy(post => post.CreatedAt)
             .ThenBy(post => post.Id)
-            .Select(post => new { post.Id, post.AuthorId, post.CreatedAt, post.Author.IsExamWeek })
+            .Select(post => new { post.Id, post.AuthorId, post.CreatedAt, post.Author.IsExamWeek, post.AiPlanId, post.AiReplyDueAt,
+                Delay = post.AiReplyDelayMinutes ?? post.Author.AiReplyDelayMinutes })
             .ToListAsync(cancellationToken);
         if (candidates.Count == 0)
             return;
 
-        var defaultCutoff = localNow.AddMinutes(-DefaultWaitMinutes);
-        var authorsNeedingCheck = candidates.Where(post => post.CreatedAt > defaultCutoff)
+        var authorsNeedingCheck = candidates.Where(post => post.CreatedAt.AddMinutes(post.Delay) > localNow)
             .Select(post => post.AuthorId)
             .Distinct()
             .ToArray();
@@ -39,20 +37,20 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
         foreach (var post in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var wait = post.IsExamWeek ? ExamWeekWaitMinutes : DefaultWaitMinutes;
-            if (dueTodos.TryGetValue(post.AuthorId, out var todoWait))
-                wait = Math.Min(wait, todoWait);
-
-            if (post.CreatedAt > localNow.AddMinutes(-wait))
+            var wait = Wait(post.Delay, post.IsExamWeek, dueTodos.GetValueOrDefault(post.AuthorId, 120));
+            if (post.CreatedAt.AddMinutes(wait) > localNow && !(post.AiReplyDueAt <= localNow))
                 continue;
 
-            jobs.Enqueue<GenieAgentJob>(agent => agent.RunAsync(post.Id, CancellationToken.None));
+            jobs.Enqueue<GenieAgentJob>(agent => agent.RunAsync(post.Id, post.AiPlanId, CancellationToken.None));
             if (++enqueued == MaxPostsPerSweep)
                 break;
         }
     }
 
-    private async Task<Dictionary<Guid, int>> GetUpcomingWaitTimesAsync(Guid[] authorIds, DateTimeOffset now,
+    internal static int Wait(int delay, bool exam, int todo) =>
+        Math.Min(delay, Math.Min(exam ? ExamWeekWaitMinutes : 120, todo));
+
+    internal async Task<Dictionary<Guid, int>> GetUpcomingWaitTimesAsync(Guid[] authorIds, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         if (authorIds.Length == 0)
