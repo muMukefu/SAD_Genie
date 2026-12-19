@@ -52,7 +52,19 @@ public class User
     /// <summary>
     /// 是否关闭 AI 兜底（NFR-AI4）
     /// </summary>
-    public bool AIDisabled { get; set; } = false;
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AIDisabled { get => !AiReplyDefaultEnabled; set => AiReplyDefaultEnabled = !value; }
+
+    public bool AiReplyDefaultEnabled { get; set; } = true;
+    public int AiReplyDelayMinutes { get; set; } = 30;
+    public AiProvider AiProvider { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? AiApiKeyCipher { get; set; }
+    public string? AiBaseUrl { get; set; }
+    public string? AiModel { get; set; }
+    public int AiDailyQuotaUsed { get; set; }
+    public DateOnly? AiDailyQuotaDate { get; set; }
 
     /// <summary>
     /// 是否启用免打扰时段（默认关闭，避免影响既有用户）。

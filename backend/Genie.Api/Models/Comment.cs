@@ -9,6 +9,9 @@ namespace Genie.Api.Models;
 /// </summary>
 public class Comment
 {
+    public AuthorType AuthorType { get; set; }
+    public string? AiModelName { get; set; }
+
     [Key]
     public Guid Id { get; set; }
 

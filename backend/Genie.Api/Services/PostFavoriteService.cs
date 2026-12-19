@@ -54,6 +54,11 @@ public sealed class PostFavoriteService(GenieDbContext db)
                 item.Post.AuthorId, true, db.PostFavorites.Count(favorite => favorite.PostId == item.PostId),
                 item.Post.Tags.Select(t => new CourseTagResponse(t.CourseOfferingId, t.CourseOffering.Name, t.CourseOffering.Code!)).ToList())
             {
+                AiReplyEnabled = item.Post.AiReplyEnabled,
+                AiReplyDelayMinutes = item.Post.AiReplyDelayMinutes,
+                AiReplyDueAt = item.Post.AiReplyDueAt,
+                AiReplyState = item.Post.AiReplyState,
+                AiReplySkipReason = item.Post.AuthorId == userId ? item.Post.AiReplySkipReason : null,
                 IsPinned = item.Post.Highlight != null && item.Post.Highlight.IsPinned,
                 IsFeatured = item.Post.Highlight != null && item.Post.Highlight.IsFeatured
             }).ToListAsync(ct);
@@ -76,6 +81,11 @@ public sealed class PostFavoriteService(GenieDbContext db)
                 db.PostFavorites.Count(favorite => favorite.PostId == item.PostId),
                 item.Post.Tags.Select(t => new CourseTagResponse(t.CourseOfferingId, t.CourseOffering.Name, t.CourseOffering.Code!)).ToList())
             {
+                AiReplyEnabled = item.Post.AiReplyEnabled,
+                AiReplyDelayMinutes = item.Post.AiReplyDelayMinutes,
+                AiReplyDueAt = item.Post.AiReplyDueAt,
+                AiReplyState = item.Post.AiReplyState,
+                AiReplySkipReason = item.Post.AuthorId == userId ? item.Post.AiReplySkipReason : null,
                 IsPinned = item.Post.Highlight != null && item.Post.Highlight.IsPinned,
                 IsFeatured = item.Post.Highlight != null && item.Post.Highlight.IsFeatured
             }).ToListAsync(ct);

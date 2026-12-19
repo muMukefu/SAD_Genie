@@ -54,13 +54,18 @@ public class GenieController : ControllerBase
         [FromServices] IBackgroundJobClient jobs, CancellationToken cancellationToken)
     {
         var userId = User.GetUserId();
+        if (Request.ContentLength > 0 || Request.Headers.ContainsKey("Transfer-Encoding") || Request.Query.ContainsKey("prompt"))
+            return BadRequest(new { detail = "触发接口只接受帖子 ID。" });
         var state = await agent.GetTriggerStateAsync(postId, userId, cancellationToken);
         if (state == GenieTriggerState.NotFound)
             return NotFound();
         if (state == GenieTriggerState.Ineligible)
             return Conflict(new ProblemDetails { Detail = "此帖子当前不符合 Genie 回答条件。" });
 
-        var jobId = jobs.Enqueue<GenieAgentJob>(job => job.RunAsync(postId, CancellationToken.None));
+        if (state == GenieTriggerState.QuotaExceeded)
+            return Conflict(new ProblemDetails { Detail = "今日 AI 配额已用完，自动回复将使用本地抽取。" });
+        if (await agent.CurrentPlanAsync(postId, cancellationToken) is not Guid planId) return Conflict();
+        var jobId = jobs.Enqueue<GenieAgentJob>(job => job.RunAsync(postId, planId, CancellationToken.None));
         return AcceptedAtAction(nameof(PostsController.GetPost), "Posts", new { postId }, new { postId, jobId });
     }
 

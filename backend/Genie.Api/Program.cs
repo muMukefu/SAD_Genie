@@ -17,6 +17,18 @@ using Hangfire;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Environment.IsDevelopment())
+{
+    // 本机配置覆盖共享默认值，仍允许环境变量和命令行覆盖。
+    var sources = builder.Configuration.Sources;
+    var defaults = sources.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationSource>()
+        .First(s => s.Path == "appsettings.Development.json");
+    sources.Insert(sources.IndexOf(defaults) + 1, new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+    {
+        Path = "appsettings.Development.local.json", Optional = true, ReloadOnChange = true,
+        FileProvider = builder.Environment.ContentRootFileProvider
+    });
+}
 builder.Services.AddHttpContextAccessor();
 
 // Windows 非管理员环境下默认 EventLog Provider 可能导致请求失败，统一使用控制台/调试日志。
@@ -97,11 +109,22 @@ else
 {
     builder.Services.AddKeyedScoped<IConceptRetriever, KeywordConceptRetriever>(GenieAgentJob.GeneratorKey);
 }
+builder.Services.AddScoped<AiReplyPlanner>();
+builder.Services.AddScoped<AiReplyGenerator>();
+builder.Services.AddScoped<AiCredentials>();
+builder.Services.AddHttpClient("CustomAi", client => client.MaxResponseContentBufferSize = 65536)
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(CustomAiClient.Handler);
+builder.Services.AddScoped<CustomAiClient>();
 builder.Services.AddScoped<GenieAgentJob>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<GenieAgentSweepJob>();
 builder.Services.AddScoped<GenieCommentFeedbackService>();
 builder.Services.AddScoped<GenieAgentStatsService>();
+builder.Services.AddHttpClient(DeepSeekQueryClient.ClientName, c => c.MaxResponseContentBufferSize = 65536)
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddScoped<DeepSeekQueryClient>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
 builder.Services.AddScoped<PostFavoriteService>();
@@ -193,7 +216,7 @@ if (app.Environment.IsDevelopment())
     sp.GetRequiredService<GenieDbContext>().Database.Migrate();
 
     // C11：开发环境按配置白名单种 / 提升管理员（幂等，仅 Development；生产不种）。
-    // 真实口令放在 appsettings.Development.json（已 gitignore），仓库内 appsettings.json 只留空 schema。
+    // 真实口令放在 appsettings.Development.local.json 或环境变量中。
     var adminEmails = builder.Configuration.GetSection("Admin:Emails").Get<string[]>() ?? Array.Empty<string>();
     if (adminEmails.Length > 0)
     {
@@ -255,6 +278,8 @@ app.MapHealthChecks("/health");
 // 用泛型重载 AddOrUpdate<T>，Hangfire 执行时会自动建 scope 解析 scoped 服务，不捕获任何局部变量。
 using (var scope = app.Services.CreateScope())
 {
+    await scope.ServiceProvider.GetRequiredService<AiReplyPlanner>()
+        .RestoreInMemoryQueueAsync(app.Lifetime.ApplicationStopping);
     var recurring = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
     var sweepMinutes = builder.Configuration.GetValue("Reminder:SweepIntervalMinutes", 5);
     var cron = $"*/{Math.Clamp(sweepMinutes, 1, 60)} * * * *";
