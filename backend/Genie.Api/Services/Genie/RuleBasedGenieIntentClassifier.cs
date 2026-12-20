@@ -19,6 +19,10 @@ public class RuleBasedGenieIntentClassifier : IGenieIntentClassifier
                 "定义是", "是什么意思", "什么意思", "怎么做", "介绍一下"))
             return GenieIntent.ConceptQuery;
 
+        if (ContainsAny(q, "退课", "选课", "退选", "加课", "换课", "免修")
+            && !ContainsAny(q, "课程表", "课表"))
+            return GenieIntent.Unknown;
+
         if (ContainsAny(q, "调课", "停课", "改期", "教室变化", "换教室", "课程调整", "调整到", "变更",
                 "class change", "reschedul", "room change", "postpon", "cancelled class", "moved"))
             return GenieIntent.ScheduleChangeQuery;
@@ -26,17 +30,17 @@ public class RuleBasedGenieIntentClassifier : IGenieIntentClassifier
         if (ContainsAny(q, "讲座", "报告会", "学术活动", "lecture"))
             return GenieIntent.LectureQuery;
 
-        if (ContainsAny(q, "考试", "考什么", "什么时候考", "期末", "期中", "exam"))
+        if (ContainsAny(q, "考试", "开考", "考什么", "什么时候考", "期末", "期中", "exam"))
             return GenieIntent.ExamQuery;
 
-        if (ContainsAny(q, "ddl", "deadline", "截止", "到期", "要交", "提交", "作业", "任务", "due", "assignment"))
+        if (ContainsAny(q, "ddl", "deadline", "截止", "到期", "要交", "得交", "要上交", "提交", "作业", "任务", "due", "assignment"))
             return GenieIntent.UpcomingDDL;
 
-        if (ContainsAny(q, "在哪里", "在哪儿", "在哪", "地点", "位置", "哪个教室", "几楼", "where"))
+        if (ContainsAny(q, "在哪里", "在哪儿", "在哪", "地点", "位置", "哪个教室", "哪间教室", "哪栋楼", "几楼", "where"))
             return GenieIntent.LocationQuery;
 
-        if (ContainsAny(q, "下节课", "下一节", "什么课", "课程表", "课表", "上什么课", "有没有课", "next class",
-                "有啥课", "几节课", "有课吗", "有哪些课", "课程安排"))
+        if (GenieQueryService.AsksForPeriod(q) || ContainsAny(q, "下节课", "下一节", "什么课", "课程表", "课表", "上什么课", "有没有课", "next class",
+                "有啥课", "听哪几门", "上哪几门", "几节课", "有课吗", "有哪些课", "课程安排"))
             return GenieIntent.NextClass;
 
         // 选退课关键词仅限制宽泛的时间规则，保留“重修课的课表”等明确查询。

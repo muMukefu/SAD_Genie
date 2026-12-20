@@ -24,6 +24,21 @@ public static class TestDb
         return db;
     }
 
+    // 旧库迁移前不能用当前实体 INSERT 新增列。
+    public static async Task<User> LegacyUserAsync(GenieDbContext db, string email, bool disabled = false)
+    {
+        var user = new User { Id = Guid.NewGuid(), Email = email };
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO Users(Id, Email, PasswordHash, Nickname, EmailConfirmed, IdentityStatus, Role,
+                AIDisabled, QuietHoursEnabled, QuietHoursStartMinute, QuietHoursEndMinute, InAppRemindersEnabled,
+                LocalNotificationsEnabled, ClassRemindersEnabled, ClassReminderOffsetMinutes, ClassReminderChannel,
+                TimezoneOffsetMinutes, IsExamWeek, CreatedAt, UpdatedAt)
+            VALUES ({user.Id}, {email}, 'hash', {email}, 1, 0, 0, {disabled}, 0, 1320, 360, 1, 1, 0, 15, 0,
+                480, 0, '2026-01-01', '2026-01-01')
+            """);
+        return user;
+    }
+
     public static async Task<User> CreateUserAsync(GenieDbContext db, string email)
     {
         var user = new User { Email = email, PasswordHash = "test-hash", Nickname = email.Split('@')[0] };

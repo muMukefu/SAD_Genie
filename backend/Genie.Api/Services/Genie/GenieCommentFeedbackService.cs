@@ -59,6 +59,7 @@ public sealed class GenieCommentFeedbackService(GenieDbContext db)
         {
             PostId = postId,
             IsGenieGuidance = true,
+            AuthorType = global::Genie.Api.Enums.AuthorType.Guidance,
             Content = "这条 Genie 回答已隐藏并等待复核。请同学或助教协助解答原帖。"
         });
         await db.Posts.Where(post => post.Id == postId)

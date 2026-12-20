@@ -30,14 +30,17 @@ public class ConceptQaService : IConceptQaService
     private readonly IAnswerGenerator _answerGenerator;
     private readonly double _threshold;
     private readonly int _topK;
+    private readonly DeepSeekQueryClient? _deepSeek;
 
     public ConceptQaService(ICourseMatcher courseMatcher, IConceptRetriever retriever,
-        IConfidenceCalculator confidenceCalculator, IAnswerGenerator answerGenerator, IConfiguration configuration)
+        IConfidenceCalculator confidenceCalculator, IAnswerGenerator answerGenerator, IConfiguration configuration,
+        DeepSeekQueryClient? deepSeek = null)
     {
         _courseMatcher = courseMatcher;
         _retriever = retriever;
         _confidenceCalculator = confidenceCalculator;
         _answerGenerator = answerGenerator;
+        _deepSeek = deepSeek;
         _threshold = configuration.GetValue("Genie:ConceptThreshold", DefaultThreshold);
         _topK = configuration.GetValue("Genie:RetrievalTopK", DefaultTopK);
     }
@@ -51,10 +54,7 @@ public class ConceptQaService : IConceptQaService
         var posts = await _retriever.RetrieveAsync(userId, question, courseIds, _topK, cancellationToken);
         var breakdown = _confidenceCalculator.Calculate(question, posts, courses.Count > 0);
 
-        var sources = posts.Select(post => new GenieAnswerSource(
-            $"校园论坛 · {post.CourseName}", null, null, false)).ToList();
-
-        if (breakdown.Total < _threshold)
+        if (!double.IsFinite(breakdown.Total) || breakdown.Total < _threshold)
         {
             var courseHint = courses.Count == 0 ? "校园论坛"
                 : "校园论坛选择" + string.Join("、", courses.Select(course => $"《{course.Name}》")) + "标签并";
@@ -63,9 +63,14 @@ public class ConceptQaService : IConceptQaService
             return new GenieConceptResult(answer, Array.Empty<GenieAnswerSource>(), false, breakdown.Total, false);
         }
 
-        var generated = await _answerGenerator.GenerateAsync(question, posts, cancellationToken);
+        var generated = _deepSeek != null && breakdown.Total >= DefaultThreshold
+            ? await _deepSeek.AnswerAsync(userId, question, posts, cancellationToken) : null;
+        generated ??= await _answerGenerator.GenerateAsync(question, posts, cancellationToken);
+        var sources = posts.Where(post => generated.CitedPostIds?.Contains(post.PostId) ?? true)
+            .Select(post => new GenieAnswerSource(
+                $"校园论坛 · {post.CourseName} · {post.Title}", $"/api/posts/{post.PostId}", null, false)).ToList();
         var answerText = generated.Answer
-            + $"\n\n（置信度 {breakdown.Total:P0}，依据校园论坛 {posts.Count} 条讨论）";
+            + $"\n\n（置信度 {breakdown.Total:P0}，依据校园论坛 {sources.Count} 条讨论）";
         return new GenieConceptResult(answerText, sources, true, breakdown.Total, generated.UsedModel);
     }
 }
