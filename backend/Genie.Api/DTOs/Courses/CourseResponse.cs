@@ -16,4 +16,5 @@ public record CourseResponse(
     long ScheduleRevision = 0,
     string? OfficialName = null,
     string? OfficialTeacher = null,
-    string[]? LinkedTodos = null);
+    string[]? LinkedTodos = null,
+    string? ScheduledTeachers = null);

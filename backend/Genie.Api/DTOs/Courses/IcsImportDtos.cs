@@ -13,7 +13,8 @@ public record IcsScheduleDraft(
     int EndWeek,
     WeekPattern WeekPattern,
     string? CustomWeeks,
-    string? Classroom);
+    string? Classroom,
+    string? Teacher = null);
 
 /// <summary>
 /// 一门课程的导入草稿（预览用，不入库）。Conflicts 为与用户已有课表的冲突描述。

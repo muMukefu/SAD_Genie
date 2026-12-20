@@ -17,6 +17,37 @@ namespace Genie.Api.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.13");
 
+            modelBuilder.Entity("Genie.Api.Models.AdminAction", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AdminActions");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.ClassReminderDelivery", b =>
                 {
                     b.Property<Guid>("Id")
@@ -247,6 +278,9 @@ namespace Genie.Api.Migrations
                     b.Property<int>("StartWeek")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Teacher")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("WeekPattern")
                         .HasColumnType("INTEGER");
 
@@ -385,6 +419,66 @@ namespace Genie.Api.Migrations
                     b.ToTable("ForumActivities");
                 });
 
+            modelBuilder.Entity("Genie.Api.Models.ForumReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CommentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PostTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Resolution")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ResolvedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReporterId", "CommentId")
+                        .IsUnique()
+                        .HasFilter("CommentId IS NOT NULL");
+
+                    b.HasIndex("ReporterId", "PostId")
+                        .IsUnique()
+                        .HasFilter("CommentId IS NULL");
+
+                    b.HasIndex("State", "CreatedUtc");
+
+                    b.ToTable("ForumReports");
+                });
+
             modelBuilder.Entity("Genie.Api.Models.GenieAgentRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -517,6 +611,9 @@ namespace Genie.Api.Migrations
 
                     b.Property<int>("StartPeriod")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Teacher")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("Week")
                         .HasColumnType("INTEGER");
@@ -991,10 +1088,16 @@ namespace Genie.Api.Migrations
                     b.Property<bool>("IsExamWeek")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("LocalNotificationsEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(true);
+
+                    b.Property<string>("MuteReason")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Nickname")
                         .IsRequired()

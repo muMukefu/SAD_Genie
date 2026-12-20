@@ -123,6 +123,7 @@ public class BoardService : IBoardService
 
     public async Task<PostResponse> PublishAsync(Guid userId, CreatePostRequest request, CancellationToken ct)
     {
+        await EnsureCanSpeakAsync(userId, ct);
         var ids = request.CourseIds;
         if (ids.Length > 3 || ids.Distinct().Count() != ids.Length || !Enum.IsDefined(request.Zone) ||
             (ids.Length > 0 && await _db.CourseOfferings.CountAsync(c => ids.Contains(c.Id) &&
@@ -162,6 +163,7 @@ public class BoardService : IBoardService
     public async Task<PostResponse> CreatePostAsync(Guid userId, Guid boardId, CreatePostRequest request,
         CancellationToken cancellationToken)
     {
+        await EnsureCanSpeakAsync(userId, cancellationToken);
         var board = await _db.CourseBoards
             .SingleOrDefaultAsync(item => item.Id == boardId, cancellationToken)
             ?? throw new KeyNotFoundException("板块不存在");
@@ -204,13 +206,13 @@ public class BoardService : IBoardService
         // 人工评论保持原有门槛（<2）。
         var comments = await _db.Comments.AsNoTracking()
             .Where(comment => comment.PostId == postId && !comment.IsHidden &&
-                (comment.IsAIAnswer
+                ((comment.IsAIAnswer && comment.ReviewStatus == ReviewStatus.Passed) || (comment.IsAIAnswer
                     ? (comment.Confidence ?? 0) < GenieCommentFeedbackService.LowConfidenceThreshold
                         ? comment.NegativeCount < 1
                         : comment.Confidence < GenieCommentFeedbackService.HighConfidenceThreshold
                             ? comment.NegativeCount < 2
                             : comment.NegativeCount < 3
-                    : comment.NegativeCount < 2))
+                    : comment.NegativeCount < 2)))
             .OrderBy(comment => comment.CreatedAt)
             .Select(comment => new
             {
@@ -240,6 +242,7 @@ public class BoardService : IBoardService
     public async Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
         CancellationToken cancellationToken)
     {
+        await EnsureCanSpeakAsync(userId, cancellationToken);
         var post = await _db.Posts.AsNoTracking().Include(item => item.Board)
             .SingleOrDefaultAsync(item => item.Id == postId, cancellationToken)
             ?? throw new KeyNotFoundException("帖子不存在");
@@ -286,8 +289,11 @@ public class BoardService : IBoardService
         if (post is null || post.AuthorId != userId)
             return false;
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await ModerationService.CloseReportsAsync(_db, postId, null, userId, ReportState.Withdrawn, "作者删除原帖", cancellationToken);
         _db.Posts.Remove(post); // 评论随级联删除
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         _planner?.Cancel(post.AiJobId);
         return true;
     }
@@ -384,11 +390,12 @@ public class BoardService : IBoardService
         if (comment is null)
             return DeleteCommentResult.NotFound;
 
-        // 本期无角色体系：仅评论作者可删；AI 回答 AuthorId 为 null，任何人都不能物理删除（走负反馈隐藏）。
+        // 作者自删与管理员处置分开，管理操作必须留痕。
         if (comment.AuthorId != userId)
             return DeleteCommentResult.Forbidden;
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await ModerationService.CloseReportsAsync(_db, comment.PostId, commentId, userId, ReportState.Withdrawn, "作者删除评论", cancellationToken);
         _db.Comments.Remove(comment);
         // 回复数 -1（与 CreateComment 的 +1 对称），不低于 0
         await _db.Posts.Where(item => item.Id == comment.PostId)
@@ -397,6 +404,12 @@ public class BoardService : IBoardService
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return DeleteCommentResult.Deleted;
+    }
+
+    private async Task EnsureCanSpeakAsync(Guid userId, CancellationToken ct)
+    {
+        if (await _db.Users.AnyAsync(u => u.Id == userId && u.IsMuted, ct))
+            throw new global::Genie.Api.Common.DomainException("账号已被禁言，暂时无法发帖或评论", 403);
     }
 
     private async Task EnsureEnrolledAsync(Guid userId, Guid courseOfferingId, CancellationToken cancellationToken)

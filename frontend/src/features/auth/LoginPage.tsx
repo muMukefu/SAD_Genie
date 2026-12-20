@@ -32,7 +32,7 @@ export function LoginPage() {
       const session = await authApi.login(email.trim(), password);
       signIn(session);
       const from = (location.state as { from?: unknown } | null)?.from;
-      navigate(safeRedirect(from), { replace: true });
+      navigate(session.role === 'Admin' ? '/admin' : safeRedirect(from), { replace: true });
     } catch (err) {
       setError(err);
     } finally {

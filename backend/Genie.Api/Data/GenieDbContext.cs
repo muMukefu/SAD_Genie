@@ -10,6 +10,8 @@ public class GenieDbContext : DbContext
 
     public DbSet<DeepSeekBudget> DeepSeekBudgets => Set<DeepSeekBudget>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<ForumReport> ForumReports => Set<ForumReport>();
+    public DbSet<AdminAction> AdminActions => Set<AdminAction>();
     public DbSet<CourseOffering> CourseOfferings => Set<CourseOffering>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<CourseSchedule> CourseSchedules => Set<CourseSchedule>();
@@ -35,6 +37,12 @@ public class GenieDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<DeepSeekBudget>().HasData(new DeepSeekBudget { Id = 1 });
+        modelBuilder.Entity<ForumReport>(entity =>
+        {
+            entity.HasIndex(r => new { r.State, r.CreatedUtc });
+            entity.HasIndex(r => new { r.ReporterId, r.PostId }).IsUnique().HasFilter("CommentId IS NULL");
+            entity.HasIndex(r => new { r.ReporterId, r.CommentId }).IsUnique().HasFilter("CommentId IS NOT NULL");
+        });
         modelBuilder.Entity<User>(entity =>
         {
             entity.Property(user => user.InAppRemindersEnabled).HasDefaultValue(true).HasSentinel(true);

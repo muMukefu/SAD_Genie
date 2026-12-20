@@ -114,6 +114,9 @@ public class AdminReviewTests
         var updated = await db.Comments.AsNoTracking().SingleAsync(c => c.Id == answer.Id, Ct);
         Assert.Equal(ReviewStatus.Passed, updated.ReviewStatus);
         Assert.False(updated.IsHidden);
+        var detail = await new BoardService(db).GetPostAsync(admin.Id, answer.PostId, Ct);
+        Assert.Contains(detail!.Comments, c => c.Id == answer.Id);
+        Assert.Equal("通过 AI 回答", Assert.Single(db.AdminActions).Action);
 
         Assert.Equal(0, (await service.ListPendingAsync(admin.Id, 1, 20, Ct)).Total);
     }
@@ -185,6 +188,8 @@ public class AdminReviewTests
         Assert.NotNull(page.Items[0].FirstFeedbackAt);
 
         Assert.True(await service.RejectAsync(admin.Id, answer.Id, Ct));
+        Assert.Contains("未通过复核", (await db.Comments.SingleAsync(c => c.IsGenieGuidance, Ct)).Content);
+        Assert.False(await feedback.SubmitAsync(answer.Id, author.Id, GenieNegativeFeedbackKind.Report, Ct));
         var updated = await db.Comments.AsNoTracking().SingleAsync(c => c.Id == answer.Id, Ct);
         Assert.Equal(ReviewStatus.Rejected, updated.ReviewStatus);
         Assert.True(updated.IsHidden);

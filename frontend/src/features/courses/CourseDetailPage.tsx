@@ -66,7 +66,7 @@ function CourseEditForm({ course, onDone }: { course: CourseResponse; onDone: ()
 
       <div className={styles.filters}>
         <p>课程号 {course.code} · {course.officialName ?? course.name} · {course.officialTeacher ?? '教师未提供'}</p>
-        <FormField label="教师备注" htmlFor="edit-teacher" hint="留空恢复正式信息">
+        <FormField label="教师备注" htmlFor="edit-teacher" hint="仅在未指定排课教师时使用，留空恢复正式信息">
           <TextInput
             id="edit-teacher"
             maxLength={100}
@@ -212,8 +212,8 @@ export function CourseDetailPage() {
           {COURSE_STATUS_LABELS[course.status]}
         </Badge>
         {course.code ? <span className="small muted">课程代码 {course.code}</span> : null}
-        {course.teacher ? <span className="small muted">教师 {course.teacher}</span> : null}
-        {!course.code && !course.teacher ? <span className="small muted">未填写课程代码与教师</span> : null}
+        {(course.scheduledTeachers || course.teacher) && <span className="small muted">教师 {course.scheduledTeachers || course.teacher}</span>}
+        {!course.code && !course.scheduledTeachers && !course.teacher ? <span className="small muted">未填写课程代码与教师</span> : null}
       </div>
 
       <div className="row">
@@ -293,7 +293,7 @@ export function CourseDetailPage() {
                     {formatPeriodTime(item.startPeriod, item.endPeriod)} · {scheduleWeekLabel(item)}
                   </span>
                 </div>
-                <span className="small">{item.classroom ?? '教室待定'}</span>
+                <span className="small">{[item.classroom ?? '教室待定', item.teacher || course.teacher].filter(Boolean).join(' · ')}</span>
                 <div className="row">
                   <Button variant="secondary" size="sm" onClick={() => setSlot(item)}>编辑排课</Button>
                   <Button variant="dangerGhost" size="sm" onClick={() => setDeleting(item)}>删除排课</Button>

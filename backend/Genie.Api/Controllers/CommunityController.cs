@@ -2,6 +2,7 @@ using Genie.Api.Data;
 using Genie.Api.Enums;
 using Genie.Api.Extensions;
 using Genie.Api.Models;
+using Genie.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -106,14 +107,18 @@ public sealed class CommunityController(GenieDbContext db) : ControllerBase
         var userId = User.GetUserId();
         if (!await db.Users.AnyAsync(u => u.Id == userId && u.Role == UserRole.Admin, ct))
             return Forbid();
-        if (!await db.Posts.AnyAsync(p => p.Id == postId && p.BoardId == null, ct))
-            return NotFound();
+        var flagsTitle = await db.Posts.Where(p => p.Id == postId && p.BoardId == null).Select(p => p.Title).SingleOrDefaultAsync(ct);
+        if (flagsTitle == null) return NotFound();
         var flags = await db.PostHighlights.FindAsync([postId], ct);
         if (flags == null)
         {
             flags = new PostHighlight { PostId = postId };
             db.PostHighlights.Add(flags);
         }
+        if (flags.IsPinned != request.IsPinned)
+            ModerationService.Log(db, userId, request.IsPinned ? "置顶" : "取消置顶", postId, flagsTitle);
+        if (flags.IsFeatured != request.IsFeatured)
+            ModerationService.Log(db, userId, request.IsFeatured ? "设为精华" : "取消精华", postId, flagsTitle);
         flags.IsPinned = request.IsPinned;
         flags.IsFeatured = request.IsFeatured;
         await db.SaveChangesAsync(ct);

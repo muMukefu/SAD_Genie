@@ -63,7 +63,6 @@ export function ProfilePage() {
         </div>
       </section>
 
-      {session?.role === 'Admin' && <section className={styles.adminSection}><h2 className="section-title">管理功能</h2><Link className={styles.settingRow} to="/admin/reviews"><span><strong>AI 回答复核</strong><small>查看并处理待复核回答</small></span><span aria-hidden="true">→</span></Link></section>}
     </div>
   );
 }

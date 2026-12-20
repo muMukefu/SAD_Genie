@@ -22,7 +22,7 @@ export function CourseListPage() {
     const items = query.data ?? [];
     if (!keyword) return items;
     return items.filter((course) =>
-      [course.name, course.code ?? '', course.teacher ?? '']
+      [course.name, course.code ?? '', course.scheduledTeachers ?? course.teacher ?? '']
         .some((value) => value.toLowerCase().includes(keyword)),
     );
   }, [query.data, search]);
@@ -168,7 +168,7 @@ export function CourseListPage() {
                 <div className={styles.meta}>
                   <span>{course.academicYear} · {semesterLabel(course.semester)}</span>
                   {course.code ? <span>课程代码 {course.code}</span> : null}
-                  {course.teacher ? <span>教师 {course.teacher}</span> : null}
+                  {(course.scheduledTeachers || course.teacher) && <span>教师 {course.scheduledTeachers || course.teacher}</span>}
                 </div>
                 <div className="row">
                   <Link className={buttonClass('secondary', 'sm')} to={`/courses/${course.id}`}>

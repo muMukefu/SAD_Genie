@@ -8,6 +8,7 @@ namespace Genie.Api.Services.Genie;
 public sealed class GenieCommentFeedbackService(GenieDbContext db)
 {
     public const double LowConfidenceThreshold = 0.70;
+    internal const string HiddenNotice = "这条 Genie 回答已隐藏并等待复核。请同学或助教协助解答原帖。";
     public const double HighConfidenceThreshold = 0.85;
 
     public async Task<bool> SubmitAsync(Guid commentId, Guid userId, GenieNegativeFeedbackKind kind,
@@ -21,7 +22,7 @@ public sealed class GenieCommentFeedbackService(GenieDbContext db)
                 && enrollment.CourseOfferingId == comment.Post.Board!.CourseOfferingId
                 && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active))
             .SingleOrDefaultAsync(cancellationToken);
-        if (answer is null)
+        if (answer is null || answer.ReviewStatus == ReviewStatus.Rejected)
             return false;
 
         var alreadySubmitted = await db.GenieCommentFeedbacks.AnyAsync(
@@ -60,7 +61,7 @@ public sealed class GenieCommentFeedbackService(GenieDbContext db)
             PostId = postId,
             IsGenieGuidance = true,
             AuthorType = global::Genie.Api.Enums.AuthorType.Guidance,
-            Content = "这条 Genie 回答已隐藏并等待复核。请同学或助教协助解答原帖。"
+            Content = HiddenNotice
         });
         await db.Posts.Where(post => post.Id == postId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(post => post.ReplyCount, post => post.ReplyCount + 1),

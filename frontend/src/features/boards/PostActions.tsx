@@ -8,6 +8,24 @@ import type { CommentResponse, PostDetailResponse, PostResponse } from '../../ap
 import { Button } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { InlineError } from '../../shared/components/States';
+import { ReasonDialog } from '../../shared/components/ReasonDialog';
+import { moderationApi } from '../../api/moderation';
+
+export function ReportButton({ postId, commentId = null }: { postId: string; commentId?: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [sent, setSent] = useState(false);
+  const subject = commentId ? '评论' : '帖子';
+  return <>
+    <Button size="sm" variant="secondary" disabled={sent} onClick={() => setOpen(true)}>
+      {sent ? '已举报' : '举报' + subject}
+    </Button>
+    {open && <ReasonDialog prompt="举报原因" decision={{
+      title: '举报' + subject, label: '提交举报',
+      description: '请描述具体问题。管理员会查看被举报的内容和原因，其他同学不会看到你的举报。',
+      submit: reason => moderationApi.report(postId, commentId, reason),
+    }} onCancel={() => setOpen(false)} onDone={() => { setSent(true); setOpen(false); }} />}
+  </>;
+}
 
 export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse; backTo: string; cardRef?: RefObject<HTMLElement> }) {
   const { session } = useSession();
@@ -78,7 +96,8 @@ export function CommentActions({ comment, post, onNotice }: { comment: CommentRe
   });
   const canDelete = Boolean(session && !comment.isAIAnswer && !comment.isGenieGuidance && comment.authorId === session.userId);
   const canFeedback = comment.isAIAnswer && !comment.isGenieGuidance;
-  if (!canDelete && !canFeedback) return null;
+  if (!canDelete && !canFeedback) return session && comment.authorId && !comment.isGenieGuidance && !comment.isAIAnswer
+    ? <ReportButton postId={post.id} commentId={comment.id} /> : null;
   const choose = (next: 'delete' | 'Dislike' | 'Report') => { mutation.reset(); onNotice(''); setAction(next); };
   return <div className="stack">
     <div className="row">
