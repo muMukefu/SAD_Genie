@@ -25,7 +25,8 @@ public class ExceptionHandlingMiddleware
             await WriteProblemAsync(context, 409, "版本冲突", "数据已更改，请刷新后重试");
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
-            when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 })
+            when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" }
+                || ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 })
         {
             await WriteProblemAsync(context, 409, "重复数据", "数据已更改，请刷新后重试");
         }

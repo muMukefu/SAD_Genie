@@ -76,7 +76,8 @@ public class AuthController : ControllerBase
     /// 仅识别 Email 唯一索引冲突（SQLITE_CONSTRAINT），避免把其他写库错误误报为邮箱重复。
     /// </summary>
     private static bool IsEmailUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite
+        exception.InnerException is Npgsql.PostgresException { SqlState: "23505", ConstraintName: "IX_Users_Email" }
+        || exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite
         && sqlite.Message.Contains("Users.Email", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>

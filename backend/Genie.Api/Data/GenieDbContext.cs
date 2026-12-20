@@ -6,6 +6,7 @@ namespace Genie.Api.Data;
 
 public class GenieDbContext : DbContext
 {
+    protected GenieDbContext(DbContextOptions options) : base(options) { }
     public GenieDbContext(DbContextOptions<GenieDbContext> options) : base(options) { }
 
     public DbSet<DeepSeekBudget> DeepSeekBudgets => Set<DeepSeekBudget>();
@@ -40,8 +41,8 @@ public class GenieDbContext : DbContext
         modelBuilder.Entity<ForumReport>(entity =>
         {
             entity.HasIndex(r => new { r.State, r.CreatedUtc });
-            entity.HasIndex(r => new { r.ReporterId, r.PostId }).IsUnique().HasFilter("CommentId IS NULL");
-            entity.HasIndex(r => new { r.ReporterId, r.CommentId }).IsUnique().HasFilter("CommentId IS NOT NULL");
+            entity.HasIndex(r => new { r.ReporterId, r.PostId }).IsUnique().HasFilter(Database.IsNpgsql() ? "\"CommentId\" IS NULL" : "CommentId IS NULL");
+            entity.HasIndex(r => new { r.ReporterId, r.CommentId }).IsUnique().HasFilter(Database.IsNpgsql() ? "\"CommentId\" IS NOT NULL" : "CommentId IS NOT NULL");
         });
         modelBuilder.Entity<User>(entity =>
         {
@@ -50,7 +51,7 @@ public class GenieDbContext : DbContext
             entity.Property(user => user.ClassReminderOffsetMinutes).HasDefaultValue(15);
             entity.Property(user => user.ClassReminderChannel).HasDefaultValue(ReminderChannel.InApp).HasSentinel(ReminderChannel.InApp);
             entity.HasIndex(user => user.Email).IsUnique();
-            entity.HasIndex(user => user.StudentId).IsUnique().HasFilter("StudentId IS NOT NULL");
+            entity.HasIndex(user => user.StudentId).IsUnique().HasFilter(Database.IsNpgsql() ? "\"StudentId\" IS NOT NULL" : "StudentId IS NOT NULL");
         });
 
         modelBuilder.Entity<CourseOffering>(entity =>

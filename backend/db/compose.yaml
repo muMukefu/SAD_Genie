@@ -1,0 +1,31 @@
+name: genie-team
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-team.sql:ro
+      - ../pgvector/init.sql:/opt/genie/vector.sql:ro
+    secrets: [admin, shared, dev01, dev02]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+secrets:
+  admin:
+    file: ./admin.local
+  shared:
+    file: ./shared.local
+  dev01:
+    file: ./dev01.local
+  dev02:
+    file: ./dev02.local
+volumes:
+  data:
