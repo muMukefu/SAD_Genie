@@ -86,6 +86,7 @@ if (externalChat || vectorSearch)
     builder.Services.AddHttpClient(GenieModelClient.ClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
     builder.Services.AddScoped<GenieModelClient>();
+    builder.Services.AddScoped<IGenieChatCompletion>(services => services.GetRequiredService<GenieModelClient>());
 }
 
 if (externalChat)
@@ -121,10 +122,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<GenieAgentSweepJob>();
 builder.Services.AddScoped<GenieCommentFeedbackService>();
 builder.Services.AddScoped<GenieAgentStatsService>();
-builder.Services.AddHttpClient(DeepSeekQueryClient.ClientName, c => c.MaxResponseContentBufferSize = 65536)
-    .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-builder.Services.AddScoped<DeepSeekQueryClient>();
+builder.Services.AddScoped<GenieChatModelClient>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
 builder.Services.AddScoped<PostFavoriteService>();

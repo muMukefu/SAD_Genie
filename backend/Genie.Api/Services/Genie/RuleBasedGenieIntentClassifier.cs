@@ -23,6 +23,11 @@ public class RuleBasedGenieIntentClassifier : IGenieIntentClassifier
             && !ContainsAny(q, "课程表", "课表"))
             return GenieIntent.Unknown;
 
+        // 个人数据：本地统计即可精确回答，避免交给模型猜测。
+        if (ContainsAny(q, "发帖数", "帖子数", "多少帖子", "多少帖", "几篇帖子", "几帖",
+                "发了几篇", "发了多少篇", "我的帖子", "我发的帖子"))
+            return GenieIntent.MyPostCountQuery;
+
         if (ContainsAny(q, "调课", "停课", "改期", "教室变化", "换教室", "课程调整", "调整到", "变更",
                 "class change", "reschedul", "room change", "postpon", "cancelled class", "moved"))
             return GenieIntent.ScheduleChangeQuery;
@@ -39,7 +44,8 @@ public class RuleBasedGenieIntentClassifier : IGenieIntentClassifier
         if (ContainsAny(q, "在哪里", "在哪儿", "在哪", "地点", "位置", "哪个教室", "哪间教室", "哪栋楼", "几楼", "where"))
             return GenieIntent.LocationQuery;
 
-        if (GenieQueryService.AsksForPeriod(q) || ContainsAny(q, "下节课", "下一节", "什么课", "课程表", "课表", "上什么课", "有没有课", "next class",
+        if (GenieQueryService.AsksForPeriod(q) || ContainsAny(q, "下节课", "下下节课", "下下节", "再下一节", "下一节",
+                "什么课", "课程表", "课表", "上什么课", "有没有课", "next class",
                 "有啥课", "听哪几门", "上哪几门", "几节课", "有课吗", "有哪些课", "课程安排"))
             return GenieIntent.NextClass;
 

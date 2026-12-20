@@ -7,10 +7,11 @@ export type TodoStatus = 'Draft' | 'Published' | 'Completed' | 'Cancelled';
 export type EventSourceType = 'Manual' | 'SchoolSystem' | 'CourseStaff' | 'Community' | 'Imported';
 export type PostZone = 'QnA' | 'Casual';
 export type ReviewStatus = 'None' | 'Pending' | 'Passed' | 'Rejected';
+export type AuthorType = 'Human' | 'Ai' | 'Guidance' | 'System';
 export type CourseStatus = 'Pending' | 'Confirmed';
 export type WeekPattern = 'Every' | 'Odd' | 'Even' | 'Custom';
 export type ImportStatus = 'Success' | 'Failed' | 'Partial';
-export type GenieAnswerType = 'Structured' | 'Concept' | 'Refused';
+export type GenieAnswerType = 'Structured' | 'Concept' | 'General' | 'Refused';
 export type GenieIntent =
   | 'NextClass'
   | 'UpcomingDDL'
@@ -19,6 +20,7 @@ export type GenieIntent =
   | 'LocationQuery'
   | 'ScheduleChangeQuery'
   | 'ConceptQuery'
+  | 'MyPostCountQuery'
   | 'Unknown';
 export type ReminderChannel = 'LocalNotification' | 'Push' | 'InApp';
 export type ReminderDeliveryStatus = 'Pending' | 'Scheduled' | 'Triggered' | 'Failed' | 'Cancelled';
@@ -162,6 +164,8 @@ export interface CommentResponse {
   feedbackSubmitted: boolean;
   id: string;
   authorNickname: string | null;
+  authorType?: AuthorType;
+  aiModelName?: string | null;
   isAIAnswer: boolean;
   confidence: number | null;
   reviewStatus: ReviewStatus;

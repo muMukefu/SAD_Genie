@@ -178,7 +178,9 @@ public enum GenieIntent
     LocationQuery = 4,
     ScheduleChangeQuery = 5,
     ConceptQuery = 6,
-    Unknown = 7
+    Unknown = 7,
+    // 个人数据类问题（如“我发多少帖子了”），本地统计回答。
+    MyPostCountQuery = 8
 }
 
 /// <summary>
@@ -188,7 +190,8 @@ public enum GenieAnswerType
 {
     Structured = 0,  // 数据库检索 + 固定模板
     Concept = 1,     // 概念问答（RAG 通道，后续步骤）
-    Refused = 2      // 无法回答/拒答
+    Refused = 2,     // 无法回答/拒答
+    General = 3      // 超出已接入数据范围时的模型通用回答
 }
 
 /// <summary>

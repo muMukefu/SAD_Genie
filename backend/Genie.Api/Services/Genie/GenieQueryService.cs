@@ -27,16 +27,16 @@ public partial class GenieQueryService : IGenieQueryService
     private readonly IGenieIntentClassifier _classifier;
     private readonly ICourseMatcher _courseMatcher;
     private readonly IConceptQaService _conceptQaService;
-    private readonly DeepSeekQueryClient? _deepSeek;
+    private readonly GenieChatModelClient? _model;
 
     public GenieQueryService(GenieDbContext db, IGenieIntentClassifier classifier,
-        ICourseMatcher courseMatcher, IConceptQaService conceptQaService, DeepSeekQueryClient? deepSeek = null)
+        ICourseMatcher courseMatcher, IConceptQaService conceptQaService, GenieChatModelClient? model = null)
     {
         _db = db;
         _classifier = classifier;
         _courseMatcher = courseMatcher;
         _conceptQaService = conceptQaService;
-        _deepSeek = deepSeek;
+        _model = model;
     }
 
     public async Task<GenieQueryResponse> QueryAsync(Guid userId, string question, int tzOffsetMinutes,
@@ -48,10 +48,12 @@ public partial class GenieQueryService : IGenieQueryService
         var intent = local;
         var result = await HandleAsync(userId, normalized, intent, tzOffsetMinutes, cancellationToken);
         var usedPlan = false;
-        if (_deepSeek != null && (local == GenieIntent.Unknown || result.NeedsParsing && !NamedCourseQuestion().IsMatch(normalized))
+        var planAttempted = false;
+        if (_model != null && (local == GenieIntent.Unknown || result.NeedsParsing && !NamedCourseQuestion().IsMatch(normalized))
             && !ContainsAny(normalized, "退课", "选课", "退选", "加课", "换课", "免修"))
         {
-            var plan = await _deepSeek.ParseAsync(userId, normalized, cancellationToken);
+            var plan = await _model.ParseAsync(userId, normalized, cancellationToken);
+            planAttempted = plan != null;
             if (plan != null && (local == GenieIntent.Unknown || local == plan.Intent)
                 && await ValidatePlanAsync(userId, normalized, plan, cancellationToken) is string parsed)
             {
@@ -62,6 +64,14 @@ public partial class GenieQueryService : IGenieQueryService
                     usedPlan = true;
                 }
             }
+        }
+        // 模型也没有把它当成校园查询时，用同一模型给出通用回答；选退课等非 Genie 职责的问题保持明确拒答。
+        if (!usedPlan && !planAttempted && intent == GenieIntent.Unknown
+            && result.AnswerType == GenieAnswerType.Refused && _model != null
+            && !ContainsAny(normalized, "退课", "选课", "退选", "加课", "换课", "免修"))
+        {
+            if (await _model.AnswerGeneralAsync(userId, normalized, cancellationToken) is string general)
+                result = QueryResult.General(general);
         }
         stopwatch.Stop();
 
@@ -114,6 +124,7 @@ public partial class GenieQueryService : IGenieQueryService
             GenieIntent.LocationQuery => await AnswerLocationAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ScheduleChangeQuery => await AnswerScheduleChangeAsync(userId, question, tzOffsetMinutes, cancellationToken),
             GenieIntent.ConceptQuery => await AnswerConceptAsync(userId, question, cancellationToken),
+            GenieIntent.MyPostCountQuery => await AnswerPostCountAsync(userId, cancellationToken),
             _ => QueryResult.Of(
                 GenieAnswerType.Refused,
                 "我没太确定你想问什么，可以换个说法再问我一次。例如：\n· 我下节课是什么？\n· 明天有什么课？\n· 数据库考试什么时候？\n· 这周有什么DDL？\n· 最近有哪些讲座？\n· 明天有没有调课？")
@@ -142,6 +153,16 @@ public partial class GenieQueryService : IGenieQueryService
         var result = await _conceptQaService.AnswerAsync(userId, question, cancellationToken);
         return QueryResult.Concept(result.Answer, result.Sources, result.WasAnswered,
             result.Confidence, result.UsedModel);
+    }
+
+    private async Task<QueryResult> AnswerPostCountAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var count = await _db.Posts.AsNoTracking().CountAsync(post => post.AuthorId == userId, cancellationToken);
+        var answer = count == 0
+            ? "你还没有在校园论坛发布过帖子。可以在课程板块提问或分享资料。"
+            : $"你目前在校园论坛共发布了 {count} 篇帖子。";
+        return QueryResult.Of(GenieAnswerType.Structured, answer, null,
+            new[] { new GenieAnswerSource("校园论坛", null, null, true) });
     }
 
     private async Task<QueryResult> AnswerExamAsync(Guid userId, string question, int tzOffsetMinutes,
@@ -436,14 +457,16 @@ public partial class GenieQueryService : IGenieQueryService
             : timeQuestion.Contains("单周") ? WeekPattern.Odd
             : timeQuestion.Contains("双周") ? WeekPattern.Even : (WeekPattern?)null;
         var patternOnly = pattern.HasValue && !teachingWeek.HasValue && ranges.Count == 0;
-        var nextOnly = ContainsAny(timeQuestion, "下节课", "下一节", "next class");
+        var nextOffset = NextClassOffset(timeQuestion);
+        var nextOnly = nextOffset.HasValue;
         var morningOnly = ContainsAny(timeQuestion, "上午", "早上", "早晨");
         var afternoonOnly = ContainsAny(timeQuestion, "下午", "午后");
         var eveningOnly = ContainsAny(timeQuestion, "晚上", "晚间", "夜间");
         var days = teachingWeek.HasValue || patternOnly
             ? TeachingWeekDays(timeQuestion)
             : (nextOnly && ranges.Count == 0
-                ? new[] { new TimeRange(now, now.AddDays(7)) }
+                // “下下节”要跨到下一个自然周才有第二个课次，因此放宽到 14 天。
+                ? new[] { new TimeRange(now, now.AddDays(nextOffset == 2 ? 14 : 7)) }
                 : ranges.DefaultIfEmpty()).SelectMany(range => ResolveDays(range, now))
                 .DistinctBy(day => day.Date).OrderBy(day => day.Date).ToList();
         var selected = MentionedCourses(mentions).Select(course => course.Id).ToHashSet();
@@ -454,9 +477,9 @@ public partial class GenieQueryService : IGenieQueryService
             rows = rows.Where(row => requestedPeriods.Any(no =>
                 row.Slot.StartPeriod <= no && no <= row.Slot.EndPeriod)).ToList();
 
-        if (nextOnly)
+        if (nextOffset is int offsetIndex)
         {
-            var next = days.Where(day => day.Date.HasValue)
+            var upcoming = days.Where(day => day.Date.HasValue)
                 .SelectMany(day => PersonalSchedule.OnDate(rows, day.Date!.Value)
                     .Where(row => selected.Count == 0 || selected.Contains(row.CourseId))
                     .Select(row => new { Day = day, Row = row,
@@ -465,19 +488,28 @@ public partial class GenieQueryService : IGenieQueryService
                 .Where(item => (!morningOnly || item.Start!.Start.Hour < 12)
                     && (!afternoonOnly || item.Start!.Start.Hour is >= 12 and < 18)
                     && (!eveningOnly || item.Start!.Start.Hour >= 18))
-                .Select(item => new { item.Row, item.Day,
+                .Select(item => new { item.Row,
                     At = new DateTimeOffset(item.Day.Date!.Value.ToDateTime(item.Start!.Start), offset) })
                 .Where(item => item.At > now)
-                .OrderBy(item => item.At).FirstOrDefault();
-            if (next is not null)
+                .OrderBy(item => item.At).ToList();
+            if (upcoming.Count >= offsetIndex)
+            {
+                var next = upcoming[offsetIndex - 1];
+                var label = offsetIndex switch
+                {
+                    1 => "下一节课", 2 => "下下节课", _ => $"接下来第 {offsetIndex} 节课"
+                };
                 return QueryResult.Of(GenieAnswerType.Structured,
-                    $"下一节课是{next.At:M月d日 HH:mm}第{next.Row.Slot.StartPeriod}-{next.Row.Slot.EndPeriod}节《{next.Row.Name}》（{next.Row.Slot.Classroom ?? "教室待定"}）。",
+                    $"{label}是{next.At:M月d日 HH:mm}第{next.Row.Slot.StartPeriod}-{next.Row.Slot.EndPeriod}节《{next.Row.Name}》（{next.Row.Slot.Classroom ?? "教室待定"}）。",
                     null, new[] { new GenieAnswerSource("课程表", null, null, true) });
+            }
             if (rows.Any(row => row.FirstWeekMonday == default &&
                 (selected.Count == 0 || selected.Contains(row.CourseId))))
                 return QueryResult.Of(GenieAnswerType.Structured,
                     "缺少学期起始日期，无法确认下一节课。请先导入课表或补充校历。");
-            return QueryResult.Of(GenieAnswerType.Structured, "当前查询范围内没有尚未开始的课程。");
+            return QueryResult.Of(GenieAnswerType.Structured, offsetIndex == 1
+                ? "当前查询范围内没有尚未开始的课程。"
+                : $"当前查询范围内只有 {upcoming.Count} 节尚未开始的课，没有下下节。");
         }
 
         var confirmed = new List<string>();
@@ -842,6 +874,11 @@ public partial class GenieQueryService : IGenieQueryService
         => DateExpression().IsMatch(question) || TeachingWeekExpression().IsMatch(question) || AsksForPeriod(question)
             || ContainsAny(question, "单周", "双周", "自定义周", "特殊周");
 
+    // “下下节/再下一节”指从当前时刻起的第二个课次，必须先于“下节课”判断。
+    private static int? NextClassOffset(string question)
+        => ContainsAny(question, "下下节课", "下下节", "再下一节课", "再下一节") ? 2
+            : ContainsAny(question, "下节课", "下一节", "next class") ? 1 : null;
+
     private static TimeRange ParseTimeRange(string question, int tzOffsetMinutes)
         => ParseDateRanges(question, tzOffsetMinutes).FirstOrDefault();
 
@@ -931,7 +968,7 @@ public partial class GenieQueryService : IGenieQueryService
     [GeneratedRegex(@"[\p{L}\p{Nd}]{2,}")]
     private static partial Regex CourseText();
 
-    [GeneratedRegex(@"下节课|下一节|课程表|课表|自定义周|特殊周|单周|双周|重修课|有没有课|几节课|上课|有啥课|上午|下午|晚上|早上|早晨|午后|晚间|夜间|next class", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"下下节课|下下节|再下一节课|再下一节|下节课|下一节|课程表|课表|自定义周|特殊周|单周|双周|重修课|有没有课|几节课|上课|有啥课|上午|下午|晚上|早上|早晨|午后|晚间|夜间|next class", RegexOptions.IgnoreCase)]
     private static partial Regex TimetableWords();
 
     [GeneratedRegex("在哪里|在哪儿|在哪|去哪间教室|哪间教室|哪个教室|哪栋楼|教室|地点|位置|几楼|where", RegexOptions.IgnoreCase)]
@@ -979,5 +1016,10 @@ public partial class GenieQueryService : IGenieQueryService
         public static QueryResult Concept(string answer, IReadOnlyList<GenieAnswerSource> sources,
             bool wasAnswered, double confidence, bool usedModel)
             => new(GenieAnswerType.Concept, answer, null, sources, wasAnswered, confidence, usedModel);
+
+        /// <summary>超出已接入数据范围时的模型通用回答，明确标记为使用模型且非校园事实。</summary>
+        public static QueryResult General(string answer)
+            => new(GenieAnswerType.General, answer, null, Array.Empty<GenieAnswerSource>(),
+                wasAnswered: true, usedModel: true);
     }
 }

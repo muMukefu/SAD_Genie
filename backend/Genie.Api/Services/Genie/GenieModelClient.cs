@@ -32,7 +32,14 @@ internal interface IGenieEmbeddingClient
     Task<float[][]> EmbedAsync(string[] input, CancellationToken cancellationToken);
 }
 
-internal sealed class GenieModelClient(IHttpClientFactory httpClients, GenieModelOptions options) : IGenieEmbeddingClient
+/// <summary>学校模型的对话入口，Genie 问答与论坛回复共用同一份接入配置。</summary>
+public interface IGenieChatCompletion
+{
+    Task<string> ChatAsync(string instructions, string input, CancellationToken cancellationToken);
+}
+
+internal sealed class GenieModelClient(IHttpClientFactory httpClients, GenieModelOptions options)
+    : IGenieEmbeddingClient, IGenieChatCompletion
 {
     public const string ClientName = "GenieModel";
     private const int DashScopeEmbeddingBatchSize = 10;

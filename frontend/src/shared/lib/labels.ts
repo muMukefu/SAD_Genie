@@ -80,6 +80,7 @@ export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
 export const GENIE_ANSWER_TYPE_LABELS: Record<GenieAnswerType, string> = {
   Structured: '事实查询',
   Concept: '概念建议',
+  General: '通用回答',
   Refused: '无法回答',
 };
 
@@ -91,6 +92,7 @@ export const GENIE_INTENT_LABELS: Record<GenieIntent, string> = {
   LocationQuery: '地点查询',
   ScheduleChangeQuery: '调课查询',
   ConceptQuery: '概念问答',
+  MyPostCountQuery: '我的发帖',
   Unknown: '未识别',
 };
 

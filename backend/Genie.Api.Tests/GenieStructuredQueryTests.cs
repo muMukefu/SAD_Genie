@@ -151,6 +151,42 @@ public class GenieStructuredQueryTests
         Assert.Contains(response.Sources, source => source.Label == "课程表");
     }
 
+    // 5b) 下下节：取当前时刻起的第二个课次，不能被当成课程名或“下一节”。
+    [Fact]
+    public async Task NextNextClass_ReturnsSecondUpcomingSlot()
+    {
+        var (db, genie, user, course) = CreateUserWithCourse("数据库系统");
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(TZ_CN)).DateTime);
+        var first = today.AddDays(1);
+        var second = today.AddDays(2);
+        var monday = first.AddDays(-(((int)first.DayOfWeek + 6) % 7));
+        db.TermCalendars.Add(new TermCalendar { UserId = user.Id, AcademicYear = course.AcademicYear,
+            Semester = course.Semester, FirstWeekMonday = monday });
+        var enrollment = course.Enrollments.Single();
+        db.CourseSchedules.AddRange(
+            new CourseSchedule
+            {
+                EnrollmentId = enrollment.Id, DayOfWeek = ((int)first.DayOfWeek + 6) % 7 + 1,
+                StartPeriod = 3, EndPeriod = 4, Classroom = "A302", StartWeek = 1, EndWeek = 16
+            },
+            new CourseSchedule
+            {
+                EnrollmentId = enrollment.Id, DayOfWeek = ((int)second.DayOfWeek + 6) % 7 + 1,
+                StartPeriod = 5, EndPeriod = 6, Classroom = "B101", StartWeek = 1, EndWeek = 16
+            });
+        await db.SaveChangesAsync();
+
+        var next = await genie.QueryAsync(user.Id, "我下节课是什么", TZ_CN, CancellationToken.None);
+        var nextNext = await genie.QueryAsync(user.Id, "我下节课是什么？下下节呢？", TZ_CN, CancellationToken.None);
+
+        Assert.Equal(GenieIntent.NextClass, nextNext.Intent);
+        Assert.Contains("第3-4节", next.Answer);
+        Assert.DoesNotContain("未匹配到你提到的课程", nextNext.Answer);
+        Assert.Contains("下下节课", nextNext.Answer);
+        Assert.Contains("第5-6节", nextNext.Answer);
+        Assert.Contains("B101", nextNext.Answer);
+    }
+
     // 6) 已取消的考试不返回；地点未定时明确说明
     [Fact]
     public async Task ExamQuery_CancelledExcludedAndMissingLocationStated()

@@ -115,7 +115,7 @@ public class GenieAgentJobTests
     }
 
     [Fact]
-    public async Task Run_WithOnlyOneOtherPost_WritesGuidanceWithoutCallingGenerator()
+    public async Task Run_WithOnlyOneOtherPost_StillAnswersWithSingleCitation()
     {
         var (db, author, post) = await CreateThreadAsync(evidenceCount: 1);
         await using var database = db;
@@ -125,16 +125,16 @@ public class GenieAgentJobTests
         await agent.RunAsync(post.Id, Ct);
 
         var detail = await new BoardService(db).GetPostAsync(author.Id, post.Id, Ct);
-        var guidance = Assert.Single(detail!.Comments);
-        Assert.True(guidance.IsGenieGuidance);
-        Assert.False(guidance.IsAIAnswer);
-        Assert.Null(guidance.AISources);
-        Assert.Equal(0, generator.Calls);
+        var answer = Assert.Single(detail!.Comments);
+        Assert.True(answer.IsAIAnswer);
+        Assert.False(answer.IsGenieGuidance);
+        Assert.Single(answer.AISources!);
+        Assert.Equal(1, generator.Calls);
         Assert.False(await db.Posts.Where(item => item.Id == post.Id).Select(item => item.HasHumanReply).SingleAsync(Ct));
     }
 
     [Fact]
-    public async Task Run_BelowConfidenceThreshold_SkipsGenerator()
+    public async Task Run_BelowConfidenceThreshold_StillAnswersAndRecordsConfidence()
     {
         var (db, _, post) = await CreateThreadAsync(evidenceCount: 3);
         await using var database = db;
@@ -142,12 +142,14 @@ public class GenieAgentJobTests
 
         await CreateAgent(db, generator, confidence: 0.69).RunAsync(post.Id, Ct);
 
-        Assert.True((await db.Comments.SingleAsync(Ct)).IsGenieGuidance);
-        Assert.Equal(0, generator.Calls);
+        var comment = await db.Comments.SingleAsync(Ct);
+        Assert.True(comment.IsAIAnswer);
+        Assert.Equal(0.69, comment.Confidence);
+        Assert.Equal(1, generator.Calls);
     }
 
     [Fact]
-    public async Task Run_UnrelatedEnglishPosts_DoNotCountAsEvidence()
+    public async Task Run_UnrelatedEnglishPosts_StillAnswerWithoutCitations()
     {
         var (db, _, post) = await CreateThreadAsync(evidenceCount: 3);
         await using var database = db;
@@ -163,8 +165,12 @@ public class GenieAgentJobTests
 
         await CreateAgent(db, generator).RunAsync(post.Id, Ct);
 
-        Assert.True((await db.Comments.SingleAsync(Ct)).IsGenieGuidance);
-        Assert.Equal(0, generator.Calls);
+        var detail = await new BoardService(db).GetPostAsync(post.AuthorId, post.Id, Ct);
+        var answer = Assert.Single(detail!.Comments);
+        Assert.True(answer.IsAIAnswer);
+        Assert.Empty(answer.AISources!);
+        Assert.True(answer.Confidence < 0.4);
+        Assert.Equal(1, generator.Calls);
     }
 
     [Fact]
@@ -291,14 +297,13 @@ public class GenieAgentJobTests
     }
 
     [Theory]
-    [InlineData("up", true, 0, 2, "custom-model")]
-    [InlineData("down", true, 0, 2, "school-model")]
-    [InlineData("invalid", false, 0, 2, "L1")]
-    [InlineData("down", false, 0, 2, "L1")]
-    [InlineData("up", true, 50, 2, "L1")]
-    [InlineData("up", true, 0, 1, null)]
-    public async Task CustomProvider_ProtectsKey_EnforcesQuotaAndEvidence_RecordsActualModel(
-        string mode, bool schoolOnline, int used, int count, string? expected)
+    [InlineData("up", 0, 2, "custom-model")]
+    [InlineData("up", 0, 1, "custom-model")]
+    [InlineData("down", 0, 2, "L1")]
+    [InlineData("invalid", 0, 2, "custom-model")]
+    [InlineData("up", 50, 2, "L1")]
+    public async Task CustomProvider_ProtectsKey_EnforcesQuotaAndRecordsActualModel(
+        string mode, int used, int count, string expected)
     {
         var (db, author, post) = await CreateThreadAsync(count);
         await using var database = db;
@@ -320,10 +325,7 @@ public class GenieAgentJobTests
         Assert.DoesNotContain(author.AiApiKeyCipher, preference);
         var config = GenieTestFactory.Configuration(new() { ["Genie:Model:ChatDeployment"] = "school-model" });
         var providers = new AiReplyGenerator(db, TimeProvider.System, credentials, client, config);
-        var ids = await db.Posts.Where(p => p.Id != post.Id).Select(p => p.Id).ToListAsync();
-        var school = new RecordingGenerator(_ => schoolOnline
-            ? Task.FromResult(new GeneratedAnswer("学校回答", true, ids))
-            : throw new HttpRequestException("offline"), true);
+        var school = new RecordingGenerator();
         var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new FixedConfidence(1), school,
             config, NullLogger<GenieAgentJob>.Instance, providers);
         if (used == 50)
@@ -333,18 +335,48 @@ public class GenieAgentJobTests
         var reply = Assert.Single(detail!.Comments);
         Assert.Equal(AiReplyState.Answered, detail.Post.AiReplyState);
         Assert.Equal(expected, reply.AiModelName);
-        Assert.Equal(expected == null ? AuthorType.Guidance : AuthorType.Ai, reply.AuthorType);
+        Assert.Equal(AuthorType.Ai, reply.AuthorType);
         Assert.False(string.IsNullOrWhiteSpace(reply.Content));
         Assert.DoesNotContain(Secret, JsonSerializer.Serialize(detail));
-        Assert.Equal(used == 50 || count < 2 ? 1 : 2, handler.Calls);
-        Assert.Equal(mode == "up" ? 0 : 1, school.Calls);
-        Assert.Equal(used == 50 || count < 2 ? used : 1, (await db.Users.AsNoTracking().SingleAsync()).AiDailyQuotaUsed);
+        Assert.Equal(used == 50 ? 1 : 2, handler.Calls);
+        Assert.Equal(0, school.Calls);
+        Assert.Equal(used == 50 ? used : 1, (await db.Users.AsNoTracking().SingleAsync()).AiDailyQuotaUsed);
         if (used == 50) Assert.Contains("配额", detail.Post.AiReplySkipReason);
         Assert.IsType<ConflictObjectResult>(await controller.Patch(post.Id, new AiReplyPatch(), Ct));
         Assert.IsType<NoContentResult>(await controller.Delete(Ct));
         var cleared = await db.Users.AsNoTracking().SingleAsync();
         Assert.Null(cleared.AiApiKeyCipher);
         Assert.Equal(AiProvider.School, cleared.AiProvider);
+    }
+
+    [Fact]
+    public async Task SchoolProvider_IgnoresStoredCustomCredential()
+    {
+        var (db, author, post) = await CreateThreadAsync(2);
+        await using var database = db;
+        using var handler = new FakeModel("up");
+        var client = new CustomAiClient(handler);
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), client);
+        var controller = new AiPreferencesController(db, null!, credentials, TimeProvider.System)
+            { ControllerContext = Controller(author.Id).ControllerContext };
+        var input = new AiCredentialRequest { BaseUrl = "https://example.org/v1", Model = "custom-model", ApiKey = Secret };
+        Assert.IsType<NoContentResult>(await controller.Store(input, Ct));
+        author.AiProvider = AiProvider.School;
+        await db.SaveChangesAsync();
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Model:ChatDeployment"] = "school-model" });
+        var providers = new AiReplyGenerator(db, TimeProvider.System, credentials, client, config);
+        var school = new RecordingGenerator();
+        var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new FixedConfidence(0.1), school,
+            config, NullLogger<GenieAgentJob>.Instance, providers);
+
+        await agent.RunAsync(post.Id, post.AiPlanId, Ct);
+
+        var reply = Assert.Single((await new BoardService(db).GetPostAsync(author.Id, post.Id, Ct))!.Comments);
+        Assert.Equal("school-model", reply.AiModelName);
+        Assert.True(reply.IsAIAnswer);
+        Assert.Equal(0.1, reply.Confidence);
+        Assert.Equal(1, school.Calls);
+        Assert.Equal(1, handler.Calls);
     }
 
     [Fact]

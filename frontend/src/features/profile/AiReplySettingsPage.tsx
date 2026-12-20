@@ -70,7 +70,7 @@ export function AiReplySettingsPage() {
   }
 
   return <div className="page">
-    <PageHeader title="AI 回复" subtitle="设置论坛帖子默认是否接受 AI 回复，以及回答的等待时间。" backTo="/me" backLabel="返回我的" />
+    <PageHeader title="AI 回复" subtitle="设置论坛 AI 回复和 Genie 问答共用的模型来源，以及帖子默认是否接受 AI 回复。" backTo="/me" backLabel="返回我的" />
     {preference.isPending && <p>正在读取设置…</p>}
     {preference.isError && <p className="form-error" role="alert">设置页预览：后端 AI 偏好接口尚未接入，当前值仅用于展示，暂时不能保存。{errorMessage(preference.error)}</p>}
     {data && <>
@@ -82,6 +82,7 @@ export function AiReplySettingsPage() {
         </FormField>
         <div className="row">{[0, 30, 120].map(value => <Button key={value} type="button" variant="secondary" onClick={() => setDelay(String(value))}>{value === 0 ? '立即' : `${value} 分钟`}</Button>)}</div>
         <fieldset className="stack"><legend>模型来源</legend>
+          <p className="small muted">此模型来源同时用于论坛 AI 回复和 Genie 问答，两者提示词不同，共用每日额度。</p>
           <label><input type="radio" name="ai-provider" checked={provider === 'School'} onChange={() => setProvider('School')} /> 学校免费 API</label>
           <label><input type="radio" name="ai-provider" checked={provider === 'Custom'} onChange={() => setProvider('Custom')} /> 使用自己的 API</label>
         </fieldset>

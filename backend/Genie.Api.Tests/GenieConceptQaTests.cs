@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Genie.Api.Controllers;
 using Genie.Api.Data;
 using Genie.Api.Enums;
 using Genie.Api.Models;
@@ -63,47 +65,6 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         }
         await db.SaveChangesAsync();
         return (db, genie, user, boardId);
-    }
-
-    // 只有显式开启时才调用收费 API，使用独立内存库的合成材料。
-    private sealed class LiveDeepSeekFactAttribute : FactAttribute
-    {
-        public LiveDeepSeekFactAttribute()
-        {
-            if (Environment.GetEnvironmentVariable("GENIE_TEST_DEEPSEEK") != "1")
-                Skip = "需要显式启用 DeepSeek 官方 API 联调";
-        }
-    }
-
-    [LiveDeepSeekFact]
-    public async Task DeepSeek_LiveSyntheticQueries()
-    {
-        var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 3);
-        await using var database = db;
-        var key = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY");
-        Assert.False(string.IsNullOrWhiteSpace(key));
-        var services = new ServiceCollection();
-        services.AddHttpClient(DeepSeekQueryClient.ClientName).RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        await using var provider = services.BuildServiceProvider();
-        var genie = WithModel(db, provider.GetRequiredService<IHttpClientFactory>(), key, TimeProvider.System);
-        await SeedScheduleAsync(db, user);
-        foreach (var item in Routine) await genie.QueryAsync(user.Id, item.Question, TZ_CN, default);
-        await CheckRoutineAsync(genie, user);
-        Assert.Equal(0, (await db.Users.AsNoTracking().SingleAsync()).AiDailyQuotaUsed);
-        foreach (var question in new[] { QuestionWithCourse, "软件工程里依赖倒置原则怎么理解", "什么是量子隧穿" })
-        {
-            var timer = Stopwatch.StartNew();
-            var response = await genie.QueryAsync(user.Id, question, TZ_CN, default);
-            outputLog.WriteLine($"{timer.Elapsed.TotalMilliseconds:F2} ms {question} {response.Answer}");
-            if (question.Contains("量子")) Assert.Empty(response.Sources);
-            else Assert.True(response.Sources.Count >= 2);
-        }
-        Assert.Equal(2, await db.QueryLogs.CountAsync(l => l.UsedModel));
-        var schedule = await genie.QueryAsync(user.Id, "明天数据库这门安排在几点钟碰头上课呀？", TZ_CN, default);
-        Assert.Equal(GenieIntent.NextClass, schedule.Intent);
-        Assert.Contains("A101", schedule.Answer);
-        Assert.Equal(3, await db.QueryLogs.CountAsync(l => l.UsedModel));
     }
 
     private static async Task SeedScheduleAsync(GenieDbContext db, User user)
@@ -180,7 +141,7 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         await using var database = db;
         await SeedScheduleAsync(db, user);
         using var mock = new ModelStub { Output = "offline" };
-        var service = WithModel(db, mock, "fake-secret");
+        var service = await WithCustomModelAsync(db, user, mock);
         foreach (var item in Routine) await local.QueryAsync(user.Id, item.Question, TZ_CN, default);
         await CheckRoutineAsync(service, user);
         var count = await service.QueryAsync(user.Id, "明天几节课", TZ_CN, default);
@@ -225,7 +186,7 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
                 new { course = "数据库", date = swap ? "明天" : "后天" }
             }
         }) };
-        var service = WithModel(db, mock, "fake-secret");
+        var service = await WithCustomModelAsync(db, user, mock);
         var reply = await service.QueryAsync(user.Id, "明天高数和后天数据库，分别有哪些要上缴的练习？", TZ_CN, default);
         Assert.Equal(1, mock.Calls);
         if (swap) Assert.Equal(GenieIntent.Unknown, reply.Intent);
@@ -249,7 +210,7 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         await SeedScheduleAsync(db, user);
         using var mock = new ModelStub { Output = JsonSerializer.Serialize(new
             { intent = "LocationQuery", @event = "Class", scopes = new[] { new { date, course } } }) };
-        var service = WithModel(db, mock, "fake-secret");
+        var service = await WithCustomModelAsync(db, user, mock);
         var result = await service.QueryAsync(user.Id, "明天数据库往哪个屋子跑？", TZ_CN, default);
         Assert.Equal(1, mock.Calls);
         Assert.Equal(GenieIntent.Unknown, result.Intent);
@@ -260,21 +221,55 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
     {
         public string Output { get; set; } = "";
         public int Calls { get; private set; }
+        public string? LastSystem { get; private set; }
+        public void Reset() { Calls = 0; LastSystem = null; }
+        public HttpClient CreateClient(string name) => new(this, false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var payload = body.RootElement;
+            // 保存凭据前的连通性验证固定只生成 4 个 tokens，不计入问答调用。
+            var probe = payload.GetProperty("max_tokens").GetInt32() == 4;
+            if (!probe)
+            {
+                Calls++;
+                LastSystem = payload.GetProperty("messages")[0].GetProperty("content").GetString();
+            }
+            Assert.Equal("https://example.org/v1/chat/completions", request.RequestUri!.ToString());
+            Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
+            Assert.Equal("fake-secret", request.Headers.Authorization.Parameter);
+            Assert.Equal("custom-model", payload.GetProperty("model").GetString());
+            if (!probe && Output == "offline") throw new HttpRequestException("offline");
+            var content = probe ? "OK" : Output;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { choices = new[] { new { finish_reason = "stop", message = new { content } } } })
+            };
+        }
+    }
+
+    private sealed class SchoolStub : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Calls { get; private set; }
         public HttpClient CreateClient(string name) => new(this, false);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Calls++;
-            Assert.Equal("https://api.deepseek.com/chat/completions", request.RequestUri!.ToString());
-            Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
-            Assert.Equal("fake-secret", request.Headers.Authorization.Parameter);
+            Assert.Equal("https://school.example/v1/chat/completions", request.RequestUri!.ToString());
+            Assert.Equal("Bearer school-key", request.Headers.Authorization?.ToString());
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
-            Assert.Equal("deepseek-flash", body.RootElement.GetProperty("model").GetString());
-            Assert.Equal("disabled", body.RootElement.GetProperty("thinking").GetProperty("type").GetString());
-            if (Output == "offline") throw new HttpRequestException("offline");
+            Assert.Equal("school-model", body.RootElement.GetProperty("model").GetString());
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { usage = new { prompt_tokens = 100, completion_tokens = 10 }, choices = new[] { new { finish_reason = "stop", message = new { content = Output } } } })
+                Content = JsonContent.Create(new
+                {
+                    choices = new[]
+                    {
+                        new { finish_reason = "stop", message = new { content = """{"intent":"NextClass","event":"Class","scopes":[{"course":"软件工程","date":"明天"}]}""" } }
+                    }
+                })
             };
         }
     }
@@ -284,10 +279,48 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static GenieQueryService WithModel(GenieDbContext db, IHttpClientFactory clients, string key, TimeProvider? clock = null)
+    // 用与论坛回复相同的模型设置构造 Genie（自备 API 分支）；credential=false 模拟已选 Custom 但没保存凭据。
+    private static async Task<GenieQueryService> WithCustomModelAsync(GenieDbContext db, User user,
+        ModelStub handler, TimeProvider? clock = null, bool credential = true)
     {
-        var config = GenieTestFactory.Configuration(new() { ["DEEPSEEK_API_KEY"] = key });
-        var model = new DeepSeekQueryClient(clients, config, db, clock ?? new ProjectClock(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero)), NullLogger<DeepSeekQueryClient>.Instance);
+        var custom = new CustomAiClient(handler);
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), custom);
+        if (credential)
+        {
+            var error = await credentials.SaveAsync(user.Id, new AiCredentialRequest
+            {
+                BaseUrl = "https://example.org/v1", Model = "custom-model", ApiKey = "fake-secret"
+            }, default);
+            Assert.Null(error);
+        }
+        user.AiProvider = AiProvider.Custom;
+        await db.SaveChangesAsync();
+        handler.Reset();
+        var config = GenieTestFactory.Configuration();
+        var model = new GenieChatModelClient(db, credentials, custom, config,
+            clock ?? new ProjectClock(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero)),
+            NullLogger<GenieChatModelClient>.Instance);
+        return Build(db, config, model);
+    }
+
+    // 学校模型分支：与论坛回复共用同一个 GenieModelClient 配置。
+    private static GenieQueryService WithSchoolModel(GenieDbContext db, IHttpClientFactory schoolClients)
+    {
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Model:EnableChat"] = "true" });
+        var custom = new CustomAiClient(new ModelStub());
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), custom);
+        var school = new GenieModelClient(schoolClients, new GenieModelOptions
+        {
+            Provider = "DashScope", BaseUrl = "https://school.example/v1", AuthMode = "Bearer",
+            ApiKey = "school-key", ChatDeployment = "school-model"
+        });
+        var model = new GenieChatModelClient(db, credentials, custom, config, TimeProvider.System,
+            NullLogger<GenieChatModelClient>.Instance, school);
+        return Build(db, config, model);
+    }
+
+    private static GenieQueryService Build(GenieDbContext db, IConfiguration config, GenieChatModelClient model)
+    {
         var matcher = new CourseMatcher(db);
         var concept = new ConceptQaService(matcher, new KeywordConceptRetriever(db), new WeightedConfidenceCalculator(config),
             new ExtractiveAnswerGenerator(), config, model);
@@ -295,12 +328,12 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
     }
 
     [Fact]
-    public async Task DeepSeek_UsesOnlyIntentForFacts_AndValidatedSourcesForConcepts()
+    public async Task SharedProvider_UsesOnlyIntentForFacts_AndValidatedSourcesForConcepts()
     {
         var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 3);
         await using var database = db;
         using var mock = new ModelStub { Output = """{"intent":"NextClass","event":"Class","scopes":[{"course":"软件工程","date":"明天"}],"answer":"编造的教室"}""" };
-        var genie = WithModel(db, mock, "fake-secret");
+        var genie = await WithCustomModelAsync(db, user, mock);
         var result = await genie.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
         Assert.Equal(GenieIntent.NextClass, result.Intent);
         Assert.DoesNotContain("编造的教室", result.Answer);
@@ -309,6 +342,9 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         Assert.Contains("来自模型的解释", concept.Answer);
         Assert.Equal(2, concept.Sources.Count);
         Assert.All(concept.Sources, s => Assert.StartsWith("/api/posts/", s.SourceUrl));
+        // Genie 问答与论坛回复共用模型，但使用面向直接提问的提示词。
+        Assert.Contains("直接回答", mock.LastSystem);
+        Assert.NotEqual(ExternalGenieAnswerGenerator.Instructions, mock.LastSystem);
         Assert.Equal(2, await db.QueryLogs.CountAsync(l => l.UsedModel));
         Assert.Equal(2, mock.Calls);
     }
@@ -316,27 +352,83 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
     [Theory]
     [InlineData("offline")]
     [InlineData("garbage")]
-    [InlineData("{\"intent\":\"123\",\"answer\":\"invalid\",\"citations\":[1,99]}")]
-    public async Task DeepSeek_InvalidResponseUsesLocalAnswers(string output)
+    public async Task CustomModel_InvalidResponseUsesLocalAnswers(string output)
     {
         var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 3);
         await using var database = db;
         using var mock = new ModelStub { Output = output };
-        var genie = WithModel(db, mock, "fake-secret");
+        var genie = await WithCustomModelAsync(db, user, mock);
         Assert.Equal(GenieIntent.NextClass, (await genie.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default)).Intent);
         Assert.Contains("同学分享", (await genie.QueryAsync(user.Id, QuestionWithCourse, TZ_CN, default)).Answer);
         Assert.False(await db.QueryLogs.AnyAsync(l => l.UsedModel));
     }
 
+    // 概念回答只接受至少两条经过编号校验的引用，越界引用会让整次回答退回本地抽取。
     [Fact]
-    public async Task DeepSeek_NoEvidenceOrQuotaOrKey_SkipsExternalRequests()
+    public async Task CustomModel_InvalidConceptCitations_UsesLocalExtractiveAnswer()
+    {
+        var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 3);
+        await using var database = db;
+        using var mock = new ModelStub { Output = """{"answer":"来自模型的解释","citations":[1,99]}""" };
+        var genie = await WithCustomModelAsync(db, user, mock);
+        var response = await genie.QueryAsync(user.Id, QuestionWithCourse, TZ_CN, default);
+        Assert.Contains("同学分享", response.Answer);
+        Assert.NotEmpty(response.Sources);
+        Assert.False((await db.QueryLogs.SingleAsync()).UsedModel);
+    }
+
+    // 个人数据问题本地查库，不消耗模型额度。
+    [Fact]
+    public async Task MyPostCount_AnswersLocally()
+    {
+        var (db, genie, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 3);
+        await using var database = db;
+
+        var response = await genie.QueryAsync(user.Id, "我发多少帖子了？", TZ_CN, default);
+
+        Assert.Equal(GenieIntent.MyPostCountQuery, response.Intent);
+        Assert.Equal(GenieAnswerType.Structured, response.AnswerType);
+        Assert.Contains("3 篇帖子", response.Answer);
+        Assert.DoesNotContain("未识别", response.Answer);
+        Assert.False((await db.QueryLogs.SingleAsync()).UsedModel);
+    }
+
+    // 意图和模型都无法归入校园查询时，用同一模型给出通用回答，并标记为使用模型。
+    [Fact]
+    public async Task UnknownQuestion_FallsBackToGeneralModelAnswer()
+    {
+        var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 0);
+        await using var database = db;
+        using var mock = new ModelStub { Output = """{"answer":"今天多云，出门记得带伞。"}""" };
+        var genie = await WithCustomModelAsync(db, user, mock);
+
+        var result = await genie.QueryAsync(user.Id, "今天天气怎么样", TZ_CN, default);
+
+        Assert.Equal(GenieIntent.Unknown, result.Intent);
+        Assert.Equal(GenieAnswerType.General, result.AnswerType);
+        Assert.Contains("今天多云", result.Answer);
+        Assert.Contains("不在已接入", mock.LastSystem);
+        Assert.Equal(2, mock.Calls); // 一次意图解析 + 一次通用回答
+        var log = await db.QueryLogs.SingleAsync();
+        Assert.True(log.UsedModel);
+        Assert.True(log.WasSuccessful);
+        Assert.Equal(2, (await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id)).AiDailyQuotaUsed);
+    }
+
+    [Fact]
+    public async Task CustomModel_NoEvidenceOrQuotaOrCredential_SkipsExternalRequests()
     {
         var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 0);
         await using var database = db;
         using var mock = new ModelStub();
-        var genie = WithModel(db, mock, "fake-secret");
+        var genie = await WithCustomModelAsync(db, user, mock);
+        // 没有证据的概念问题直接拒答，不调用模型。
         await genie.QueryAsync(user.Id, QuestionWithCourse, TZ_CN, default);
-        await WithModel(db, mock, "").QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
+        // 已选自备 API 但没有保存凭据。
+        var other = await TestDb.CreateUserAsync(db, "no-key@test.com");
+        await (await WithCustomModelAsync(db, other, mock, credential: false))
+            .QueryAsync(other.Id, ComplexQuestion, TZ_CN, default);
+        // 当日额度用完后不再外呼。
         user.AiDailyQuotaDate = new DateOnly(2026, 12, 19);
         user.AiDailyQuotaUsed = 50;
         await db.SaveChangesAsync();
@@ -344,24 +436,37 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         Assert.Equal(0, mock.Calls);
     }
 
+    // Genie 每次实际模型调用与论坛回复共用每用户每天 50 次额度。
     [Fact]
-    public async Task DeepSeek_StopsAtBeijingMidnight_AndSharesTenYuanAcrossUsers()
+    public async Task CustomModel_EachCallSharesForumDailyQuota()
     {
         var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 0);
         await using var database = db;
-        var other = await TestDb.CreateUserAsync(db, "budget@test.com");
         using var mock = new ModelStub { Output = """{"intent":"NextClass","event":"Class","scopes":[{"course":"软件工程","date":"明天"}]}""" };
-        var end = new DateTimeOffset(2027, 1, 20, 16, 0, 0, TimeSpan.Zero);
-        var before = WithModel(db, mock, "fake-secret", new ProjectClock(end.AddSeconds(-1)));
-        await before.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
-        Assert.Equal(280, (await db.DeepSeekBudgets.AsNoTracking().SingleAsync()).ReservedMicroYuan);
-        var expired = WithModel(db, mock, "fake-secret", new ProjectClock(end));
-        await expired.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
-        await db.DeepSeekBudgets.ExecuteUpdateAsync(s => s.SetProperty(b => b.ReservedMicroYuan, 9_999_999L));
-        var result = await before.QueryAsync(other.Id, ComplexQuestion, TZ_CN, default);
+        var genie = await WithCustomModelAsync(db, user, mock);
+        await genie.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
+        var afterFirst = await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
+        Assert.Equal(1, afterFirst.AiDailyQuotaUsed);
+        await genie.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
+        Assert.Equal(2, (await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id)).AiDailyQuotaUsed);
+        Assert.Equal(2, mock.Calls);
+    }
+
+    // 选择学校模型时走与论坛回复相同的 GenieModelClient 配置。
+    [Fact]
+    public async Task SchoolProvider_RoutesGenieToSchoolModel()
+    {
+        var (db, _, user, _) = await CreateUserWithBoardAndPostsAsync("软件工程", 0);
+        await using var database = db;
+        using var school = new SchoolStub();
+        var genie = WithSchoolModel(db, school);
+
+        var result = await genie.QueryAsync(user.Id, ComplexQuestion, TZ_CN, default);
+
         Assert.Equal(GenieIntent.NextClass, result.Intent);
-        Assert.Equal(1, mock.Calls);
-        Assert.Equal(0, (await db.Users.AsNoTracking().SingleAsync(u => u.Id == other.Id)).AiDailyQuotaUsed);
+        Assert.Equal(1, school.Calls);
+        Assert.Equal(1, (await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id)).AiDailyQuotaUsed);
+        Assert.True((await db.QueryLogs.SingleAsync()).UsedModel);
     }
 
     // 1) 检索充分：3 条高相关帖子 → 带引用回答，置信度 ≥ 阈值
