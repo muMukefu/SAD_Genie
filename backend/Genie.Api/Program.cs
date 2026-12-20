@@ -43,9 +43,25 @@ builder.Services.AddDataProtection()
     .SetApplicationName("Genie.Api")
     .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
-// 注册数据库上下文（SQLite）
-builder.Services.AddDbContext<GenieDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+// 默认使用 SQLite，可通过配置切换到 PostgreSQL。
+var postgres = builder.Configuration.GetConnectionString("GeniePostgres");
+var useTeamDatabase = builder.Environment.IsDevelopment()
+    && builder.Configuration.GetValue<bool>("UseTeamDatabase")
+    && string.IsNullOrWhiteSpace(postgres)
+    && Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection") == null;
+if (useTeamDatabase)
+{
+    postgres = new NpgsqlConnectionStringBuilder
+    {
+        Host = "127.0.0.1", Database = "genie_shared", Username = "genie_shared",
+        Password = File.ReadAllText(Path.Combine(builder.Environment.ContentRootPath, "../db/shared.local")).Trim()
+    }.ConnectionString;
+}
+if (!string.IsNullOrWhiteSpace(postgres))
+    builder.Services.AddDbContext<GenieDbContext, PostgresContext>(options => options.UseNpgsql(postgres));
+else
+    builder.Services.AddDbContext<GenieDbContext>(options =>
+        options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 // Hangfire：后台任务调度。
 // 开发期用内存存储（进程重启丢失，MVP 够用）；切 PostgreSQL 后换 .UsePostgreSqlStorage(...) 实现持久化。
@@ -54,7 +70,8 @@ builder.Services.AddHangfire(config => config
     .UseSimpleAssemblyNameTypeSerializer()
     .UseRecommendedSerializerSettings()
     .UseInMemoryStorage());
-builder.Services.AddHangfireServer();
+var runJobs = builder.Configuration.GetValue("RunJobs", string.IsNullOrWhiteSpace(postgres));
+if (runJobs) builder.Services.AddHangfireServer();
 
 // 注册业务服务
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
@@ -96,7 +113,7 @@ else
 
 if (vectorSearch)
 {
-    var connectionString = builder.Configuration.GetConnectionString("GenieVector");
+    var connectionString = useTeamDatabase ? postgres : builder.Configuration.GetConnectionString("GenieVector");
     if (string.IsNullOrWhiteSpace(connectionString))
         throw new InvalidOperationException("启用 Genie 向量检索时必须设置 ConnectionStrings:GenieVector。");
 
@@ -205,10 +222,34 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
+var teamHost = builder.Configuration["Team:Host"];
+if (teamHost != null)
+{
+    if (!TeamAccess.ValidAddress(teamHost) || string.IsNullOrEmpty(postgres) ||
+        builder.Environment.IsDevelopment() || jwtKey.Length < 40 || jwtKey.Contains("Dev-Only"))
+        throw new InvalidOperationException("Invalid team host configuration");
+    builder.WebHost.UseUrls($"http://{teamHost}:5080");
+    builder.Services.AddHostedService<TeamAccess>();
+}
 var app = builder.Build();
+if (teamHost != null)
+{
+    var peers = builder.Configuration["Team:ApiPeers"]!.Split(',', StringSplitOptions.TrimEntries);
+    if (!peers.All(TeamAccess.ValidAddress)) throw new InvalidOperationException("Invalid API peer");
+    app.Use(async (context, next) =>
+    {
+        var peer = context.Connection.RemoteIpAddress?.ToString();
+        if (peer != teamHost && !peers.Contains(peer))
+        {
+            context.Response.StatusCode = 403;
+            return;
+        }
+        await next();
+    });
+}
 
 // 开发环境启动时自动应用迁移：避免本地 genie.db 与模型不一致（新拉代码后无需手动 dotnet ef database update）。
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(postgres))
 {
     using var migrationScope = app.Services.CreateScope();
     var sp = migrationScope.ServiceProvider;
@@ -259,7 +300,7 @@ if (app.Environment.IsDevelopment())
     app.UseHangfireDashboard("/hangfire");
 }
 
-app.UseHttpsRedirection();
+if (teamHost == null) app.UseHttpsRedirection();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseCors();
 
@@ -275,6 +316,7 @@ app.MapHealthChecks("/health");
 // 必须在 app.Build() 之后、通过 DI 获取 IRecurringJobManager 注册——
 // 不能用静态 RecurringJob.AddOrUpdate，否则会在 JobStorage 初始化前调用导致启动崩溃。
 // 用泛型重载 AddOrUpdate<T>，Hangfire 执行时会自动建 scope 解析 scoped 服务，不捕获任何局部变量。
+if (runJobs)
 using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<AiReplyPlanner>()
