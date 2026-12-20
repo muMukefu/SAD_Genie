@@ -60,6 +60,7 @@ public sealed class GenieCommentFeedbackService(GenieDbContext db)
         {
             PostId = postId,
             IsGenieGuidance = true,
+            AuthorType = global::Genie.Api.Enums.AuthorType.Guidance,
             Content = HiddenNotice
         });
         await db.Posts.Where(post => post.Id == postId)

@@ -27,22 +27,42 @@ public partial class GenieQueryService : IGenieQueryService
     private readonly IGenieIntentClassifier _classifier;
     private readonly ICourseMatcher _courseMatcher;
     private readonly IConceptQaService _conceptQaService;
+    private readonly DeepSeekQueryClient? _deepSeek;
 
     public GenieQueryService(GenieDbContext db, IGenieIntentClassifier classifier,
-        ICourseMatcher courseMatcher, IConceptQaService conceptQaService)
+        ICourseMatcher courseMatcher, IConceptQaService conceptQaService, DeepSeekQueryClient? deepSeek = null)
     {
         _db = db;
         _classifier = classifier;
         _courseMatcher = courseMatcher;
         _conceptQaService = conceptQaService;
+        _deepSeek = deepSeek;
     }
 
     public async Task<GenieQueryResponse> QueryAsync(Guid userId, string question, int tzOffsetMinutes,
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var intent = _classifier.Classify(question);
-        var result = await HandleAsync(userId, question, intent, tzOffsetMinutes, cancellationToken);
+        var normalized = NormalizeSpokenDate(question);
+        var local = _classifier.Classify(normalized);
+        var intent = local;
+        var result = await HandleAsync(userId, normalized, intent, tzOffsetMinutes, cancellationToken);
+        var usedPlan = false;
+        if (_deepSeek != null && (local == GenieIntent.Unknown || result.NeedsParsing && !NamedCourseQuestion().IsMatch(normalized))
+            && !ContainsAny(normalized, "退课", "选课", "退选", "加课", "换课", "免修"))
+        {
+            var plan = await _deepSeek.ParseAsync(userId, normalized, cancellationToken);
+            if (plan != null && (local == GenieIntent.Unknown || local == plan.Intent)
+                && await ValidatePlanAsync(userId, normalized, plan, cancellationToken) is string parsed)
+            {
+                intent = plan.Intent;
+                if (parsed != normalized || intent != local)
+                {
+                    result = await HandleAsync(userId, parsed, intent, tzOffsetMinutes, cancellationToken);
+                    usedPlan = true;
+                }
+            }
+        }
         stopwatch.Stop();
 
         var responseTimeMs = (int)stopwatch.ElapsedMilliseconds;
@@ -55,7 +75,7 @@ public partial class GenieQueryService : IGenieQueryService
             AnswerType = result.AnswerType,
             WasSuccessful = wasSuccessful,
             Confidence = result.Confidence,
-            UsedModel = result.UsedModel,
+            UsedModel = result.UsedModel || usedPlan,
             ResponseTimeMs = responseTimeMs,
             References = result.Sources.Count > 0
                 ? string.Join("、", result.Sources.Select(source => source.Label).Distinct())
@@ -217,7 +237,7 @@ public partial class GenieQueryService : IGenieQueryService
         if (MentionsUnmatchedCourse(timeQuestion))
         {
             var enrolled = await _courseMatcher.GetEnrolledAsync(userId, cancellationToken);
-            return QueryResult.Of(GenieAnswerType.Structured, CourseClarification(enrolled, "作业"));
+            return QueryResult.Unresolved(CourseClarification(enrolled, "作业"));
         }
 
         var periodLabel = ranges.Count == 0 ? "未来 7 天" : string.Join("、", ranges
@@ -405,8 +425,13 @@ public partial class GenieQueryService : IGenieQueryService
             return QueryResult.Of(GenieAnswerType.Structured, "请检查日期或日期范围。");
         if (ranges.Sum(range => (range.To!.Value - range.From!.Value).TotalDays) > 210)
             return QueryResult.Of(GenieAnswerType.Structured, "一次课表查询最多覆盖 30 周，请缩小日期范围。");
-        if (MentionsUnmatchedCourse(TimetableWords().Replace(timeQuestion, " ")))
-            return QueryResult.Of(GenieAnswerType.Structured, "未匹配到你提到的课程，请核对已选课程的名称或课程代码。");
+        var periodMatches = PeriodExpression().Matches(timeQuestion);
+        var requestedPeriods = periodMatches.Select(m => m.Groups["no"].Success
+            ? ParseTeachingWeek(m.Groups["no"].Value) : 1).Distinct().ToArray();
+        if (requestedPeriods.Any(no => !TongjiPeriodTable.Periods.Any(p => p.No == no)))
+            return QueryResult.Of(GenieAnswerType.Structured, $"请指定第 1 至第 {TongjiPeriodTable.Periods.Count} 节。");
+        if (MentionsUnmatchedCourse(TimetableWords().Replace(PeriodExpression().Replace(timeQuestion, " "), " ")))
+            return QueryResult.Unresolved("未匹配到你提到的课程，请核对已选课程的名称或课程代码。");
         var pattern = ContainsAny(timeQuestion, "自定义周", "特殊周") ? WeekPattern.Custom
             : timeQuestion.Contains("单周") ? WeekPattern.Odd
             : timeQuestion.Contains("双周") ? WeekPattern.Even : (WeekPattern?)null;
@@ -424,6 +449,10 @@ public partial class GenieQueryService : IGenieQueryService
         var selected = MentionedCourses(mentions).Select(course => course.Id).ToHashSet();
         var weekdays = days.Select(day => day.Weekday).Distinct().ToArray();
         var rows = await PersonalSchedule.ForWeekdaysAsync(_db, userId, weekdays, cancellationToken);
+
+        if (requestedPeriods.Length > 0)
+            rows = rows.Where(row => requestedPeriods.Any(no =>
+                row.Slot.StartPeriod <= no && no <= row.Slot.EndPeriod)).ToList();
 
         if (nextOnly)
         {
@@ -452,6 +481,7 @@ public partial class GenieQueryService : IGenieQueryService
         }
 
         var confirmed = new List<string>();
+        var periods = new HashSet<(DateOnly? Date, int? Week, int Weekday, int Period)>();
         var pending = new List<string>();
         var requests = weekMatches.Length > 0
             ? weekMatches.SelectMany((match, index) =>
@@ -488,11 +518,17 @@ public partial class GenieQueryService : IGenieQueryService
                     ? $"{day.Date:M月d日} {FormatWeekday(day.Weekday)} " : $"{day.Label} ";
                 var line = $"· {label}第{schedule.StartPeriod}-{schedule.EndPeriod}节《{row.Name}》"
                     + $"（{schedule.Classroom ?? "教室待定"}）";
+                var slotEnd = TongjiPeriodTable.Periods.FirstOrDefault(period => period.No == schedule.EndPeriod)?.End;
+                if (slotStart is TimeOnly start && slotEnd is TimeOnly end)
+                    line += $" {start:HH:mm}–{end:HH:mm}";
                 if (teachingWeek.HasValue || patternOnly)
                     line += $" [{row.AcademicYear} · {row.Semester}]";
                 var needsCalendar = day.Date.HasValue && row.FirstWeekMonday == default;
                 if (patternOnly || needsCalendar)
                     line += $" · {FormatScheduleWeeks(schedule.StartWeek, schedule.EndWeek, schedule.WeekPattern, schedule.CustomWeeks)}";
+                if (!needsCalendar && !patternOnly)
+                    foreach (var period in TongjiPeriodTable.Periods.Where(p => p.No >= schedule.StartPeriod && p.No <= schedule.EndPeriod))
+                        periods.Add((day.Date, requestedTeachingWeek, day.Weekday, period.No));
                 (needsCalendar ? pending : confirmed).Add(line);
             }
         }
@@ -505,15 +541,24 @@ public partial class GenieQueryService : IGenieQueryService
             : teachingWeek is int number ? $"第 {number} 教学周{(days.Count == 1 ? days[0].Label : "")}"
             : days.Count == 1 ? days[0].Label : string.Join("、", ranges.Select(range =>
                 FormatDateRange(range.From!.Value, range.To!.Value, tzOffsetMinutes)).Distinct());
+        var filter = string.Join("、", periodMatches.Select(m => m.Value).Distinct());
+        if (filter.Length == 0)
+            filter = morningOnly ? "上午" : afternoonOnly ? "下午" : eveningOnly ? "晚上" : "";
         if (confirmed.Count == 0 && pending.Count == 0)
-            return QueryResult.Of(GenieAnswerType.Structured, $"{heading}没有课。");
+            return QueryResult.Of(GenieAnswerType.Structured, $"{heading}{filter}没有课。");
+        if (days.Count == 1 && days[0].Date is DateOnly single && !teachingWeek.HasValue && !patternOnly)
+            heading = $"{single:M月d日} {FormatWeekday(days[0].Weekday)}"
+                + (heading == FormatWeekday(days[0].Weekday) ? "" : $"（{heading}）");
+        heading += filter;
+        var count = requestedPeriods.Length == 0 && periods.Count > 0 ? $"，覆盖 {periods.Count} 节课" : "";
         var answer = confirmed.Count > 0
-            ? $"{heading}共有 {confirmed.Count} 项排课：\n" + string.Join("\n", confirmed)
+            ? $"{heading}共有 {confirmed.Count} 项排课{count}：\n" + string.Join("\n", confirmed)
             : $"{heading}的排课需要确认教学周。";
         if (pending.Count > 0)
             answer += "\n\n以下课程缺少学期起始日期，请按适用周次核对，或直接问「第 3 教学周有什么课」：\n"
                 + string.Join("\n", pending);
-        answer += "\n\n节次对应的具体时间以学校节次表为准。";
+        if (pending.Count == 0 && !patternOnly && days.Count == 1 && confirmed.Count == 1 && location)
+            answer = $"{heading}上课地点与时间\n{confirmed[0]}";
         return QueryResult.Of(GenieAnswerType.Structured, answer, null,
             new[] { new GenieAnswerSource("课程表", null, null, pending.Count == 0) });
     }
@@ -588,7 +633,7 @@ public partial class GenieQueryService : IGenieQueryService
         "有什么", "有哪些", "还剩", "剩下", "哪些", "什么", "哪门", "哪个", "每门", "所有", "全部",
         "这门课", "那门课", "哪门课", "这门", "那门", "该课程", "本课程", "各门课", "各科", "课程",
         "我们", "我", "你们", "你", "请问", "帮忙", "帮我", "查一下", "看看", "一下",
-        "需要", "要交", "要做", "提交", "截止", "到期", "作业", "任务", "还有", "已经", "快要",
+        "要去听", "听哪几门", "上哪几门", "哪几门", "要去", "去听", "东西得交", "东西要交", "得交", "要上交", "需要", "要交", "要做", "提交", "截止", "到期", "作业", "任务", "还有", "已经", "快要",
         "多少", "几个", "几项", "几点", "哪天", "列出", "最早", "最近的", "最晚", "分别", "各自", "以及",
         "未完成", "没完成", "没交", "尚未", "未交", "待交",
         "和", "与", "及", "或", "到", "至", "都", "是", "在", "会", "能", "可以", "课", "交",
@@ -683,7 +728,13 @@ public partial class GenieQueryService : IGenieQueryService
     };
 
     private static string FormatTime(DateTimeOffset time, int tzOffsetMinutes)
-        => time.ToOffset(TimeSpan.FromMinutes(tzOffsetMinutes)).ToString("M月d日 HH:mm");
+    {
+        var offset = TimeSpan.FromMinutes(tzOffsetMinutes);
+        var local = time.ToOffset(offset);
+        var delta = (local.Date - DateTimeOffset.UtcNow.ToOffset(offset).Date).Days;
+        var relative = delta switch { 0 => "今天", 1 => "明天", 2 => "后天", > 2 => $"{delta} 天后", _ => "已过" };
+        return $"{local:M月d日 HH:mm}（{FormatWeekday(IsoWeekday(local.DayOfWeek))}，{relative}）";
+    }
 
     private static string FormatWeekday(int dayOfWeek) => dayOfWeek switch
     {
@@ -788,7 +839,7 @@ public partial class GenieQueryService : IGenieQueryService
         => keywords.Any(keyword => text.Contains(keyword, StringComparison.OrdinalIgnoreCase));
 
     internal static bool HasScheduleTime(string question)
-        => DateExpression().IsMatch(question) || TeachingWeekExpression().IsMatch(question)
+        => DateExpression().IsMatch(question) || TeachingWeekExpression().IsMatch(question) || AsksForPeriod(question)
             || ContainsAny(question, "单周", "双周", "自定义周", "特殊周");
 
     private static TimeRange ParseTimeRange(string question, int tzOffsetMinutes)
@@ -880,10 +931,10 @@ public partial class GenieQueryService : IGenieQueryService
     [GeneratedRegex(@"[\p{L}\p{Nd}]{2,}")]
     private static partial Regex CourseText();
 
-    [GeneratedRegex(@"下节课|下一节|课程表|课表|自定义周|特殊周|单周|双周|重修课|有没有课|几节课|上课|有啥课|上午|下午|晚上|早上|第\s*\d+\s*节|next class", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"下节课|下一节|课程表|课表|自定义周|特殊周|单周|双周|重修课|有没有课|几节课|上课|有啥课|上午|下午|晚上|早上|早晨|午后|晚间|夜间|next class", RegexOptions.IgnoreCase)]
     private static partial Regex TimetableWords();
 
-    [GeneratedRegex("在哪里|在哪儿|在哪|哪个教室|教室|地点|位置|几楼|where", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("在哪里|在哪儿|在哪|去哪间教室|哪间教室|哪个教室|哪栋楼|教室|地点|位置|几楼|where", RegexOptions.IgnoreCase)]
     private static partial Regex LocationWords();
 
     [GeneratedRegex("以及|和|与|[、，,；;]")]
@@ -903,6 +954,9 @@ public partial class GenieQueryService : IGenieQueryService
         public bool WasAnswered { get; }
         public double? Confidence { get; }
         public bool UsedModel { get; }
+        public bool NeedsParsing { get; private init; }
+        public static QueryResult Unresolved(string message) =>
+            new(GenieAnswerType.Structured, message, null, Array.Empty<GenieAnswerSource>()) { NeedsParsing = true };
 
         public QueryResult(GenieAnswerType answerType, string answer, Guid? eventId,
             IReadOnlyList<GenieAnswerSource> sources, bool wasAnswered = false,

@@ -13,6 +13,7 @@ public enum GenieTriggerState
 {
     NotFound,
     Ineligible,
+    QuotaExceeded,
     Ready
 }
 
@@ -22,7 +23,8 @@ public sealed class GenieAgentJob(
     IConfidenceCalculator confidenceCalculator,
     [FromKeyedServices(GenieAgentJob.GeneratorKey)] IAnswerGenerator generator,
     IConfiguration configuration,
-    ILogger<GenieAgentJob> logger)
+    ILogger<GenieAgentJob> logger,
+    AiReplyGenerator providers)
 {
     public const string GeneratorKey = "GenieAgent";
     private const string Guidance = "Genie 暂时无法提供有依据的回答，建议向同学或助教求助。";
@@ -36,13 +38,24 @@ public sealed class GenieAgentJob(
         if (!await VisibleToAuthor(db, authorPosts).AnyAsync(cancellationToken))
             return GenieTriggerState.NotFound;
 
-        return await EligiblePosts(db).AnyAsync(post => post.Id == postId, cancellationToken)
-            ? GenieTriggerState.Ready
-            : GenieTriggerState.Ineligible;
+        if (!await EligiblePosts(db).AnyAsync(post => post.Id == postId, cancellationToken))
+            return GenieTriggerState.Ineligible;
+        return await providers.ExhaustedAsync(userId, generator.UsesExternalModel, cancellationToken)
+            ? GenieTriggerState.QuotaExceeded : GenieTriggerState.Ready;
     }
 
+    internal Task<Guid?> CurrentPlanAsync(Guid postId, CancellationToken ct) =>
+        EligiblePosts(db).Where(p => p.Id == postId).Select(p => (Guid?)p.AiPlanId).SingleOrDefaultAsync(ct);
+
     [DisableConcurrentExecution("genie-agent:{0}", 30)]
-    public async Task RunAsync(Guid postId, CancellationToken cancellationToken)
+    public Task RunAsync(Guid postId, CancellationToken cancellationToken) =>
+        ExecuteAsync(postId, null, cancellationToken);
+
+    [DisableConcurrentExecution("genie-agent:{0}", 30)]
+    public Task RunAsync(Guid postId, Guid planId, CancellationToken cancellationToken) =>
+        ExecuteAsync(postId, planId, cancellationToken);
+
+    private async Task ExecuteAsync(Guid postId, Guid? planId, CancellationToken cancellationToken)
     {
         var run = new GenieAgentRun { StartedAtUtc = DateTime.UtcNow };
         db.GenieAgentRuns.Add(run);
@@ -50,7 +63,7 @@ public sealed class GenieAgentJob(
 
         try
         {
-            if (await ProcessAsync(postId, run, cancellationToken))
+            if (await ProcessAsync(postId, planId, run, cancellationToken))
                 return;
 
             run.Outcome = GenieAgentOutcome.Superseded;
@@ -64,16 +77,21 @@ public sealed class GenieAgentJob(
         catch (Exception)
         {
             await RecordFailureAsync(run, GenieAgentOutcome.Failed);
+            if (planId.HasValue)
+                await db.Posts.Where(p => p.Id == postId && p.AiPlanId == planId && p.AiReplyState == AiReplyState.Waiting)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.AiReplyState, AiReplyState.Failed)
+                        .SetProperty(p => p.AiReplySkipReason, "GenerationFailed"), cancellationToken);
             throw;
         }
     }
 
-    private async Task<bool> ProcessAsync(Guid postId, GenieAgentRun run, CancellationToken cancellationToken)
+    private async Task<bool> ProcessAsync(Guid postId, Guid? planId, GenieAgentRun run, CancellationToken cancellationToken)
     {
         var post = await EligiblePosts(db)
-            .Where(post => post.Id == postId)
+            .Where(post => post.Id == postId && (planId == null || post.AiPlanId == planId))
             .Select(post => new
             {
+                post.AiPlanId,
                 post.AuthorId,
                 post.Title,
                 post.Content,
@@ -103,14 +121,19 @@ public sealed class GenieAgentJob(
         var configuredThreshold = configuration.GetValue("Genie:ConceptThreshold", 0.7);
         var threshold = double.IsFinite(configuredThreshold) ? Math.Clamp(configuredThreshold, 0.7, 1) : 0.7;
 
+        string? model = null, warning = null;
         GeneratedAnswer? answer = null;
         var outcome = GenieAgentOutcome.InsufficientEvidence;
         if (evidence.Length >= 2 && double.IsFinite(confidence) && confidence >= threshold)
         {
             var labels = post.LegacyName ?? string.Join("、", post.Tags.Select(t => t.Name));
             var context = $"课程标签：{labels}\n教学周：{post.TeachingWeek?.ToString() ?? "未提供"}";
-            (answer, outcome) = await TryGenerateAsync(postId, $"{question}\n\n{context}", evidence, run,
-                cancellationToken);
+            var prompt = $"{question}\n\n{context}";
+            var watch = Stopwatch.StartNew();
+            (answer, model, warning) = await providers.GenerateAsync(post.AuthorId, prompt, evidence,
+                generator, run, cancellationToken);
+            run.GenerationTimeMs = (int)watch.ElapsedMilliseconds;
+            outcome = GenieAgentOutcome.EmptyAnswer;
         }
 
         var content = answer?.Answer.Trim() ?? string.Empty;
@@ -122,6 +145,8 @@ public sealed class GenieAgentJob(
         {
             PostId = postId,
             Content = hasAnswer ? content[..Math.Min(content.Length, 2000)] : Guidance,
+            AuthorType = hasAnswer ? AuthorType.Ai : AuthorType.Guidance,
+            AiModelName = hasAnswer ? model : null,
             IsAIAnswer = hasAnswer,
             IsGenieGuidance = !hasAnswer,
             Confidence = double.IsFinite(confidence) ? Math.Clamp(confidence, 0, 1) : null,
@@ -130,13 +155,20 @@ public sealed class GenieAgentJob(
         };
 
         // 与人工评论使用相同的帖子更新顺序。在拿到写锁后重查资格，跳过时回滚计数。
+        var completedPlan = Guid.NewGuid();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var updated = await db.Posts.Where(post => post.Id == postId && !post.HasHumanReply)
+        var updated = await db.Posts.Where(p => p.Id == postId && !p.HasHumanReply && p.AiPlanId == post.AiPlanId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(post => post.ReplyCount, post => post.ReplyCount + 1),
                 cancellationToken);
         if (updated == 0 || !await EligiblePosts(db).AnyAsync(post => post.Id == postId, cancellationToken))
             return false;
 
+        await db.Posts.Where(p => p.Id == postId).ExecuteUpdateAsync(s => s
+            .SetProperty(p => p.AiReplyState, AiReplyState.Answered)
+            .SetProperty(p => p.AiPlanId, completedPlan)
+            .SetProperty(p => p.AiJobId, (string?)null)
+            .SetProperty(p => p.AiReplyDueAt, (DateTime?)null)
+            .SetProperty(p => p.AiReplySkipReason, warning), cancellationToken);
         db.Comments.Add(comment);
         run.Outcome = hasAnswer ? GenieAgentOutcome.Answered : outcome;
         await db.SaveChangesAsync(cancellationToken);
@@ -164,44 +196,12 @@ public sealed class GenieAgentJob(
     }
 
     internal static IQueryable<Post> EligiblePosts(GenieDbContext db) => VisibleToAuthor(db, db.Posts)
-        .Where(post => post.Zone == PostZone.QnA && !post.HasHumanReply && !post.Author.AIDisabled
+        .Where(post => post.Zone == PostZone.QnA && post.AiReplyState != AiReplyState.Answered
+            && !post.HasHumanReply && (post.AiReplyEnabled ?? post.Author.AiReplyDefaultEnabled)
             && !post.Comments.Any(comment => comment.IsAIAnswer || comment.IsGenieGuidance || comment.AuthorId != null));
 
     private static IQueryable<Post> VisibleToAuthor(GenieDbContext db, IQueryable<Post> posts) =>
         posts.Where(post => post.BoardId == null || db.Enrollments.Any(enrollment => enrollment.UserId == post.AuthorId
             && enrollment.CourseOfferingId == post.Board!.CourseOfferingId
             && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active));
-
-    private async Task<(GeneratedAnswer? Answer, GenieAgentOutcome Outcome)> TryGenerateAsync(Guid postId,
-        string prompt, RetrievedPost[] evidence, GenieAgentRun run, CancellationToken cancellationToken)
-    {
-        var timeout = TimeSpan.FromMilliseconds(Math.Clamp(
-            configuration.GetValue("Genie:AgentGenerationTimeoutMs", 8000), 1, 8000));
-        using var generationCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        generationCancellation.CancelAfter(timeout);
-        run.ModelAttempted = generator.UsesExternalModel;
-        var stopwatch = Stopwatch.StartNew();
-        try
-        {
-            var answer = await generator.GenerateAsync(prompt, evidence, generationCancellation.Token)
-                .WaitAsync(generationCancellation.Token);
-            run.ModelAttempted |= answer.UsedModel;
-            return (answer, GenieAgentOutcome.EmptyAnswer);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested &&
-                                                 generationCancellation.IsCancellationRequested)
-        {
-            logger.LogWarning("Genie 生成超时，改为写入引导评论。PostId: {PostId}", postId);
-            return (null, GenieAgentOutcome.GenerationTimedOut);
-        }
-        catch (HttpRequestException)
-        {
-            logger.LogWarning("Genie 生成服务暂不可用，改为写入引导评论。PostId: {PostId}", postId);
-            return (null, GenieAgentOutcome.GenerationUnavailable);
-        }
-        finally
-        {
-            run.GenerationTimeMs = (int)stopwatch.ElapsedMilliseconds;
-        }
-    }
 }

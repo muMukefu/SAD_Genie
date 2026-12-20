@@ -16,6 +16,26 @@ public class GenieAgentSweepJobTests
         TimeZoneInfo.CreateCustomTimeZone("Campus", TimeSpan.FromHours(8), "Campus", "Campus");
 
     [Theory]
+    [InlineData(120, 119, false, false)]
+    [InlineData(120, 120, false, true)]
+    [InlineData(0, 0, true, true)]
+    [InlineData(1, 1, true, true)]
+    [InlineData(120, 15, true, true)]
+    public async Task Sweep_RespectsCustomUpperBound(int delay, int age, bool exam, bool due)
+    {
+        await using var db = TestDb.Create();
+        var author = await TestDb.CreateUserAsync(db, "delay@test.com");
+        author.AiReplyDelayMinutes = delay;
+        author.IsExamWeek = exam;
+        var course = await TestDb.CreateCourseAsync(db, author.Id, "课程");
+        AddPost(db, author, course, age);
+        await db.SaveChangesAsync();
+        var jobs = new RecordingJobClient();
+        await new GenieAgentSweepJob(db, jobs, new FixedClock()).SweepAsync(default);
+        Assert.Equal(due, jobs.PostIds.Count == 1);
+    }
+
+    [Theory]
     [InlineData(30, false, null, true)]
     [InlineData(29, false, null, false)]
     [InlineData(15, true, null, true)]

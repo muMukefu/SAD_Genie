@@ -100,8 +100,14 @@ namespace Genie.Api.Migrations
                     b.Property<string>("AISources")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AiModelName")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("AuthorId")
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("AuthorType")
+                        .HasColumnType("INTEGER");
 
                     b.Property<double?>("Confidence")
                         .HasColumnType("REAL");
@@ -283,6 +289,27 @@ namespace Genie.Api.Migrations
                     b.HasIndex("EnrollmentId", "DayOfWeek", "StartPeriod");
 
                     b.ToTable("CourseSchedules");
+                });
+
+            modelBuilder.Entity("Genie.Api.Models.DeepSeekBudget", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ReservedMicroYuan")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DeepSeekBudgets");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            ReservedMicroYuan = 0L
+                        });
                 });
 
             modelBuilder.Entity("Genie.Api.Models.Enrollment", b =>
@@ -604,6 +631,28 @@ namespace Genie.Api.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("AiJobId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AiPlanId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("AiReplyDelayMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("AiReplyDueAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool?>("AiReplyEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AiReplySkipReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AiReplyState")
+                        .HasColumnType("INTEGER");
 
                     b.Property<Guid>("AuthorId")
                         .HasColumnType("TEXT");
@@ -977,7 +1026,28 @@ namespace Genie.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("AIDisabled")
+                    b.Property<string>("AiApiKeyCipher")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AiBaseUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("AiDailyQuotaDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AiDailyQuotaUsed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AiModel")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AiProvider")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AiReplyDefaultEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AiReplyDelayMinutes")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("ClassReminderChannel")

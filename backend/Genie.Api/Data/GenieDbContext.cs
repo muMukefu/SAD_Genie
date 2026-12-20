@@ -8,6 +8,7 @@ public class GenieDbContext : DbContext
 {
     public GenieDbContext(DbContextOptions<GenieDbContext> options) : base(options) { }
 
+    public DbSet<DeepSeekBudget> DeepSeekBudgets => Set<DeepSeekBudget>();
     public DbSet<User> Users => Set<User>();
     public DbSet<ForumReport> ForumReports => Set<ForumReport>();
     public DbSet<AdminAction> AdminActions => Set<AdminAction>();
@@ -35,6 +36,7 @@ public class GenieDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<DeepSeekBudget>().HasData(new DeepSeekBudget { Id = 1 });
         modelBuilder.Entity<ForumReport>(entity =>
         {
             entity.HasIndex(r => new { r.State, r.CreatedUtc });

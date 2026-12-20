@@ -7,6 +7,8 @@ namespace Genie.Api.DTOs.Admin;
 /// </summary>
 public class ReviewQueueItemResponse
 {
+    public AuthorType AuthorType { get; set; }
+    public string? AiModelName { get; set; }
     public Guid CommentId { get; set; }
     public string Content { get; set; } = string.Empty;
     public double? Confidence { get; set; }

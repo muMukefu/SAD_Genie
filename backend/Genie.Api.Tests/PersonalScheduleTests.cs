@@ -87,7 +87,7 @@ public class PersonalScheduleTests
         await connection.OpenAsync();
         await using var db = new GenieDbContext(new DbContextOptionsBuilder<GenieDbContext>().UseSqlite(connection).Options);
         await db.GetService<IMigrator>().MigrateAsync("20261214122803_AddTermCalendar");
-        var user = await TestDb.CreateLegacyUserAsync(db, "old@example.com");
+        var user = await TestDb.LegacyUserAsync(db, "old@example.com");
         var course = Guid.NewGuid();
         var enrollment = Guid.NewGuid();
         var slot = Guid.NewGuid();

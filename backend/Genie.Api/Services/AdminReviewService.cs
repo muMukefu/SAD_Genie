@@ -54,6 +54,8 @@ public class AdminReviewService : IAdminReviewService
             .Select(comment => new ReviewQueueItemResponse
             {
                 CommentId = comment.Id,
+                AuthorType = comment.AuthorType,
+                AiModelName = comment.AiModelName,
                 Content = comment.Content,
                 Confidence = comment.Confidence,
                 NegativeCount = comment.NegativeCount,

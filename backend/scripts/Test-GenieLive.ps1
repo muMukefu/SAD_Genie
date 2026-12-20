@@ -9,11 +9,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $backend = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $backend 'Genie.Api'
-$localSettings = Join-Path $project 'appsettings.Development.json'
+$localSettings = Join-Path $project 'appsettings.Development.local.json'
 $settings = if (Test-Path -LiteralPath $localSettings) {
     Get-Content -LiteralPath $localSettings -Raw | ConvertFrom-Json
 }
 
+$defaults = Get-Content -LiteralPath (Join-Path $project 'appsettings.Development.json') -Raw | ConvertFrom-Json
 $required = [ordered]@{
     Genie__Model__BaseUrl = $settings.Genie.Model.BaseUrl
     Genie__Model__ApiKey = $settings.Genie.Model.ApiKey
@@ -22,6 +23,10 @@ $required = [ordered]@{
     ConnectionStrings__GenieVector = $settings.ConnectionStrings.GenieVector
 }
 foreach ($name in @($required.Keys)) {
+    if ($null -eq $required[$name] -and $name.StartsWith('Genie__Model__')) {
+        $field = $name.Split('_')[-1]
+        $required[$name] = $defaults.Genie.Model.$field
+    }
     $liveValue = [Environment]::GetEnvironmentVariable($name, 'Process')
     if ($null -ne $liveValue) { $required[$name] = $liveValue }
 }

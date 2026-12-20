@@ -58,16 +58,23 @@ public class PublicForumTests
         await connection.OpenAsync();
         await using var db = new GenieDbContext(new DbContextOptionsBuilder<GenieDbContext>().UseSqlite(connection).Options);
         await db.GetService<IMigrator>().MigrateAsync("20261215104841_PersonalSchedules");
-        var user = await TestDb.CreateLegacyUserAsync(db, "user@example.com");
-        var other = await TestDb.CreateLegacyUserAsync(db, "other@example.com");
+        var user = await TestDb.LegacyUserAsync(db, "user@example.com");
+        var other = await TestDb.LegacyUserAsync(db, "other@example.com", disabled: true);
         var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库");
         var service = new BoardService(db);
-        var old = new Models.Post { BoardId = course.CourseBoard!.Id, AuthorId = user.Id,
-            Title = "数据库事务", Content = "数据库事务", HasHumanReply = true, ReplyCount = 1 };
-        db.Comments.Add(new Models.Comment { Post = old, AuthorId = user.Id, Content = "原评论" });
-        await db.SaveChangesAsync();
+        var old = new { Id = Guid.NewGuid() };
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO Posts(Id, BoardId, AuthorId, Title, Content, Zone, ReplyCount, HasHumanReply, CreatedAt, UpdatedAt)
+            VALUES ({old.Id}, {course.CourseBoard!.Id}, {user.Id}, '数据库事务', '数据库事务', 0, 1, 1, '2026-01-01','2026-01-01');
+            INSERT INTO Comments(Id, PostId, AuthorId, Content, IsAIAnswer, IsGenieGuidance, ReviewStatus, NegativeCount, IsHidden, CreatedAt)
+            VALUES ({Guid.NewGuid()}, {old.Id}, {user.Id}, '原评论', 0, 0, 0, 0, 0, '2026-01-01');
+            """);
         await db.Database.MigrateAsync();
         db.ChangeTracker.Clear();
+        Assert.True((await db.Users.FindAsync(user.Id))!.AiReplyDefaultEnabled);
+        var disabled = await db.Users.FindAsync(other.Id);
+        Assert.False(disabled!.AiReplyDefaultEnabled);
+        Assert.Equal(30, disabled.AiReplyDelayMinutes);
         var detail = await service.GetPostAsync(user.Id, old.Id, default);
         Assert.Equal(course.Id, Assert.Single(detail!.Post.Tags!).Id);
         Assert.Single(detail.Comments);

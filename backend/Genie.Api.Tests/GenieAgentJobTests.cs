@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
 using Genie.Api.Controllers;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Boards;
@@ -186,7 +190,7 @@ public class GenieAgentJobTests
     }
 
     [Fact]
-    public async Task Run_WhenGeneratorTimesOut_WritesGuidance()
+    public async Task Run_WhenGeneratorTimesOut_FallsBackToLocal()
     {
         var (db, _, post) = await CreateThreadAsync(evidenceCount: 3);
         await using var database = db;
@@ -195,10 +199,11 @@ public class GenieAgentJobTests
 
         await CreateAgent(db, generator, timeoutMs: 20).RunAsync(post.Id, Ct).WaitAsync(TimeSpan.FromSeconds(2));
 
-        Assert.True((await db.Comments.SingleAsync(Ct)).IsGenieGuidance);
+        Assert.Equal("L1", (await db.Comments.SingleAsync(Ct)).AiModelName);
+        Assert.Contains("超时", (await db.Posts.AsNoTracking().SingleAsync(p => p.Id == post.Id)).AiReplySkipReason);
         Assert.Equal(1, generator.Calls);
         var run = await db.GenieAgentRuns.AsNoTracking().SingleAsync(Ct);
-        Assert.Equal(GenieAgentOutcome.GenerationTimedOut, run.Outcome);
+        Assert.Equal(GenieAgentOutcome.Answered, run.Outcome);
         Assert.True(run.ModelAttempted);
         Assert.NotNull(run.GenerationTimeMs);
     }
@@ -260,6 +265,106 @@ public class GenieAgentJobTests
         Assert.Equal(0, generator.Calls);
     }
 
+    private const string Secret = "test-only-credential-value";
+
+    private sealed class FakeModel(string mode) : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Calls { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal(Secret, request.Headers.Authorization!.Parameter);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var probe = Calls == 1;
+            Assert.Equal(probe ? 4 : 800, body.RootElement.GetProperty("max_tokens").GetInt32());
+            if (mode == "reject" || (!probe && mode == "down"))
+                throw new HttpRequestException(Secret);
+            var content = probe ? "OK" : mode == "invalid" ? """{"answer":"错误","citations":[1,99]}"""
+                : """{"answer":"有效回答","citations":[1,2]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { choices = new[] { new { message = new { content } } } })
+            };
+        }
+    }
+
+    [Theory]
+    [InlineData("up", true, 0, 2, "custom-model")]
+    [InlineData("down", true, 0, 2, "school-model")]
+    [InlineData("invalid", false, 0, 2, "L1")]
+    [InlineData("down", false, 0, 2, "L1")]
+    [InlineData("up", true, 50, 2, "L1")]
+    [InlineData("up", true, 0, 1, null)]
+    public async Task CustomProvider_ProtectsKey_EnforcesQuotaAndEvidence_RecordsActualModel(
+        string mode, bool schoolOnline, int used, int count, string? expected)
+    {
+        var (db, author, post) = await CreateThreadAsync(count);
+        await using var database = db;
+        using var handler = new FakeModel(mode);
+        var client = new CustomAiClient(handler);
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), client);
+        var controller = new AiPreferencesController(db, null!, credentials, TimeProvider.System)
+            { ControllerContext = Controller(author.Id).ControllerContext };
+        var input = new AiCredentialRequest { BaseUrl = "https://example.org/v1", Model = "custom-model", ApiKey = Secret };
+        Assert.IsType<NoContentResult>(await controller.Store(input, Ct));
+        Assert.NotNull(author.AiApiKeyCipher);
+        Assert.DoesNotContain(Secret, author.AiApiKeyCipher);
+        author.AiProvider = AiProvider.Custom;
+        author.AiDailyQuotaDate = DateOnly.FromDateTime(DateTime.Now);
+        author.AiDailyQuotaUsed = used;
+        await db.SaveChangesAsync();
+        var preference = JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await controller.Get(Ct)).Value);
+        Assert.DoesNotContain(Secret, preference);
+        Assert.DoesNotContain(author.AiApiKeyCipher, preference);
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Model:ChatDeployment"] = "school-model" });
+        var providers = new AiReplyGenerator(db, TimeProvider.System, credentials, client, config);
+        var ids = await db.Posts.Where(p => p.Id != post.Id).Select(p => p.Id).ToListAsync();
+        var school = new RecordingGenerator(_ => schoolOnline
+            ? Task.FromResult(new GeneratedAnswer("学校回答", true, ids))
+            : throw new HttpRequestException("offline"), true);
+        var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new FixedConfidence(1), school,
+            config, NullLogger<GenieAgentJob>.Instance, providers);
+        if (used == 50)
+            Assert.IsType<ConflictObjectResult>(await Controller(author.Id).Trigger(post.Id, agent, new RecordingJobClient(), Ct));
+        await agent.RunAsync(post.Id, post.AiPlanId, Ct);
+        var detail = await new BoardService(db).GetPostAsync(author.Id, post.Id, Ct);
+        var reply = Assert.Single(detail!.Comments);
+        Assert.Equal(AiReplyState.Answered, detail.Post.AiReplyState);
+        Assert.Equal(expected, reply.AiModelName);
+        Assert.Equal(expected == null ? AuthorType.Guidance : AuthorType.Ai, reply.AuthorType);
+        Assert.False(string.IsNullOrWhiteSpace(reply.Content));
+        Assert.DoesNotContain(Secret, JsonSerializer.Serialize(detail));
+        Assert.Equal(used == 50 || count < 2 ? 1 : 2, handler.Calls);
+        Assert.Equal(mode == "up" ? 0 : 1, school.Calls);
+        Assert.Equal(used == 50 || count < 2 ? used : 1, (await db.Users.AsNoTracking().SingleAsync()).AiDailyQuotaUsed);
+        if (used == 50) Assert.Contains("配额", detail.Post.AiReplySkipReason);
+        Assert.IsType<ConflictObjectResult>(await controller.Patch(post.Id, new AiReplyPatch(), Ct));
+        Assert.IsType<NoContentResult>(await controller.Delete(Ct));
+        var cleared = await db.Users.AsNoTracking().SingleAsync();
+        Assert.Null(cleared.AiApiKeyCipher);
+        Assert.Equal(AiProvider.School, cleared.AiProvider);
+    }
+
+    [Fact]
+    public async Task CredentialFailure_DoesNotEchoExceptionOrPersistSecret()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "probe@test.com");
+        using var handler = new FakeModel("reject");
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), new CustomAiClient(handler));
+        var controller = new AiPreferencesController(db, null!, credentials, TimeProvider.System)
+            { ControllerContext = Controller(user.Id).ControllerContext };
+        foreach (var url in new[] { "http://example.org", "https://127.0.0.1", "https://example.org/v1" })
+        {
+            var result = await controller.Store(new AiCredentialRequest { BaseUrl = url, Model = "test", ApiKey = Secret }, Ct);
+            Assert.DoesNotContain(Secret, JsonSerializer.Serialize(Assert.IsType<BadRequestObjectResult>(result).Value));
+        }
+        Assert.Equal(1, handler.Calls);
+        Assert.Null((await db.Users.SingleAsync()).AiApiKeyCipher);
+    }
+
     private static async Task<(GenieDbContext Db, User Author, Post Post)> CreateThreadAsync(int evidenceCount = 0)
     {
         var db = TestDb.Create();
@@ -289,8 +394,10 @@ public class GenieAgentJobTests
         IConfidenceCalculator calculator = confidence is double value
             ? new FixedConfidence(value)
             : new WeightedConfidenceCalculator(config);
+        var client = new CustomAiClient(new FakeModel("reject"));
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), client);
         return new GenieAgentJob(db, new KeywordConceptRetriever(db), calculator, generator, config,
-            NullLogger<GenieAgentJob>.Instance);
+            NullLogger<GenieAgentJob>.Instance, new AiReplyGenerator(db, TimeProvider.System, credentials, client, config));
     }
 
     private static GenieController Controller(Guid userId) => new(null!)
@@ -324,7 +431,7 @@ public class GenieAgentJobTests
     }
 
     private sealed class RecordingGenerator(Func<CancellationToken, Task<GeneratedAnswer>>? run = null,
-        bool usesExternalModel = false) : IAnswerGenerator
+        bool usesExternalModel = true) : IAnswerGenerator
     {
         public int Calls { get; private set; }
         public bool UsesExternalModel => usesExternalModel;
@@ -333,7 +440,8 @@ public class GenieAgentJobTests
             CancellationToken cancellationToken)
         {
             Calls++;
-            return run?.Invoke(cancellationToken) ?? Task.FromResult(new GeneratedAnswer("模型回答", true));
+            return run?.Invoke(cancellationToken) ?? Task.FromResult(new GeneratedAnswer("模型回答", true,
+                context.Select(p => p.PostId).ToArray()));
         }
     }
 }
