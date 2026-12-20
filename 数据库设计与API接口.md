@@ -89,6 +89,8 @@ erDiagram
 | PasswordHash | string | BCrypt 哈希 |
 | IdentityStatus | enum | Unverified / InviteVerified / CampusVerified |
 | Role | enum | Student / Admin，默认 Student。系统级角色，单值；Admin 为附加权限（不剥夺学生功能），首个管理员由启动时读取 `Admin:Emails` 白名单引导 |
+| IsMuted | bool | 是否被管理员禁言（默认 false）；禁言只限制发帖与评论，不影响登录与阅读 |
+| MuteReason | string? | 禁言原因，由管理员填写 1–300 字，解除禁言时清空 |
 | QuietHoursEnabled | bool | 是否启用免打扰时段（默认关闭） |
 | QuietHoursStartMinute | int | 免打扰开始（当日分钟数 0-1439，默认 1320=22:00） |
 | QuietHoursEndMinute | int | 免打扰结束（当日分钟数 0-1439，默认 360=06:00；可早于开始，表示跨午夜） |
@@ -320,6 +322,36 @@ erDiagram
 | Kind | enum | Dislike / Report |
 | CreatedAt | DateTimeOffset | 提交时间 |
 
+#### 论坛治理（迁移 20261219191516_ForumModeration）
+
+`User` 增加 `IsMuted`（bool，默认 false）与 `MuteReason`（string?）；禁言只限制发帖与评论，不影响登录与阅读。
+
+ForumReport（举报）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | Guid | 主键 |
+| ReporterId | Guid | 举报人 |
+| PostId / CommentId | Guid / Guid? | 被举报的帖子与评论；CommentId 为空表示举报整帖 |
+| AuthorId | Guid | 被举报内容的作者 |
+| PostTitle / Content | string | 举报时的内容快照，原帖删除后仍可追溯 |
+| Reason | string | 1–300 字举报原因 |
+| State | enum | Pending / Dismissed / Removed / Withdrawn（作者自行删除时置 Withdrawn） |
+| CreatedUtc / ResolvedUtc / ResolvedBy / Resolution | — | 提交时间、处理时间、处理人与处理结果 |
+
+同一举报人对同一对象只保留一条开启中的记录：`(ReporterId, PostId)` 与 `(ReporterId, CommentId)` 各自唯一，按 CommentId 是否为空分两个条件唯一索引。
+
+AdminAction（管理操作日志）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| Id | long | 自增主键 |
+| ActorId | Guid | 操作人 |
+| Action | string | 动作，如删除帖子、删除评论、禁言、设为管理员、通过 AI 回答 |
+| TargetId / Target | Guid / string | 被操作对象 ID 与名称 |
+| Reason | string? | 操作原因 |
+| CreatedUtc | DateTime | 时间 |
+
 ### 1.3 提醒与 Genie
 
 #### ReminderRule（提醒规则）
@@ -547,21 +579,37 @@ erDiagram
 | POST | `/api/boards/{boardId}/posts` | 已停用，返回 410，防止旧客户端在未提示范围时公开发帖 | 已停用 |
 | GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
 | POST | `/api/posts/{id}/comments` | 发表评论 | ✅ |
-| DELETE | `/api/posts/{id}` | 删帖（仅作者本人；非作者返回 404，不泄露存在性。管理员不通过此接口删帖） | ✅ |
+| DELETE | `/api/posts/{id}` | 删帖（仅作者本人；非作者返回 404，不泄露存在性。管理员治理他人内容走 §3.6.1 的 `/api/admin/remove`） | ✅ |
 | GET | `/api/boards` | 我加入的看板列表（从 Enrollment 推导） | ✅ |
 | GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，仅用于旧帖，分页同列表） | ✅ |
 | POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
-| DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人可删自己的人工评论；AI 回答不允许物理删除，其下架走管理员复核「驳回」，见 §3.6.1） | ✅ |
+| DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人可删自己的人工评论；AI 回答不允许物理删除，其下架走管理员复核「驳回」。管理员删除他人评论走 §3.6.1） | ✅ |
+| POST | `/api/reports` | 举报公开帖子或人工评论，body 为 postId、可选 commentId 与 1–300 字 reason；同一用户对同一对象只保留一条开启中的举报 | ✅ |
 
-### 3.6.1 管理员复核 `/api/admin`
+### 3.6.1 管理员复核与论坛治理 `/api/admin`
 
-> 仅 `User.Role=Admin` 可访问；权限每次查库校验（不依赖 JWT 中的 role claim，避免 24h 窗口内降权滞后）。管理员**不能**随意删除他人帖子或评论，只能对被举报/点踩后进复核队列（`ReviewStatus=Pending`）的 AI 回答做通过或驳回。驳回为软删除（`IsHidden=true` + `ReviewStatus=Rejected`，保留负样本）。首个管理员由开发环境启动时读取 `Admin:Emails` 白名单引导（幂等，仅 Development）。
+> 仅 `User.Role=Admin` 可访问；权限每次查库校验（不依赖 JWT 中的 role claim，避免 24h 窗口内降权滞后）。首个管理员由开发环境启动时读取 `Admin:Emails` 白名单引导（幂等，仅 Development）。
+
+管理员有两类处置入口，所有动作都必须填写 1–300 字原因，并写入操作日志（`AdminAction` 记录操作人、对象、原因与时间）：
+
+1. **举报驱动**：学生通过 `POST /api/reports` 举报公开帖子或人工评论，管理员在举报列表中逐条「移除」或「驳回」。移除会删除内容并把相关举报置为 `Removed`，驳回只关闭举报、保留内容。
+2. **主动治理**：管理员可直接删除公共论坛内容，不要求存在举报，用于处理尚无人举报的违规内容。范围限于 `BoardId` 为空的公开帖与人工评论；课程板块旧讨论与 AI 回答不在其列，AI 回答只能通过复核「驳回」软删除。
+
+AI 回答复核针对被点踩或举报后进入队列（`ReviewStatus=Pending`）的回答：通过即恢复可见，驳回为软删除（`IsHidden=true` + `ReviewStatus=Rejected`，保留负样本）。
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
-| GET | `/api/admin/review-queue?page=&pageSize=` | 待复核 AI 回答列表（仅 `IsAIAnswer && ReviewStatus=Pending`），含置信度、负反馈数、所属帖子/课程、首条反馈时间，分页 | ✅ |
-| POST | `/api/admin/reviews/{commentId}/pass` | 复核通过：恢复可见（`IsHidden=false`），标记 `Passed` | ✅ |
-| POST | `/api/admin/reviews/{commentId}/reject` | 复核驳回：软删除（`IsHidden=true` + `Rejected`，保留负样本） | ✅ |
+| GET | `/api/admin/review-queue?page=&pageSize=` | 待复核 AI 回答列表（仅 `IsAIAnswer && ReviewStatus=Pending`），含 AuthorType、模型名、置信度、负反馈数、所属帖子/课程、首条反馈时间，分页 | ✅ |
+| POST | `/api/admin/reviews/{commentId}/pass` | 复核通过：恢复可见（`IsHidden=false`），标记 `Passed`；同时删除对应的隐藏引导评论并回退回复数 | ✅ |
+| POST | `/api/admin/reviews/{commentId}/reject` | 复核驳回：软删除（`IsHidden=true` + `Rejected`，保留负样本），并把引导评论改写为未通过提示 | ✅ |
+| GET | `/api/admin/overview` | 近七天社区数据、待处理举报数、待复核数、最近操作 | ✅ |
+| GET | `/api/admin/users?search=&page=` | 用户列表（昵称、邮箱、角色、禁言状态），分页 | ✅ |
+| GET | `/api/admin/reports?closed=&page=` | 举报列表，closed 为 true 时查看已处理记录 | ✅ |
+| GET | `/api/admin/content?search=&comments=&page=` | 公开内容列表，comments=true 时查看人工评论 | ✅ |
+| GET | `/api/admin/actions?search=&page=` | 操作日志，含操作人、对象、动作、原因与时间 | ✅ |
+| POST | `/api/admin/users/{userId}/{operation}` | operation 为 mute、unmute、promote 或 demote，body 带 reason；不能操作自己，被禁言账号不能提升 | ✅ |
+| POST | `/api/admin/reports/{reportId}/{operation}` | operation 为 remove 或 dismiss，body 带 reason | ✅ |
+| POST | `/api/admin/remove` | 主动治理：body 为 postId、可选 commentId 与 reason，删除公开帖或人工评论，不要求存在举报 | ✅ |
 
 #### 3.6.1 帖子收藏（2026-12-14）
 
@@ -666,7 +714,7 @@ Users 表用 `AiReplyDefaultEnabled = NOT AIDisabled` 迁移。新增整数等�
 | C8 | BR10 复核队列管理接口（列表 / 通过 / 驳回） | `/api/admin/review-queue`、`/api/admin/reviews/{id}/pass`、`/reject` | R11、§2.4、§3.6.1 | ✅ |
 | C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
 | C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
-| C11 | 管理员身份与复核（`User.Role` 字段 + 启动时 `Admin:Emails` 白名单引导 + 查库鉴权；管理员仅能复核被举报的 AI 回答，不能随意删帖/删评论） | `/api/admin/*` | §3.6.1；Design §2.4 BR10 | ✅ |
+| C11 | 管理员身份与治理（`User.Role` + 启动白名单引导 + 查库鉴权；可复核被举报的 AI 回答、处置举报、删除公共论坛帖子与人工评论、禁言与角色调整，均需填写原因并写操作日志；课程板块内容与 AI 回答不在直接删除范围内） | `/api/admin/*`、`/api/reports` | §3.6.1；Design §2.4 BR10 | ✅ |
 
 ---
 
