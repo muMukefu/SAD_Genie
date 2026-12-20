@@ -12,11 +12,12 @@ namespace Genie.Api.Tests;
 public class GenieExternalProviderTests
 {
     [Theory]
-    [InlineData(false, "[1,2]", true)]
-    [InlineData(false, "[1,1]", false)]
-    [InlineData(false, "[1,3]", false)]
-    [InlineData(true, "[1,2]", true)]
-    public async Task Chat_UsesProviderFormatAndValidatesReferences(bool useDashScope, string citations, bool valid)
+    [InlineData(false, "[1,2]", 2)]
+    [InlineData(false, "[1,1]", 1)]
+    [InlineData(false, "[1,3]", 1)]
+    [InlineData(true, "[1,2]", 2)]
+    public async Task Chat_UsesProviderFormatAndKeepsOnlyValidReferences(bool useDashScope, string citations,
+        int expected)
     {
         var settings = useDashScope ? DashScopeSettings() : Settings();
         var posts = new[] { Evidence(), Evidence() };
@@ -57,9 +58,35 @@ public class GenieExternalProviderTests
         var answer = await generator.GenerateAsync("Explain this topic.", posts, CancellationToken.None);
 
         Assert.True(answer.UsedModel);
-        Assert.Equal(valid, !string.IsNullOrWhiteSpace(answer.Answer));
-        if (valid)
-            Assert.Equal(posts.Select(post => post.PostId), answer.CitedPostIds);
+        Assert.Equal(expected, answer.CitedPostIds!.Count);
+        Assert.All(answer.CitedPostIds, id => Assert.Contains(id, posts.Select(post => post.PostId)));
+    }
+
+    [Fact]
+    public async Task Chat_WithoutEvidence_UsesGeneralInstructionsAndAcceptsEmptyCitations()
+    {
+        string? system = null;
+        using var handler = new ModelHandler(async request =>
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            var messages = json.RootElement.GetProperty("messages");
+            system = messages[0].GetProperty("content").GetString();
+            Assert.Contains("\"evidence\":[]", messages[1].GetProperty("content").GetString());
+            return JsonSerializer.Serialize(new
+            {
+                choices = new[]
+                {
+                    new { finish_reason = "stop", message = new { content = """{"answer":"通用建议","citations":[]}""" } }
+                }
+            });
+        });
+        var answer = await new ExternalGenieAnswerGenerator(new GenieModelClient(handler, Settings()))
+            .GenerateAsync("Explain this topic.", [], CancellationToken.None);
+
+        Assert.Equal(ExternalGenieAnswerGenerator.GeneralInstructions, system);
+        Assert.True(answer.UsedModel);
+        Assert.Equal("通用建议", answer.Answer);
+        Assert.Empty(answer.CitedPostIds!);
     }
 
     [Fact]

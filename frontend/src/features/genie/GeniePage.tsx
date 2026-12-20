@@ -65,13 +65,17 @@ export function GeniePage() {
   }
 
   const answerTone =
-    result?.answerType === 'Concept' ? styles.concept : result?.answerType === 'Refused' ? styles.refused : '';
+    result?.answerType === 'Concept' || result?.answerType === 'General'
+      ? styles.concept
+      : result?.answerType === 'Refused'
+        ? styles.refused
+        : '';
 
   return (
     <div className="page">
       <PageHeader
         title="Genie"
-        subtitle="事实类问题查数据库并附来源；概念问题展示同学分享的抽取式回答与置信度。"
+        subtitle="事实类问题查数据库并附来源；概念问题展示同学分享的建议性回答；超出范围的问题给出通用建议。"
         backTo="/home"
         backLabel="返回首页"
       />
@@ -102,7 +106,7 @@ export function GeniePage() {
           <Button type="submit" loading={query.isPending} disabled={!question.trim()}>
             {query.isPending ? '查询中…' : '询问 Genie'}
           </Button>
-          <span className="small muted">Genie 只回答已接入的数据范围，不生成无依据事实。</span>
+          <span className="small muted">Genie 优先使用校园数据回答；超出范围的问题会给出通用建议，不生成无依据的校园事实。</span>
         </div>
       </form>
 
@@ -124,6 +128,9 @@ export function GeniePage() {
 
           {result.answerType === 'Concept' ? (
             <p className="small muted">这是基于同学分享内容的建议性回答，请结合课程资料自行判断。</p>
+          ) : null}
+          {result.answerType === 'General' ? (
+            <p className="small muted">这是模型的通用建议，未使用校园数据；涉及课表、作业和考试请以教务通知为准。</p>
           ) : null}
           {result.answerType === 'Refused' ? (
             <p className="small muted">可以换个问法，或把问题发到校园论坛的学习问答区。</p>

@@ -117,30 +117,24 @@ public sealed class GenieAgentJob(
             .ToArray();
         run.EvidenceCount = evidence.Length;
 
+        // 置信度只影响回答后的提示（前端按 Confidence 分级说明），不再拦截模型调用。
         var confidence = confidenceCalculator.Calculate(question, evidence, evidence.Length > 0).Total;
-        var configuredThreshold = configuration.GetValue("Genie:ConceptThreshold", 0.7);
-        var threshold = double.IsFinite(configuredThreshold) ? Math.Clamp(configuredThreshold, 0.7, 1) : 0.7;
+        var labels = post.LegacyName ?? string.Join("、", post.Tags.Select(t => t.Name));
+        var context = $"课程标签：{labels}\n教学周：{post.TeachingWeek?.ToString() ?? "未提供"}";
+        var prompt = $"{question}\n\n{context}";
+        var watch = Stopwatch.StartNew();
+        var (answer, model, warning) = await providers.GenerateAsync(post.AuthorId, prompt, evidence,
+            generator, run, cancellationToken);
+        run.GenerationTimeMs = (int)watch.ElapsedMilliseconds;
 
-        string? model = null, warning = null;
-        GeneratedAnswer? answer = null;
-        var outcome = GenieAgentOutcome.InsufficientEvidence;
-        if (evidence.Length >= 2 && double.IsFinite(confidence) && confidence >= threshold)
-        {
-            var labels = post.LegacyName ?? string.Join("、", post.Tags.Select(t => t.Name));
-            var context = $"课程标签：{labels}\n教学周：{post.TeachingWeek?.ToString() ?? "未提供"}";
-            var prompt = $"{question}\n\n{context}";
-            var watch = Stopwatch.StartNew();
-            (answer, model, warning) = await providers.GenerateAsync(post.AuthorId, prompt, evidence,
-                generator, run, cancellationToken);
-            run.GenerationTimeMs = (int)watch.ElapsedMilliseconds;
-            outcome = GenieAgentOutcome.EmptyAnswer;
-        }
-
-        var content = answer?.Answer.Trim() ?? string.Empty;
-        var citations = evidence.Where(item => answer?.CitedPostIds?.Contains(item.PostId) ?? true)
+        var content = answer.Answer.Trim();
+        var citations = evidence.Where(item => answer.CitedPostIds?.Contains(item.PostId) ?? true)
             .Select(item => new GeniePostCitation(item.PostId, item.Title,
                 $"/api/posts/{item.PostId}")).ToArray();
-        var hasAnswer = content.Length > 0 && citations.Length >= 2;
+        // 大模型回答允许没有引用（低置信度时只给出通用建议）；本地抽取必须至少引用一条帖子。
+        var hasAnswer = content.Length > 0 && (answer.UsedModel || citations.Length > 0);
+        var outcome = hasAnswer ? GenieAgentOutcome.Answered
+            : evidence.Length == 0 ? GenieAgentOutcome.InsufficientEvidence : GenieAgentOutcome.EmptyAnswer;
         var comment = new Comment
         {
             PostId = postId,
@@ -151,7 +145,7 @@ public sealed class GenieAgentJob(
             IsGenieGuidance = !hasAnswer,
             Confidence = double.IsFinite(confidence) ? Math.Clamp(confidence, 0, 1) : null,
             AISources = hasAnswer ? JsonSerializer.Serialize(citations, CitationJson) : null,
-            AILevel = hasAnswer ? (answer!.UsedModel ? AILevel.L2_Model : AILevel.L1_Rule) : null
+            AILevel = hasAnswer ? (answer.UsedModel ? AILevel.L2_Model : AILevel.L1_Rule) : null
         };
 
         // 与人工评论使用相同的帖子更新顺序。在拿到写锁后重查资格，跳过时回滚计数。
@@ -170,7 +164,7 @@ public sealed class GenieAgentJob(
             .SetProperty(p => p.AiReplyDueAt, (DateTime?)null)
             .SetProperty(p => p.AiReplySkipReason, warning), cancellationToken);
         db.Comments.Add(comment);
-        run.Outcome = hasAnswer ? GenieAgentOutcome.Answered : outcome;
+        run.Outcome = outcome;
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;

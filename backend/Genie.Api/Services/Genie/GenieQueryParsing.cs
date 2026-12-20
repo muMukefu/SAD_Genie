@@ -23,7 +23,7 @@ public partial class GenieQueryService
 
     // 模型只能选择原文片段。所有课程按当前用户的选课重新解析，所有日期走同一套本地日历。
     private async Task<string?> ValidatePlanAsync(Guid userId, string question,
-        DeepSeekQueryClient.QueryPlan plan, CancellationToken ct)
+        GenieChatModelClient.QueryPlan plan, CancellationToken ct)
     {
         if (plan.Intent is GenieIntent.ConceptQuery or GenieIntent.ScheduleChangeQuery)
             return question;

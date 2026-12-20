@@ -30,17 +30,17 @@ public class ConceptQaService : IConceptQaService
     private readonly IAnswerGenerator _answerGenerator;
     private readonly double _threshold;
     private readonly int _topK;
-    private readonly DeepSeekQueryClient? _deepSeek;
+    private readonly GenieChatModelClient? _model;
 
     public ConceptQaService(ICourseMatcher courseMatcher, IConceptRetriever retriever,
         IConfidenceCalculator confidenceCalculator, IAnswerGenerator answerGenerator, IConfiguration configuration,
-        DeepSeekQueryClient? deepSeek = null)
+        GenieChatModelClient? model = null)
     {
         _courseMatcher = courseMatcher;
         _retriever = retriever;
         _confidenceCalculator = confidenceCalculator;
         _answerGenerator = answerGenerator;
-        _deepSeek = deepSeek;
+        _model = model;
         _threshold = configuration.GetValue("Genie:ConceptThreshold", DefaultThreshold);
         _topK = configuration.GetValue("Genie:RetrievalTopK", DefaultTopK);
     }
@@ -63,8 +63,8 @@ public class ConceptQaService : IConceptQaService
             return new GenieConceptResult(answer, Array.Empty<GenieAnswerSource>(), false, breakdown.Total, false);
         }
 
-        var generated = _deepSeek != null && breakdown.Total >= DefaultThreshold
-            ? await _deepSeek.AnswerAsync(userId, question, posts, cancellationToken) : null;
+        var generated = _model != null && breakdown.Total >= DefaultThreshold
+            ? await _model.AnswerAsync(userId, question, posts, cancellationToken) : null;
         generated ??= await _answerGenerator.GenerateAsync(question, posts, cancellationToken);
         var sources = posts.Where(post => generated.CitedPostIds?.Contains(post.PostId) ?? true)
             .Select(post => new GenieAnswerSource(

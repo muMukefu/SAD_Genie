@@ -10,10 +10,26 @@ import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
 import { formatDateTime } from '../../shared/lib/datetime';
 import { REVIEW_STATUS_LABELS, ZONE_LABELS } from '../../shared/lib/labels';
+import type { AuthorType } from '../../api/types';
 import { LikeButton } from './LikeButton';
 import { FavoriteButton } from './FavoriteButton';
 import { CommentActions, PostDeleteButton, ReportButton } from './PostActions';
 import styles from './boards.module.css';
+
+const AUTHOR_LABELS: Record<AuthorType, string> = {
+  Human: '匿名同学',
+  Ai: 'Genie',
+  Guidance: 'Genie',
+  System: '系统',
+};
+
+// 置信度只决定回答后的提示强度，不影响是否调用模型回答。
+function confidenceHint(confidence: number | null) {
+  if (confidence == null) return 'AI 回答仅供参考，来源为同学分享，请自行核实。';
+  if (confidence < 0.4) return '未检索到相关课程资料，以上为通用建议，请务必核实。';
+  if (confidence < 0.7) return '参考的课程讨论有限，请注意核实。';
+  return '已参考课程讨论作为依据，请结合教材与老师讲解使用。';
+}
 
 export function PostDetailPage() {
   const { postId = '' } = useParams();
@@ -119,26 +135,31 @@ export function PostDetailPage() {
         {comments.length === 0 ? (
           <EmptyState title="还没有评论" description="成为第一个回复的同学。" />
         ) : (
-          comments.map((comment) => (
-            <article key={comment.id} className={`${styles.comment} ${comment.isAIAnswer ? styles.commentAi : ''}`}>
-              <div className={styles.commentMeta}>
-                <span className="strong">{comment.authorNickname ?? (comment.isAIAnswer ? 'Genie' : '匿名同学')}</span>
-                {comment.isAIAnswer ? <Badge tone="primary">Genie 生成</Badge> : null}
-                {comment.isAIAnswer && comment.confidence != null ? (
-                  <span>置信度 {(comment.confidence * 100).toFixed(0)}%</span>
-                ) : null}
-                {comment.reviewStatus !== 'None' ? (
-                  <span>{REVIEW_STATUS_LABELS[comment.reviewStatus]}</span>
-                ) : null}
-                <span>{formatDateTime(comment.createdAt)}</span>
-              </div>
-              <p className={styles.commentBody}>{comment.content}</p>
-              <CommentActions comment={comment} post={post} onNotice={setNotice} />
-              {comment.isAIAnswer ? (
-                <p className="small muted">AI 回答仅供参考，来源为同学分享，请自行核实。</p>
-              ) : null}
-            </article>
-          ))
+          comments.map((comment) => {
+            const authorType = comment.authorType
+              ?? (comment.isAIAnswer ? 'Ai' : comment.isGenieGuidance ? 'Guidance' : 'Human');
+            const isAiAnswer = comment.isAIAnswer;
+            return (
+              <article key={comment.id} className={`${styles.comment} ${isAiAnswer ? styles.commentAi : ''}`}>
+                <div className={styles.commentMeta}>
+                  <span className="strong">{comment.authorNickname ?? AUTHOR_LABELS[authorType]}</span>
+                  {isAiAnswer ? <Badge tone="primary">AI 回复</Badge> : null}
+                  {authorType === 'Guidance' ? <Badge tone="neutral">系统提示</Badge> : null}
+                  {isAiAnswer && comment.aiModelName === 'L1' ? <Badge tone="neutral">本地兜底</Badge> : null}
+                  {isAiAnswer && comment.confidence != null ? (
+                    <span>置信度 {(comment.confidence * 100).toFixed(0)}%</span>
+                  ) : null}
+                  {comment.reviewStatus !== 'None' ? (
+                    <span>{REVIEW_STATUS_LABELS[comment.reviewStatus]}</span>
+                  ) : null}
+                  <span>{formatDateTime(comment.createdAt)}</span>
+                </div>
+                <p className={styles.commentBody}>{comment.content}</p>
+                <CommentActions comment={comment} post={post} onNotice={setNotice} />
+                {isAiAnswer ? <p className="small muted">{confidenceHint(comment.confidence)}</p> : null}
+              </article>
+            );
+          })
         )}
       </section>
 
