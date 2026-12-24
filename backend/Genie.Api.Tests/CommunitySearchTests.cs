@@ -273,7 +273,7 @@ public partial class CommunitySearchTests(Xunit.Abstractions.ITestOutputHelper o
         var course = await TestDb.CreateCourseAsync(db, user.Id, "高等数学");
         var boards = new BoardService(db);
         var direct = await boards.PublishAsync(user.Id, new CreatePostRequest
-            { Title = "DDL", Content = "作业", CourseIds = [course.Id] }, default);
+            { Title = "DDL", Content = "作业", Zone = PostZone.QnA, CourseIds = [course.Id] }, default);
         var related = await boards.PublishAsync(user.Id, new CreatePostRequest
             { Title = "作业截止", Content = "讨论", Zone = PostZone.Casual }, default);
         await boards.CreatePostAsync(user.Id, (await db.CourseBoards.SingleAsync()).Id,
