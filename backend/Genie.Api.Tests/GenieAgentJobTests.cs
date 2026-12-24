@@ -41,10 +41,10 @@ public class GenieAgentJobTests
             var course = await TestDb.CreateCourseAsync(db, member.Id, name);
             ids.Add(course.Id);
             await boards.PublishAsync(member.Id, new CreatePostRequest
-                { Title = Topic, Content = Topic + "讨论", CourseIds = [course.Id] }, Ct);
+                { Zone = PostZone.QnA, Title = Topic, Content = Topic + "讨论", CourseIds = [course.Id] }, Ct);
         }
         var question = await boards.PublishAsync(author.Id, new CreatePostRequest
-            { Title = Topic, Content = "怎么理解", CourseIds = tagged ? ids.ToArray() : [] }, Ct);
+            { Zone = PostZone.QnA, Title = Topic, Content = "怎么理解", CourseIds = tagged ? ids.ToArray() : [] }, Ct);
         var generator = new RecordingGenerator();
         await CreateAgent(db, generator, confidence: 1).RunAsync(question.Id, Ct);
         Assert.Equal(1, generator.Calls);
@@ -104,7 +104,8 @@ public class GenieAgentJobTests
             Assert.Equal($"/api/posts/{source.PostId}", source.SourceUrl);
         });
         Assert.Equal(AILevel.L2_Model, (await db.Comments.SingleAsync(Ct)).AILevel);
-        Assert.Equal(1, detail.Post.ReplyCount);
+        Assert.Equal(1, (await db.Posts.AsNoTracking().SingleAsync(p => p.Id == post.Id, Ct)).ReplyCount);
+        Assert.Equal(0, detail.Post.ReplyCount); // 历史 AI 评论不计入交流区回复数
         Assert.Equal(1, generator.Calls);
         var runs = await db.GenieAgentRuns.AsNoTracking().ToListAsync(Ct);
         var answered = Assert.Single(runs, run => run.Outcome == GenieAgentOutcome.Answered);
@@ -310,7 +311,11 @@ public class GenieAgentJobTests
         using var handler = new FakeModel(mode);
         var client = new CustomAiClient(handler);
         var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), client);
-        var controller = new AiPreferencesController(db, null!, credentials, TimeProvider.System)
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true", ["Genie:Model:ChatDeployment"] = "school-model" });
+        var jobs = new RecordingJobClient();
+        var planner = new AiReplyPlanner(db, new GenieAgentSweepJob(db, jobs, TimeProvider.System, config),
+            jobs, TimeProvider.System, NullLogger<AiReplyPlanner>.Instance);
+        var controller = new AiPreferencesController(db, planner, credentials, TimeProvider.System)
             { ControllerContext = Controller(author.Id).ControllerContext };
         var input = new AiCredentialRequest { BaseUrl = "https://example.org/v1", Model = "custom-model", ApiKey = Secret };
         Assert.IsType<NoContentResult>(await controller.Store(input, Ct));
@@ -323,7 +328,6 @@ public class GenieAgentJobTests
         var preference = JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await controller.Get(Ct)).Value);
         Assert.DoesNotContain(Secret, preference);
         Assert.DoesNotContain(author.AiApiKeyCipher, preference);
-        var config = GenieTestFactory.Configuration(new() { ["Genie:Model:ChatDeployment"] = "school-model" });
         var providers = new AiReplyGenerator(db, TimeProvider.System, credentials, client, config);
         var school = new RecordingGenerator();
         var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new FixedConfidence(1), school,
@@ -363,7 +367,7 @@ public class GenieAgentJobTests
         Assert.IsType<NoContentResult>(await controller.Store(input, Ct));
         author.AiProvider = AiProvider.School;
         await db.SaveChangesAsync();
-        var config = GenieTestFactory.Configuration(new() { ["Genie:Model:ChatDeployment"] = "school-model" });
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true", ["Genie:Model:ChatDeployment"] = "school-model" });
         var providers = new AiReplyGenerator(db, TimeProvider.System, credentials, client, config);
         var school = new RecordingGenerator();
         var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new FixedConfidence(0.1), school,
@@ -422,7 +426,7 @@ public class GenieAgentJobTests
     private static GenieAgentJob CreateAgent(GenieDbContext db, RecordingGenerator generator,
         double? confidence = null, int timeoutMs = 8000)
     {
-        var config = GenieTestFactory.Configuration(new() { ["Genie:AgentGenerationTimeoutMs"] = timeoutMs.ToString() });
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true", ["Genie:AgentGenerationTimeoutMs"] = timeoutMs.ToString() });
         IConfidenceCalculator calculator = confidence is double value
             ? new FixedConfidence(value)
             : new WeightedConfidenceCalculator(config);

@@ -60,5 +60,5 @@ export function ScopeBadge({ scope }: { scope: EventScope }) {
 }
 
 export function ZoneBadge({ zone }: { zone: PostZone }) {
-  return <Badge tone={zone === 'QnA' ? 'primary' : 'neutral'}>{ZONE_LABELS[zone]}</Badge>;
+  return <Badge tone={zone === 'Casual' ? 'primary' : 'neutral'}>{ZONE_LABELS[zone]}</Badge>;
 }

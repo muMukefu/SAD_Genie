@@ -9,27 +9,11 @@ import { FormField, TextArea } from '../../shared/components/FormField';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { EmptyState, ErrorState, InlineError, LoadingState } from '../../shared/components/States';
 import { formatDateTime } from '../../shared/lib/datetime';
-import { REVIEW_STATUS_LABELS, ZONE_LABELS } from '../../shared/lib/labels';
-import type { AuthorType } from '../../api/types';
+import { ZONE_LABELS } from '../../shared/lib/labels';
 import { LikeButton } from './LikeButton';
 import { FavoriteButton } from './FavoriteButton';
 import { CommentActions, PostDeleteButton, ReportButton } from './PostActions';
 import styles from './boards.module.css';
-
-const AUTHOR_LABELS: Record<AuthorType, string> = {
-  Human: '匿名同学',
-  Ai: 'Genie',
-  Guidance: 'Genie',
-  System: '系统',
-};
-
-// 置信度只决定回答后的提示强度，不影响是否调用模型回答。
-function confidenceHint(confidence: number | null) {
-  if (confidence == null) return 'AI 回答仅供参考，来源为同学分享，请自行核实。';
-  if (confidence < 0.4) return '未检索到相关课程资料，以上为通用建议，请务必核实。';
-  if (confidence < 0.7) return '参考的课程讨论有限，请注意核实。';
-  return '已参考课程讨论作为依据，请结合教材与老师讲解使用。';
-}
 
 export function PostDetailPage() {
   const { postId = '' } = useParams();
@@ -66,7 +50,7 @@ export function PostDetailPage() {
   if (query.isPending) {
     return (
       <div className="page">
-        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回论坛" />
+        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回学习交流区" />
         <LoadingState label="正在加载帖子…" />
       </div>
     );
@@ -75,13 +59,15 @@ export function PostDetailPage() {
   if (query.isError) {
     return (
       <div className="page">
-        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回论坛" />
+        <PageHeader title="帖子详情" backTo="/boards" backLabel="返回学习交流区" />
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       </div>
     );
   }
 
-  const { post, comments } = query.data;
+  const { post } = query.data;
+  const comments = query.data.comments.filter(c =>
+    !c.isAIAnswer && !c.isGenieGuidance && c.authorType !== 'Ai' && c.authorType !== 'Guidance');
   const backTo = typeof from === 'string' && /^\/(boards|me\/favorites)(\?|$)/.test(from)
     ? from : post.boardId ? `/boards/${post.boardId}?zone=${post.zone}` : '/boards';
 
@@ -107,7 +93,7 @@ export function PostDetailPage() {
         title={post.title}
         subtitle={`${ZONE_LABELS[post.zone]} · ${post.authorNickname}`}
         backTo={backTo}
-        backLabel={backTo.startsWith('/me/') ? '返回收藏' : '返回论坛'}
+        backLabel={backTo.startsWith('/me/') ? '返回收藏' : '返回学习交流区'}
       />
 
       {notice ? <p role="status">{notice}</p> : null}
@@ -118,7 +104,7 @@ export function PostDetailPage() {
           <ZoneBadge zone={post.zone} />
           {post.teachingWeek ? <Badge tone="neutral">第 {post.teachingWeek} 教学周</Badge> : null}
           <span className="small muted">{formatDateTime(post.createdAt)}</span>
-          <span className="small muted">{post.replyCount} 条回复</span>
+          <span className="small muted">{comments.length} 条回复</span>
         </div>
         {post.boardId ? <span className="small muted">历史讨论 · 仅原课程成员可见</span> :
           <div className="row">{post.tags?.map(tag => <Link key={tag.id} to={`/boards?courseId=${tag.id}`}>#{tag.name}</Link>)}</div>}
@@ -135,31 +121,16 @@ export function PostDetailPage() {
         {comments.length === 0 ? (
           <EmptyState title="还没有评论" description="成为第一个回复的同学。" />
         ) : (
-          comments.map((comment) => {
-            const authorType = comment.authorType
-              ?? (comment.isAIAnswer ? 'Ai' : comment.isGenieGuidance ? 'Guidance' : 'Human');
-            const isAiAnswer = comment.isAIAnswer;
-            return (
-              <article key={comment.id} className={`${styles.comment} ${isAiAnswer ? styles.commentAi : ''}`}>
-                <div className={styles.commentMeta}>
-                  <span className="strong">{comment.authorNickname ?? AUTHOR_LABELS[authorType]}</span>
-                  {isAiAnswer ? <Badge tone="primary">AI 回复</Badge> : null}
-                  {authorType === 'Guidance' ? <Badge tone="neutral">系统提示</Badge> : null}
-                  {isAiAnswer && comment.aiModelName === 'L1' ? <Badge tone="neutral">本地兜底</Badge> : null}
-                  {isAiAnswer && comment.confidence != null ? (
-                    <span>置信度 {(comment.confidence * 100).toFixed(0)}%</span>
-                  ) : null}
-                  {comment.reviewStatus !== 'None' ? (
-                    <span>{REVIEW_STATUS_LABELS[comment.reviewStatus]}</span>
-                  ) : null}
-                  <span>{formatDateTime(comment.createdAt)}</span>
-                </div>
-                <p className={styles.commentBody}>{comment.content}</p>
-                <CommentActions comment={comment} post={post} onNotice={setNotice} />
-                {isAiAnswer ? <p className="small muted">{confidenceHint(comment.confidence)}</p> : null}
-              </article>
-            );
-          })
+          comments.map((comment) => (
+            <article key={comment.id} className={styles.comment}>
+              <div className={styles.commentMeta}>
+                <span className="strong">{comment.authorNickname ?? (comment.authorType === 'System' ? '系统' : '同学')}</span>
+                <span>{formatDateTime(comment.createdAt)}</span>
+              </div>
+              <p className={styles.commentBody}>{comment.content}</p>
+              <CommentActions comment={comment} post={post} onNotice={setNotice} />
+            </article>
+          ))
         )}
       </section>
 

@@ -11,6 +11,8 @@ namespace Genie.Api.Tests;
 
 public class GenieAgentSweepJobTests
 {
+    private static readonly Microsoft.Extensions.Configuration.IConfiguration Enabled =
+        GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true" });
     private static readonly DateTimeOffset Now = new(2026, 12, 8, 2, 0, 0, TimeSpan.Zero);
     private static readonly TimeZoneInfo CampusZone =
         TimeZoneInfo.CreateCustomTimeZone("Campus", TimeSpan.FromHours(8), "Campus", "Campus");
@@ -31,7 +33,7 @@ public class GenieAgentSweepJobTests
         AddPost(db, author, course, age);
         await db.SaveChangesAsync();
         var jobs = new RecordingJobClient();
-        await new GenieAgentSweepJob(db, jobs, new FixedClock()).SweepAsync(default);
+        await new GenieAgentSweepJob(db, jobs, new FixedClock(), Enabled).SweepAsync(default);
         Assert.Equal(due, jobs.PostIds.Count == 1);
     }
 
@@ -57,7 +59,7 @@ public class GenieAgentSweepJobTests
 
         await db.SaveChangesAsync();
         var jobs = new RecordingJobClient();
-        await new GenieAgentSweepJob(db, jobs, new FixedClock()).SweepAsync(CancellationToken.None);
+        await new GenieAgentSweepJob(db, jobs, new FixedClock(), Enabled).SweepAsync(CancellationToken.None);
 
         Assert.Equal(expected ? new[] { post.Id } : Array.Empty<Guid>(), jobs.PostIds);
     }
@@ -81,7 +83,7 @@ public class GenieAgentSweepJobTests
         await db.SaveChangesAsync();
 
         var jobs = new RecordingJobClient();
-        var sweep = new GenieAgentSweepJob(db, jobs, new FixedClock());
+        var sweep = new GenieAgentSweepJob(db, jobs, new FixedClock(), Enabled);
         await sweep.SweepAsync(CancellationToken.None);
         Assert.Empty(jobs.PostIds);
 
@@ -108,7 +110,7 @@ public class GenieAgentSweepJobTests
         await db.SaveChangesAsync();
 
         var jobs = new RecordingJobClient();
-        var sweep = new GenieAgentSweepJob(db, jobs, new FixedClock());
+        var sweep = new GenieAgentSweepJob(db, jobs, new FixedClock(), Enabled);
         await sweep.SweepAsync(CancellationToken.None);
 
         var firstBatch = dueByAge.Take(10).ToArray();
@@ -148,7 +150,7 @@ public class GenieAgentSweepJobTests
         await db.SaveChangesAsync();
 
         var jobs = new RecordingJobClient();
-        await new GenieAgentSweepJob(db, jobs, new FixedClock()).SweepAsync(CancellationToken.None);
+        await new GenieAgentSweepJob(db, jobs, new FixedClock(), Enabled).SweepAsync(CancellationToken.None);
 
         Assert.Equal(new[] { eligible.Id }, jobs.PostIds);
     }

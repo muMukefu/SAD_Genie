@@ -14,7 +14,7 @@ public record RetrievedPost(
     double RelevanceScore);
 
 /// <summary>
-/// 概念问答检索：从校园论坛 QnA 分区检索与问题相关的内容。
+/// 概念问答检索：从学习交流区 QnA 分区检索与问题相关的内容。
 /// SQLite 阶段用 2-gram 关键词评分（标题命中权重 3、正文命中权重 1，长度归一 + 新鲜度衰减）；
 /// 后续可替换为 PostgreSQL pgvector 向量实现。
 /// </summary>
@@ -59,7 +59,7 @@ public class KeywordConceptRetriever : IConceptRetriever
                 post.CreatedAt,
                 AuthorNickname = post.Author.Nickname,
                 CourseName = post.Board!.CourseOffering.Name ?? post.Tags.OrderBy(t => t.CourseOfferingId)
-                    .Select(t => t.CourseOffering.Name).FirstOrDefault() ?? "校园论坛"
+                    .Select(t => t.CourseOffering.Name).FirstOrDefault() ?? "学习交流区"
             })
             .ToListAsync(cancellationToken);
 

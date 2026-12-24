@@ -44,9 +44,9 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 
    访问 `http://localhost:5173`。浏览器请求同源 `/api`，由 Vite 代理到后端并保留 `/api` 前缀。
 
-### 本地启用管理员复核
+### 本地启用管理员账号
 
-验收 [#26](https://github.com/muMukefu/SAD_Genie/issues/26) 时，使用包含 [后端 PR #25](https://github.com/muMukefu/SAD_Genie/pull/25) 的 API 服务。联调版本为 `7c1ab89`。仅启动旧版后端时，登录响应缺少 `role`，前端会隐藏复核入口。
+管理员可以处理内容举报、管理帖子和用户。帖子 AI 复核入口已停用。
 
 1. 按上面的启动步骤使用独立联调库，注册一个专用测试账号，另保留一个普通学生账号。
 2. 停止后端，在同一个 PowerShell 窗口、同一个数据库配置下执行以下命令。将示例邮箱替换为刚注册的测试邮箱。
@@ -57,7 +57,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
    dotnet run --no-launch-profile --urls "http://localhost:5220"
    ```
 
-3. 退出并重新登录测试账号，打开「我的」→「AI 回答复核」。原会话不会自动获取新角色。
+3. 退出并重新登录测试账号，进入管理台。原会话不会自动获取新角色。
 
 后端仅在 Development 启动时按邮箱提升已有账号，原密码不变。若需自动创建新账号，还需在后端本地配置 `Admin:DefaultPassword`。不要把密码写入前端环境变量或提交到仓库。移除邮箱配置不会撤销库中已授予的角色。
 
@@ -83,11 +83,11 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 | `/courses/timetable` | 周课表：学期切换、选周、单双周/自定义周过滤、冲突并排 |
 | `/courses/import`、`/courses/import/history` | 教务/ICS 导入预览与确认、导入历史 |
 | `/todos`、`/todos/new`、`/todos/:id`、`/todos/:id/edit` | 待办列表（类型/状态筛选）、新建、详情、个人待办编辑 |
-| `/boards`、`/boards/:boardId`、`/boards/:boardId/new`、`/posts/:postId` | 课程板块入口、分区与分页、发帖、帖子详情与评论 |
+| `/boards`、`/boards/new`、`/boards/:boardId`、`/posts/:postId` | 学习交流区、发帖、课程历史讨论、帖子详情与评论 |
 | `/genie` | Genie 同步查询、来源、置信度、赞/踩反馈 |
 | `/me`、`/me/reminders` | 登录信息与退出、待发送提醒、规则、历史、设置 |
 | `/me/favorites` | 当前账号收藏的课程帖子 |
-| `/admin/reviews` | AI 回答复核队列，仅管理员可从「我的」进入。学生直接访问会返回 `/me` |
+| `/me/ai-reply` | Genie 模型来源、凭据和每日用量 |
 
 根路径跳转 `/home`；未知路由显示应用内 404。未登录访问业务页面会跳回登录并保留站内目标。
 
@@ -106,17 +106,11 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - **提醒**：页面可见时每分钟同步 `pending`；到点 15 分钟内的投递以站内横幅显示并回传 `triggered`，失败可重试，404 刷新清单；按用户 + 投递 ID 在 `localStorage` 去重（尽力避免多标签页重复）；规则按类型整组替换。
 - **PWA**：`public/manifest.webmanifest`、192/512 图标与 `public/sw.js`。离线仅展示应用壳与断网状态，`/api` 一律走网络。Service Worker 仅在生产构建注册。
 
-### AI 回答复核
+### 学习交流区
 
-登录响应中的 `role` 随会话保存在当前标签页。只有 `Admin` 能看到入口，后端对每次复核请求独立鉴权。页面按服务器返回的顺序展示课程、帖子标题、AI 回答、负反馈次数、回答时间和可用的首次反馈时间。当前接口未提供用户身份信息。
+首页和发帖页默认选择「学习分享」，鼓励记录课程心得与实验经验。「问题讨论」用于提出和讨论具体问题。两个分区沿用原来的 `Casual` 和 `QnA` 接口值，历史帖子无需迁移。评论继续显示账号昵称，普通评论仍可举报，作者可删除自己的评论。
 
-| 操作 | 请求 | 页面行为 |
-| --- | --- | --- |
-| 查看队列 | `GET /api/admin/review-queue?page=1&pageSize=10` | 从第 1 页开始，每页 10 条。支持刷新、空列表提示与加载失败重试 |
-| 通过 | `POST /api/admin/reviews/{commentId}/pass` | 恢复回答可见性 |
-| 驳回 | `POST /api/admin/reviews/{commentId}/reject` | 确认后隐藏回答，取消不提交 |
-
-操作使用回答的 `commentId`。提交期间禁用操作按钮。收到 204 后刷新队列，末页清空时回到有效页。若其他管理员已处理该回答，接口返回 404，页面会提示并重新拉取队列。
+帖子不再自动生成 AI 回复。详情页隐藏历史 AI 回答和系统引导，后台不再展示 AI 复核入口。「我的」中的 AI 模型设置仅管理 Genie 问答的模型来源、凭据和额度。
 
 ## 生产部署
 

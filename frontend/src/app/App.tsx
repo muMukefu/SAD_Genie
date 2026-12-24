@@ -26,7 +26,6 @@ import { SettingsPage } from '../features/profile/SettingsPage';
 import { AiReplySettingsPage } from '../features/profile/AiReplySettingsPage';
 import { RemindersPage } from '../features/reminders/RemindersPage';
 import { NotFoundPage } from '../features/notfound/NotFoundPage';
-import { ReviewQueuePage } from '../features/admin/ReviewQueuePage';
 import { AdminLayout, OverviewPage } from '../features/admin/AdminLayout';
 import { ContentPage, ReportsPage, MembersPage, LogsPage } from '../features/admin/ManagementPages';
 
@@ -52,7 +51,6 @@ export function AppRoutes() {
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<OverviewPage />} />
         <Route path="reports" element={<ReportsPage />} />
-        <Route path="reviews" element={<ReviewQueuePage />} />
         <Route path="content" element={<ContentPage />} />
         <Route path="users" element={<MembersPage />} />
         <Route path="actions" element={<LogsPage />} />

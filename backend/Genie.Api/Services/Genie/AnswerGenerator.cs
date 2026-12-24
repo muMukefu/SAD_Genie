@@ -8,7 +8,7 @@ public interface IAnswerGenerator
     bool UsesExternalModel => false;
 
     /// <summary>
-    /// 基于检索到的校园论坛内容生成带引用的建议性回答。
+    /// 基于检索到的学习交流区内容生成带引用的建议性回答。
     /// 当前为抽取式兜底（L1 规则，不调用大模型）；接入 API Key 后可用
     /// LLM 实现替换（L2），生成后仍需保留引用。
     /// </summary>
@@ -47,10 +47,10 @@ public class ExtractiveAnswerGenerator : IAnswerGenerator
 
         if (lines.Count == 0)
         {
-            return Task.FromResult(new GeneratedAnswer("未找到可引用的论坛内容。", false));
+            return Task.FromResult(new GeneratedAnswer("未找到可引用的学习交流区内容。", false));
         }
 
-        var answer = "根据校园论坛的相关讨论，给你以下参考：\n\n"
+        var answer = "根据学习交流区的相关讨论，给你以下参考：\n\n"
             + string.Join("\n\n", lines)
             + "\n\n以上内容来自同学分享，属于建议性回答，请结合教材与老师讲解使用。";
 

@@ -52,8 +52,8 @@ export const TODO_STATUS_LABELS: Record<TodoStatus, string> = {
 };
 
 export const ZONE_LABELS: Record<PostZone, string> = {
-  QnA: '学习问答',
-  Casual: '闲聊分享',
+  Casual: '学习分享',
+  QnA: '问题讨论',
 };
 
 export const REMINDER_CHANNEL_LABELS: Record<ReminderChannel, string> = {

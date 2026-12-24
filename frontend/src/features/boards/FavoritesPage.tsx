@@ -23,7 +23,7 @@ export function FavoritesPage() {
     <PageHeader title="我的收藏" subtitle="按收藏时间排序，仅显示当前可访问的帖子。" backTo="/me" backLabel="返回我的" />
     {query.isPending ? <LoadingState label="正在加载收藏…" /> : null}
     {query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
-    {query.isSuccess && query.data.total === 0 ? <EmptyState title="还没有收藏" description="在校园论坛或帖子详情点击“收藏”，就能在这里找到帖子。" /> : null}
+    {query.isSuccess && query.data.total === 0 ? <EmptyState title="还没有收藏" description="在学习交流区或帖子详情点击“收藏”，就能在这里找到帖子。" /> : null}
     {query.data?.items.map((post) => <article key={post.id} className={`${styles.postCard} stack`}>
       <div className="row-between"><Link className={styles.postTitle} to={`/posts/${post.id}`} state={{ from: `/me/favorites?page=${page}` }}>{post.title}</Link><ZoneBadge zone={post.zone} /></div>
       <p className="small muted">{post.authorNickname} · {post.replyCount} 条回复</p>

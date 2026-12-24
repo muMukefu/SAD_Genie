@@ -46,7 +46,7 @@ export function ProfilePage() {
           {posts.isSuccess && posts.data.total === 0 && <div className={styles.emptyActivity}>
             <div className={styles.emptyArtwork}><img src="/illustrations/empty-star-soft.png" alt="" width="160" height="160" /></div>
             <h2>{tab === 'likes' ? '还没有点赞的帖子' : '还没有收藏的帖子'}</h2>
-            <p>去校园论坛看看，遇到喜欢的内容就能在这里找到。</p>
+            <p>去学习交流区看看，遇到喜欢的内容就能在这里找到。</p>
           </div>}
           {posts.data && posts.data.items.length > 0 && <div className={styles.postGrid}>{posts.data.items.map(post =>
             <article key={post.id} className={styles.postCard}>

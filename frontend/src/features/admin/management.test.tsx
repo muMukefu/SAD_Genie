@@ -28,9 +28,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 it('管理员从课表链接进入独立后台，显示真实待处理总数', async () => {
   vi.spyOn(moderationApi, 'page').mockResolvedValue({ page: 1, pageSize: 12, total: 0, items: [] });
   mount('/courses/timetable');
-  expect(await screen.findByText('共 3 条')).toBeTruthy();
+  expect(await screen.findByText('共 2 条')).toBeTruthy();
   const nav = screen.getByRole('navigation', { name: '后台导航' });
-  expect(within(nav).getAllByRole('link')).toHaveLength(6);
+  expect(within(nav).getAllByRole('link')).toHaveLength(5);
+  expect(screen.queryByText(/AI 复核|AI 回答复核/)).toBeNull();
   const bottom = screen.getByRole('navigation', { name: '后台底部导航' });
   const destinations = (menu: HTMLElement) => within(menu).getAllByRole('link').map(link => link.getAttribute('href'));
   expect(destinations(bottom)).toEqual(destinations(nav));

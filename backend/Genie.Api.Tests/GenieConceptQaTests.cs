@@ -491,7 +491,7 @@ public class GenieConceptQaTests(ITestOutputHelper outputLog)
         Assert.True(log.WasSuccessful);
         Assert.Equal(response.Confidence, log.Confidence);
         Assert.False(log.UsedModel); // L1 抽取式，未调用大模型
-        Assert.Contains("校园论坛", log.References);
+        Assert.Contains("学习交流区", log.References);
     }
 
     // 2) 无相关内容 → 拒答并推荐提问对象，记录低置信度

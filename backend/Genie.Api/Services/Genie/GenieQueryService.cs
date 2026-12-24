@@ -134,7 +134,7 @@ public partial class GenieQueryService : IGenieQueryService
         if (result.AnswerType == GenieAnswerType.Structured
             && ContainsAny(question, "复习", "重点", "怎么准备", "如何准备", "review", "prepare"))
         {
-            result.Answer += "\n\n复习建议属于概念问答，将在后续版本由 Genie 基于课程资料生成；当前建议先在校园论坛提问。";
+            result.Answer += "\n\n复习建议属于概念问答，将在后续版本由 Genie 基于课程资料生成；当前建议先在学习交流区提问。";
         }
 
         if (result.AnswerType == GenieAnswerType.Structured && result.Sources.Any(source => !source.Verified))
@@ -159,10 +159,10 @@ public partial class GenieQueryService : IGenieQueryService
     {
         var count = await _db.Posts.AsNoTracking().CountAsync(post => post.AuthorId == userId, cancellationToken);
         var answer = count == 0
-            ? "你还没有在校园论坛发布过帖子。可以在课程板块提问或分享资料。"
-            : $"你目前在校园论坛共发布了 {count} 篇帖子。";
+            ? "你还没有在学习交流区发布过帖子。可以发布学习心得或提出问题。"
+            : $"你目前在学习交流区共发布了 {count} 篇帖子。";
         return QueryResult.Of(GenieAnswerType.Structured, answer, null,
-            new[] { new GenieAnswerSource("校园论坛", null, null, true) });
+            new[] { new GenieAnswerSource("学习交流区", null, null, true) });
     }
 
     private async Task<QueryResult> AnswerExamAsync(Guid userId, string question, int tzOffsetMinutes,

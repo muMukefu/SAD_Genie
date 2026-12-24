@@ -55,6 +55,7 @@ public class AiReplyTests
         await using var keeper = new SqliteConnection(connection);
         await keeper.OpenAsync();
         var builder = Host.CreateApplicationBuilder();
+        builder.Configuration["Genie:Agent:Enabled"] = "true";
         var services = builder.Services;
         builder.Logging.ClearProviders();
         services.AddDbContext<GenieDbContext>(o => o.UseSqlite(connection));
@@ -101,11 +102,64 @@ public class AiReplyTests
     }
 
     [Fact]
-    public async Task Http_ValidatesAllThreeDelayInputsAndRejectsPrompt()
+    public async Task DisabledByDefault_SkipsPublicationRestoreSweepManualTriggerAndQueuedJobs()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "disabled@test.com");
+        var jobs = new Jobs();
+        var config = GenieTestFactory.Configuration();
+        var clock = TimeProvider.System;
+        var sweep = new GenieAgentSweepJob(db, jobs, clock, config);
+        var planner = new AiReplyPlanner(db, sweep, jobs, clock, NullLogger<AiReplyPlanner>.Instance);
+        var boards = new BoardService(db, planner);
+        var post = await boards.PublishAsync(user.Id, new CreatePostRequest
+        {
+            Zone = PostZone.QnA, Title = "问题", Content = "请教", AiReplyEnabled = true, AiReplyDelayMinutes = 0
+        }, default);
+        Assert.Null(post.AiReplyDueAt);
+        Assert.Equal(AiReplyState.Skipped, post.AiReplyState);
+        Assert.Empty(jobs.Added);
+
+        var old = new Post { AuthorId = user.Id, Title = "旧帖", Zone = PostZone.QnA,
+            CreatedAt = DateTime.Now.AddHours(-2), AiPlanId = Guid.NewGuid(),
+            AiReplyDueAt = DateTime.Now.AddHours(-1), AiJobId = "old" };
+        db.Posts.Add(old);
+        await db.SaveChangesAsync();
+        await planner.RestoreInMemoryQueueAsync(default);
+        await sweep.SweepAsync(default);
+        var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new WeightedConfidenceCalculator(config),
+            new ExtractiveAnswerGenerator(), config, NullLogger<GenieAgentJob>.Instance,
+            new AiReplyGenerator(db, clock, null!, null!, config));
+        Assert.Equal(GenieTriggerState.Ineligible, await agent.GetTriggerStateAsync(old.Id, user.Id, default));
+        await agent.RunAsync(old.Id, old.AiPlanId, default);
+        await agent.RunAsync(old.Id, default);
+        Assert.Empty(jobs.Added);
+        Assert.Empty(db.GenieAgentRuns);
+        Assert.Empty(db.Comments);
+        Assert.Equal("old", (await db.Posts.AsNoTracking().SingleAsync(p => p.Id == old.Id)).AiJobId);
+
+        db.Comments.Add(new Comment { PostId = old.Id, IsAIAnswer = true, Content = "历史回答" });
+        db.Comments.Add(new Comment { PostId = old.Id, IsGenieGuidance = true, Content = "历史引导" });
+        await db.SaveChangesAsync();
+        await boards.CreateCommentAsync(user.Id, old.Id, new CreateCommentRequest { Content = "人工回复" }, default);
+        var detail = await boards.GetPostAsync(user.Id, old.Id, default);
+        Assert.Equal(1, detail!.Post.ReplyCount);
+        Assert.Empty(jobs.Deleted);
+        var reply = Assert.Single(detail.Comments);
+        Assert.Equal(user.Id, reply.AuthorId);
+        Assert.Equal(user.Nickname, reply.AuthorNickname);
+        Assert.Equal(3, await db.Comments.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Http_ValidatesAllThreeDelayInputsAndRejectsPrompt(bool enabled)
     {
         await using var db = TestDb.Create();
         var user = await TestDb.CreateUserAsync(db, "http@test.com");
         var builder = WebApplication.CreateBuilder();
+        builder.Configuration["Genie:Agent:Enabled"] = enabled.ToString();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddControllers().AddApplicationPart(typeof(PostsController).Assembly)
@@ -131,6 +185,9 @@ public class AiReplyTests
         const string preferences = "/api/users/me/ai-preference";
         using var settings = JsonDocument.Parse(await http.GetStringAsync(preferences));
         var data = settings.RootElement;
+        Assert.Equal(enabled, data.GetProperty("AgentEnabled").GetBoolean());
+        var modelOnly = await http.PutAsync(preferences, Json("""{"AiProvider":"School"}"""));
+        Assert.Equal(HttpStatusCode.NoContent, modelOnly.StatusCode);
         Assert.True(data.GetProperty("AiReplyDefaultEnabled").GetBoolean());
         Assert.Equal(30, data.GetProperty("AiReplyDelayMinutes").GetInt32());
         Assert.Equal("School", data.GetProperty("AiProvider").GetString());
@@ -144,12 +201,17 @@ public class AiReplyTests
                 """));
             Assert.Equal(valid ? HttpStatusCode.NoContent : HttpStatusCode.BadRequest, put.StatusCode);
             var published = await http.PostAsync("/api/posts", Json($$"""
-                {"title":"求助","content":"问题","aiReplyDelayMinutes":{{minutes}}}
+                {"title":"求助","zone":"QnA","content":"问题","aiReplyDelayMinutes":{{minutes}}}
                 """));
             if (valid) published.EnsureSuccessStatusCode();
             else Assert.Equal(HttpStatusCode.BadRequest, published.StatusCode);
             var post = await db.Posts.AsNoTracking().OrderByDescending(p => p.CreatedAt).FirstAsync();
-            if (valid) Assert.Equal(post.CreatedAt.AddMinutes(int.Parse(minutes)), post.AiReplyDueAt);
+            if (valid && enabled) Assert.Equal(post.CreatedAt.AddMinutes(int.Parse(minutes)), post.AiReplyDueAt);
+            if (!enabled)
+            {
+                Assert.Null(post.AiReplyDueAt);
+                Assert.Equal(30, user.AiReplyDelayMinutes);
+            }
             var patch = await http.PatchAsync($"/api/posts/{post.Id}/ai-reply",
                 Json($$"""{"aiReplyDelayMinutes":{{minutes}}}"""));
             Assert.Equal(valid ? HttpStatusCode.NoContent : HttpStatusCode.BadRequest, patch.StatusCode);
@@ -171,7 +233,8 @@ public class AiReplyTests
         db.ChangeTracker.Clear();
         var jobs = new Jobs();
         var clock = TimeProvider.System;
-        var planner = new AiReplyPlanner(db, new GenieAgentSweepJob(db, jobs, clock), jobs, clock,
+        var planner = new AiReplyPlanner(db, new GenieAgentSweepJob(db, jobs, clock,
+            GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true" })), jobs, clock,
             NullLogger<AiReplyPlanner>.Instance);
         await planner.RestoreInMemoryQueueAsync(default);
         Assert.Empty(jobs.Deleted);
@@ -188,10 +251,11 @@ public class AiReplyTests
         var user = await TestDb.CreateUserAsync(db, "schedule@test.com");
         var jobs = new Jobs();
         var clock = TimeProvider.System;
-        var planner = new AiReplyPlanner(db, new GenieAgentSweepJob(db, jobs, clock), jobs, clock,
+        var planner = new AiReplyPlanner(db, new GenieAgentSweepJob(db, jobs, clock,
+            GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true" })), jobs, clock,
             NullLogger<AiReplyPlanner>.Instance);
         var boards = new BoardService(db, planner);
-        var post = await boards.PublishAsync(user.Id, new CreatePostRequest { Title = "问答", Content = "内容" }, default);
+        var post = await boards.PublishAsync(user.Id, new CreatePostRequest { Zone = PostZone.QnA, Title = "问答", Content = "内容" }, default);
         var first = Assert.Single(jobs.Added);
         Assert.IsType<ScheduledState>(first.State);
         var controller = new AiPreferencesController(db, planner, null!, clock)
@@ -208,7 +272,7 @@ public class AiReplyTests
         Assert.IsType<NoContentResult>(await controller.Patch(post.Id,
             new AiReplyPatch { AiReplyEnabled = true, AiReplyDelayMinutes = 0 }, default));
         Assert.IsType<EnqueuedState>(jobs.Added.Last().State);
-        var config = GenieTestFactory.Configuration();
+        var config = GenieTestFactory.Configuration(new() { ["Genie:Agent:Enabled"] = "true" });
         var agent = new GenieAgentJob(db, new KeywordConceptRetriever(db), new WeightedConfidenceCalculator(config),
             new ExtractiveAnswerGenerator(), config, NullLogger<GenieAgentJob>.Instance,
             new AiReplyGenerator(db, clock, null!, null!, config));

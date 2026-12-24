@@ -114,7 +114,7 @@ export function CourseListPage() {
       <ConfirmDialog
         open={confirming}
         title={`确认退选 ${chosen.length} 门课程？`}
-        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。将删除的关联待办：${chosen.flatMap(c => c.linkedTodos ?? []).join("、") || "无"}。论坛帖子保留。`}
+        description={`${chosen.map((item) => item.name).join('、')}。退课将移除排课和相关提醒。将删除的关联待办：${chosen.flatMap(c => c.linkedTodos ?? []).join("、") || "无"}。学习交流区的帖子保留。`}
         confirmLabel="确认退课"
         danger
         busy={batch.isPending}

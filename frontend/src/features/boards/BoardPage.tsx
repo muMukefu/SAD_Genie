@@ -31,7 +31,7 @@ export function BoardPage() {
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 10000) : 1;
   const zoneControls = useRef<HTMLDivElement>(null);
   const scrollTarget = useRef<string | null>(null);
-  const zone: PostZone = searchParams.get('zone') === 'Casual' ? 'Casual' : 'QnA';
+  const zone: PostZone = searchParams.get('zone') === 'QnA' ? 'QnA' : 'Casual';
 
   const courses = useQuery({ queryKey: ['courses'], queryFn: ({ signal }) => coursesApi.list(signal) });
   const course = courses.data?.find((item) => item.boardId === boardId);
@@ -100,7 +100,7 @@ export function BoardPage() {
         title={course ? `${course.name} · 历史讨论` : '历史讨论'}
         subtitle={course ? `${course.academicYear} · ${semesterLabel(course.semester)}` : '帖子按最新发布排序'}
         backTo="/boards"
-        backLabel="校园论坛"
+        backLabel="学习交流区"
         actions={
           <Link className={buttonClass('primary', 'sm')} to={`/boards/new?zone=${zone}${course ? `&courseId=${course.id}` : ""}`}>
             公开发帖
@@ -139,7 +139,7 @@ export function BoardPage() {
       </form>
       <div ref={zoneControls} className={`row-between ${styles.zoneControls}`}>
         <div className="row" role="tablist" aria-label="板块分区">
-          {(['QnA', 'Casual'] as PostZone[]).map((item) => (
+          {(['Casual', 'QnA'] as PostZone[]).map((item) => (
             <button
               key={item}
               type="button"
@@ -156,8 +156,8 @@ export function BoardPage() {
       </div>
       <p className={styles.zoneNote}>
         {keyword ? '搜索结果按最新发布排序。' : zone === 'QnA'
-          ? '学习问答：这里的帖子会作为 Genie 概念问答的检索语料。'
-          : '闲聊分享：课程相关的日常交流，不影响 Genie 检索。'}
+          ? '问题讨论 · 查看同学们遇到的难题和解答。'
+          : '学习分享 · 回顾同学们的课程笔记、学习方法和实验经验。'}
       </p>
 
       {posts.isPending ? <LoadingState label="正在加载帖子…" /> : null}
@@ -178,10 +178,10 @@ export function BoardPage() {
       {posts.isSuccess && items.length === 0 ? (
         <EmptyState
           title={keyword ? '没有找到相关帖子' : `${ZONE_LABELS[zone]}还没有帖子`}
-          description={keyword ? '换个关键词，或清空搜索查看帖子。' : '新帖在校园论坛公开发布。'}
+          description={keyword ? '换个关键词，或清空搜索查看帖子。' : '新帖在学习交流区公开发布。'}
           action={
             <Link className={buttonClass('primary', 'sm')} to={`/boards/new?zone=${zone}${course ? `&courseId=${course.id}` : ""}`}>
-              去论坛发帖
+              去学习交流区发帖
             </Link>
           }
         />

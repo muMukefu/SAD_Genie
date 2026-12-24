@@ -25,9 +25,10 @@ public class PublicForumTests
         var a = await TestDb.CreateCourseAsync(db, member.Id, "语音识别");
         var b = await TestDb.CreateCourseAsync(db, member.Id, "数据结构");
         var tagged = await service.PublishAsync(author.Id, new CreatePostRequest
-            { Title = "如何复习", Content = "重点", CourseIds = [a.Id, b.Id] }, default);
+            { Zone = PostZone.QnA, Title = "如何复习", Content = "重点", CourseIds = [a.Id, b.Id] }, default);
         var free = await service.PublishAsync(author.Id, new CreatePostRequest
-            { Title = "分享", Content = "照片", Zone = PostZone.Casual }, default);
+            { Title = "分享", Content = "实验总结" }, default);
+        Assert.Equal(PostZone.Casual, free.Zone);
         var first = await service.FeedAsync(member.Id, null, null, null, true, 1, 1, default);
         Assert.Equal(2, first.Total);
         Assert.Equal(tagged.Id, Assert.Single(first.Items).Id);
@@ -80,7 +81,7 @@ public class PublicForumTests
         Assert.Single(detail.Comments);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetPostAsync(other.Id, old.Id, default));
         var question = await service.PublishAsync(user.Id,
-            new CreatePostRequest { Title = "数据库事务", Content = "数据库事务" }, default);
+            new CreatePostRequest { Zone = PostZone.QnA, Title = "数据库事务", Content = "数据库事务" }, default);
         Assert.Empty(await new KeywordConceptRetriever(db).RetrieveAsync(user.Id, "数据库事务", [], 5, default, question.Id));
         Assert.Single(await new KeywordConceptRetriever(db).RetrieveAsync(other.Id, "数据库事务", [], 5, default));
         Assert.Equal(1, (await service.FeedAsync(other.Id, null, null, null, true, 1, 10, default)).Total);

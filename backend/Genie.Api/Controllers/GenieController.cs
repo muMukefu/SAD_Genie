@@ -98,8 +98,11 @@ public class GenieController : ControllerBase
 
     [HttpPost("comments/{id:guid}/feedback")]
     public async Task<IActionResult> CommentFeedback(Guid id, GenieCommentFeedbackRequest request,
-        [FromServices] GenieCommentFeedbackService feedbackService, CancellationToken cancellationToken)
+        [FromServices] GenieCommentFeedbackService feedbackService, [FromServices] IConfiguration configuration,
+        CancellationToken cancellationToken)
     {
+        // 旧客户端提交反馈也不能再触发新的系统引导。
+        if (!GenieAgentJob.IsEnabled(configuration)) return NotFound();
         if (request.Kind is not { } kind)
             return BadRequest();
 

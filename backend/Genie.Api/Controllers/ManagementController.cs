@@ -100,7 +100,7 @@ public sealed class ManagementController(GenieDbContext db, ModerationService mo
                 (p.Title.Contains(q) || p.Content.Contains(q) || p.Author.Nickname.Contains(q)))
             .OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Id)
             .Select(p => new { p.Id, postId = p.Id, p.Title, p.Content, p.CreatedAt, author = p.Author.Nickname,
-                p.ReplyCount, p.Zone,
+                replyCount = db.VisibleReplies.Count(c => c.PostId == p.Id), p.Zone,
                 isPinned = p.Highlight != null && p.Highlight.IsPinned,
                 isFeatured = p.Highlight != null && p.Highlight.IsFeatured }), page, ct);
     }
