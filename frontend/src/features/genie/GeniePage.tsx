@@ -133,7 +133,7 @@ export function GeniePage() {
             <p className="small muted">这是模型的通用建议，未使用校园数据；涉及课表、作业和考试请以教务通知为准。</p>
           ) : null}
           {result.answerType === 'Refused' ? (
-            <p className="small muted">可以换个问法，或把问题发到校园论坛的学习问答区。</p>
+            <p className="small muted">可以换个问法，或把问题发到学习交流区的「问题讨论」分区。</p>
           ) : null}
           {result.hasUnverifiedSource ? (
             <div className="card card-tight" role="note">

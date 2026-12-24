@@ -319,17 +319,20 @@ app.MapHealthChecks("/health");
 if (runJobs)
 using (var scope = app.Services.CreateScope())
 {
-    await scope.ServiceProvider.GetRequiredService<AiReplyPlanner>()
-        .RestoreInMemoryQueueAsync(app.Lifetime.ApplicationStopping);
     var recurring = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
     var sweepMinutes = builder.Configuration.GetValue("Reminder:SweepIntervalMinutes", 5);
     var cron = $"*/{Math.Clamp(sweepMinutes, 1, 60)} * * * *";
     recurring.AddOrUpdate<IReminderSweepService>("reminder-sweep",
         service => service.SweepAsync(CancellationToken.None),
         cron);
-    recurring.AddOrUpdate<GenieAgentSweepJob>("genie-agent-sweep",
-        service => service.SweepAsync(CancellationToken.None),
-        "*/5 * * * *");
+    if (GenieAgentJob.IsEnabled(app.Configuration))
+    {
+        await scope.ServiceProvider.GetRequiredService<AiReplyPlanner>()
+            .RestoreInMemoryQueueAsync(app.Lifetime.ApplicationStopping);
+        recurring.AddOrUpdate<GenieAgentSweepJob>("genie-agent-sweep",
+            service => service.SweepAsync(CancellationToken.None),
+            "*/5 * * * *");
+    }
 }
 
 app.Run();

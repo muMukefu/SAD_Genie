@@ -6,7 +6,9 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
 import { coursesApi } from '../../api/courses';
-import { genieApi } from '../../api/genie';
+import { PostDetailPage } from './PostDetailPage';
+import { AiReplySettingsPage } from '../profile/AiReplySettingsPage';
+import { aiPreferenceApi } from '../../api/aiPreference';
 import { remindersApi } from '../../api/reminders';
 import type { CommentResponse, PostResponse } from '../../api/types';
 import { BoardListPage } from './BoardListPage';
@@ -39,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-describe('论坛操作', () => {
+describe('学习交流区操作', () => {
   it('未选课用户可筛选全站、多标签帖只显示一次', async () => {
     vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
     const tags = [{ id: 'a', name: '语音识别', code: '101' }, { id: 'b', name: '数据结构', code: '102' }];
@@ -49,10 +51,14 @@ describe('论坛操作', () => {
     });
     mount(h(BoardListPage), '/boards');
     expect(await screen.findAllByText(post.title)).toHaveLength(1);
-    fireEvent.click(screen.getByText('#语音识别'));
+    expect(screen.getByRole('button', { name: '学习分享' }).getAttribute('aria-pressed')).toBe('true');
+    expect(feed).toHaveBeenCalledWith(expect.objectContaining({ zone: 'Casual' }), expect.any(AbortSignal));
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    await waitFor(() => expect(feed).toHaveBeenLastCalledWith(expect.objectContaining({ zone: undefined }), expect.any(AbortSignal)));
+    fireEvent.click(await screen.findByText('#语音识别'));
     fireEvent.change(screen.getByLabelText('排序'), { target: { value: 'latest' } });
-    fireEvent.click(screen.getByRole('button', { name: '学习问答' }));
-    fireEvent.change(screen.getByLabelText('搜索论坛'), { target: { value: '复习' } });
+    fireEvent.click(screen.getByRole('button', { name: '问题讨论' }));
+    fireEvent.change(screen.getByLabelText('搜索学习交流区'), { target: { value: '复习' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
     await waitFor(() => expect(feed).toHaveBeenLastCalledWith({
       courseId: 'a', page: 1, search: '复习', sort: 'latest', zone: 'QnA',
@@ -92,10 +98,10 @@ describe('论坛操作', () => {
     fireEvent.click(screen.getByText('#语音识别 ×'));
     fireEvent.change(screen.getByPlaceholderText('搜索课程名或课程号'), { target: { value: '101' } });
     fireEvent.click(screen.getByText('语音识别 · 101'));
-    fireEvent.change(screen.getByPlaceholderText('一句话描述问题或分享'), { target: { value: '问题' } });
-    fireEvent.change(screen.getByPlaceholderText('写清楚背景、已经尝试过什么，方便同学和 Genie 理解。'), { target: { value: '正文' } });
-    fireEvent.click(screen.getByRole('button', { name: '发布帖子' }));
-    await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ courseIds: ['a'] })));
+    fireEvent.change(screen.getByPlaceholderText(/我用一张图/), { target: { value: '问题' } });
+    fireEvent.change(screen.getByPlaceholderText(/学到了什么/), { target: { value: '正文' } });
+    fireEvent.click(screen.getByRole('button', { name: '发布分享' }));
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ courseIds: ['a'], zone: 'Casual' })));
   });
 
   it('浏览器后退恢复搜索框和结果，未提交草稿不覆盖历史关键词', async () => {
@@ -124,14 +130,14 @@ describe('论坛操作', () => {
     fireEvent.change(screen.getByLabelText('搜索当前分区帖子'), { target: { value: '事务' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
     await screen.findByText('搜索结果1');
-    expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal), 'QnA');
+    expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal), 'Casual');
     expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await screen.findByText('搜索结果2');
     expect(screen.queryByText('搜索结果1')).toBeNull();
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
     const target = vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts[0] as HTMLElement;
-    expect(target.contains(screen.getByRole('tab', { name: '学习问答' }))).toBe(true);
+    expect(target.contains(screen.getByRole('tab', { name: '问题讨论' }))).toBe(true);
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'instant', block: 'start' });
     expect(screen.getByRole('button', { name: '下一页' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
@@ -140,9 +146,9 @@ describe('论坛操作', () => {
     fireEvent.click(screen.getByRole('button', { name: '第 2 页' }));
     await screen.findByText('搜索结果2');
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
-    expect(search).toHaveBeenCalledWith('b1', '事务', 2, 10, expect.any(AbortSignal), 'QnA');
-    fireEvent.click(screen.getByRole('tab', { name: '闲聊分享' }));
-    await waitFor(() => expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal), 'Casual'));
+    expect(search).toHaveBeenCalledWith('b1', '事务', 2, 10, expect.any(AbortSignal), 'Casual');
+    fireEvent.click(screen.getByRole('tab', { name: '问题讨论' }));
+    await waitFor(() => expect(search).toHaveBeenCalledWith('b1', '事务', 1, 10, expect.any(AbortSignal), 'QnA'));
     fireEvent.click(screen.getByRole('button', { name: '清空搜索' }));
     await screen.findByText(post.title);
     expect(normal).toHaveBeenCalled();
@@ -251,22 +257,38 @@ describe('论坛操作', () => {
     await waitFor(() => expect(client.getQueryData<{ comments: unknown[] }>(['post', 'p1'])?.comments).toEqual([]));
     expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.replyCount).toBe(1);
   });
-  it('AI 举报提交后禁用点踩和举报，并保存反馈状态', async () => {
-    const feedback = vi.spyOn(genieApi, 'commentFeedback').mockResolvedValue(undefined);
-    const ai = { ...comment, authorId: null, isAIAnswer: true };
-    const client = mount(h(CommentActions, { comment: ai, post, onNotice: vi.fn() }));
-    fireEvent.click(screen.getByRole('button', { name: '举报' }));
-    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }));
-    await waitFor(() => expect(feedback).toHaveBeenCalledWith('c1', 'Report'));
-    await waitFor(() => expect(client.getQueryData<{ comments: CommentResponse[] }>(['post', 'p1'])?.comments[0].feedbackSubmitted).toBe(true));
+  it('帖子详情仅显示同学的回复和账号昵称，隐藏历史 AI 回答和引导', async () => {
+    vi.spyOn(boardsApi, 'post').mockResolvedValue({
+      post: { ...post, replyCount: 3 },
+      comments: [
+        { ...comment, authorId: 'u2', authorNickname: '小林' },
+        { ...comment, id: 'ai', authorId: null, content: '旧模型回答', isAIAnswer: true },
+        { ...comment, id: 'hint', authorId: null, content: '旧系统引导', isGenieGuidance: true },
+      ],
+    });
+    mount(h(PostDetailPage), '/posts/p1');
+    expect(await screen.findByText('小林')).toBeTruthy();
+    expect(screen.getByText('1 条回复')).toBeTruthy();
+    expect(screen.getByText('举报评论')).toBeTruthy();
+    expect(screen.queryByText(/旧模型回答|旧系统引导|AI 回复|点踩/)).toBeNull();
   });
-  it('刷新后已反馈的回答禁用两个反馈按钮，引导评论没有反馈按钮', () => {
-    mount(h('div', null,
-      h(CommentActions, { comment: { ...comment, isAIAnswer: true, feedbackSubmitted: true }, post, onNotice: vi.fn() }),
-      h(CommentActions, { comment: { ...comment, id: 'guidance', isAIAnswer: true, isGenieGuidance: true }, post, onNotice: vi.fn() })));
-    expect(screen.getByRole('button', { name: '已反馈' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getAllByRole('button', { name: '举报' })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: '举报' }).hasAttribute('disabled')).toBe(true);
+  it('模型偏好只保存 Genie 的模型来源', async () => {
+    vi.spyOn(aiPreferenceApi, 'get').mockResolvedValue({
+      AgentEnabled: false, AiReplyDefaultEnabled: true, AiReplyDelayMinutes: 30,
+      AiProvider: 'School', HasCustomCredential: false, AiModel: null, AiBaseUrl: null,
+      DailyQuota: { Used: 1, Limit: 50, Date: '2026-12-21' },
+    });
+    const save = vi.spyOn(aiPreferenceApi, 'save').mockResolvedValue(undefined);
+    mount(h(AiReplySettingsPage));
+    fireEvent.click(await screen.findByText('保存设置'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ AiProvider: 'School' }));
+    expect(screen.queryByText(/允许 AI 回复|默认等待时间/)).toBeNull();
+  });
+  it('问题讨论入口预选提问分区', async () => {
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    mount(h(PostCreatePage), '/boards/new?zone=QnA');
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('QnA');
+    expect(screen.getByRole('button', { name: '发布问题' })).toBeTruthy();
   });
 });
 describe('免打扰设置', () => {

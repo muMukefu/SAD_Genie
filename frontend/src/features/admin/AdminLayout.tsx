@@ -13,7 +13,6 @@ import s from './admin.module.css';
 const paths = {
   overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   reports: 'M5 21V4q4-2 8 0t7 0v11q-3 2-7 0t-8 0',
-  reviews: 'M10 3Q11 11 19 12Q11 13 10 21Q9 13 2 12Q9 11 10 3ZM19 2v6m-3-3h6',
   content: 'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
   users: 'M15 20v-2a6 5 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a3 3 0 0 1 0 6m1 4q4 1 3 6',
   actions: 'M3 10a9 9 0 1 1 1 7M3 4v6h6m3-3v5l4 2',
@@ -27,7 +26,7 @@ function Icon({ name }: { name: keyof typeof paths }) {
     strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" aria-hidden><path d={paths[name]} /></svg>;
 }
 const sections = [
-  ['overview', '管理概览', '概览'], ['reports', '举报处理', '举报'], ['reviews', 'AI 复核', '复核'],
+  ['overview', '管理概览', '概览'], ['reports', '举报处理', '举报'],
   ['content', '内容管理', '内容'], ['users', '用户管理', '用户'], ['actions', '操作日志', '日志'],
 ] as const;
 
@@ -44,7 +43,6 @@ export function AdminLayout() {
   const denied = query.error instanceof ApiError && query.error.status === 403;
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['management'] });
-    void client.invalidateQueries({ queryKey: ['reviewQueue'] });
   };
   const brand = <Link to="/admin" className={layout.brand}>
     <span className={layout.brandMark} aria-hidden>G</span>Genie 管理台
@@ -58,7 +56,7 @@ export function AdminLayout() {
     const base = mobile ? layout.bottomItem : layout.navLink;
     const active = mobile ? layout.bottomItemActive : layout.navLinkActive;
     return sections.map(([key, label, short]) => {
-      const count = key === 'reports' ? query.data?.pending : key === 'reviews' ? query.data?.reviews : 0;
+      const count = key === 'reports' ? query.data?.pending : 0;
       return <NavLink key={key} to={key === 'overview' ? '/admin' : '/admin/' + key} end
         className={({ isActive }) => isActive ? base + ' ' + active : base}>
         <span className={mobile ? layout.bottomIcon : layout.sideIcon}><Icon name={key} /></span>
@@ -135,9 +133,8 @@ export function OverviewPage() {
     <div className={s.split}>
       <Trend days={data.trend} />
       <section className="card">
-        <div className="row-between"><h2 className="section-title">待处理事项</h2><span className="muted small">共 {data.pending + data.reviews} 条</span></div>
+        <div className="row-between"><h2 className="section-title">待处理事项</h2><span className="muted small">共 {data.pending} 条</span></div>
         <Link className={s.task} to="reports"><Icon name="reports" />内容举报<b>{data.pending}</b><Icon name="arrow" /></Link>
-        <Link className={s.task} to="reviews"><Icon name="reviews" />AI 回答复核<b>{data.reviews}</b><Icon name="arrow" /></Link>
       </section>
     </div>
     <section className={'card ' + s.recent}>

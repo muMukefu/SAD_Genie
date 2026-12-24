@@ -13,9 +13,9 @@ namespace Genie.Api.Controllers;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class AiPreferenceRequest
 {
-    public required bool AiReplyDefaultEnabled { get; init; }
+    public bool? AiReplyDefaultEnabled { get; init; }
     [Range(0, 120), JsonNumberHandling(JsonNumberHandling.Strict)]
-    public required int AiReplyDelayMinutes { get; init; }
+    public int? AiReplyDelayMinutes { get; init; }
     [EnumDataType(typeof(AiProvider))]
     public required AiProvider AiProvider { get; init; }
 }
@@ -47,6 +47,7 @@ public sealed record AiQuotaResponse(
     [property: JsonPropertyName("Date")] DateOnly Date);
 
 public sealed record AiPreferenceResponse(
+    [property: JsonPropertyName("AgentEnabled")] bool AgentEnabled,
     [property: JsonPropertyName("AiReplyDefaultEnabled")] bool AiReplyDefaultEnabled,
     [property: JsonPropertyName("AiReplyDelayMinutes")] int AiReplyDelayMinutes,
     [property: JsonPropertyName("AiProvider")] AiProvider AiProvider,
@@ -65,8 +66,9 @@ public sealed class AiPreferencesController(GenieDbContext db, AiReplyPlanner pl
     {
         var id = User.GetUserId();
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        var enabled = planner.Enabled;
         var value = await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new AiPreferenceResponse(
-            u.AiReplyDefaultEnabled, u.AiReplyDelayMinutes, u.AiProvider, u.AiBaseUrl, u.AiModel,
+            enabled, u.AiReplyDefaultEnabled, u.AiReplyDelayMinutes, u.AiProvider, u.AiBaseUrl, u.AiModel,
             u.AiApiKeyCipher != null,
             new AiQuotaResponse(AiReplyGenerator.Limit, u.AiDailyQuotaDate == today ? u.AiDailyQuotaUsed : 0, today)
         )).SingleAsync(ct);
@@ -78,9 +80,15 @@ public sealed class AiPreferencesController(GenieDbContext db, AiReplyPlanner pl
     {
         var id = User.GetUserId();
         var user = await db.Users.SingleAsync(u => u.Id == id, ct);
-        user.AiReplyDefaultEnabled = request.AiReplyDefaultEnabled;
-        user.AiReplyDelayMinutes = request.AiReplyDelayMinutes;
         user.AiProvider = request.AiProvider;
+        if (!planner.Enabled || (request.AiReplyDefaultEnabled == null && request.AiReplyDelayMinutes == null))
+        {
+            await db.SaveChangesAsync(ct);
+            return NoContent();
+        }
+
+        user.AiReplyDefaultEnabled = request.AiReplyDefaultEnabled ?? user.AiReplyDefaultEnabled;
+        user.AiReplyDelayMinutes = request.AiReplyDelayMinutes ?? user.AiReplyDelayMinutes;
         var pending = await db.Posts.Where(p => p.AuthorId == id && !p.HasHumanReply
             && p.Zone == PostZone.QnA && p.AiReplyState != AiReplyState.Answered
             && (p.AiReplyEnabled == null || p.AiReplyDelayMinutes == null)
@@ -94,6 +102,7 @@ public sealed class AiPreferencesController(GenieDbContext db, AiReplyPlanner pl
         var post = await db.Posts.Include(p => p.Author).SingleOrDefaultAsync(p => p.Id == postId, ct);
         if (post == null) return NotFound();
         if (post.AuthorId != User.GetUserId()) return Forbid();
+        if (!planner.Enabled) return NoContent();
         if (post.AiReplyState == AiReplyState.Answered ||
             await db.Comments.AnyAsync(c => c.PostId == postId && (c.IsAIAnswer || c.IsGenieGuidance), ct))
             return Conflict(new { detail = "Genie 已回复此帖。" });

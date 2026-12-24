@@ -18,7 +18,7 @@ export function PostCreatePage() {
   const [keyword, setKeyword] = useState('');
   const matches = (tags.data ?? []).filter(t => !courseIds.includes(t.id) &&
     (t.name + ' ' + t.code).toLowerCase().includes(keyword.trim().toLowerCase()));
-  const initialZone: PostZone = searchParams.get('zone') === 'Casual' ? 'Casual' : 'QnA';
+  const initialZone: PostZone = searchParams.get('zone') === 'QnA' ? 'QnA' : 'Casual';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -73,10 +73,10 @@ export function PostCreatePage() {
   return (
     <div className="page">
       <PageHeader
-        title="发帖"
+        title={zone === 'Casual' ? '写学习分享' : '提出问题'}
         subtitle="所有登录用户都能查看帖子和评论。请勿发布个人隐私信息。"
         backTo={backTo}
-        backLabel="返回论坛"
+        backLabel="返回学习交流区"
       />
 
       <form className={`card stack-lg ${styles.formCard}`} onSubmit={handleSubmit} noValidate>
@@ -88,7 +88,7 @@ export function PostCreatePage() {
 
         <FormField label="分区" htmlFor="post-zone" required>
           <Select id="post-zone" value={zone} onChange={(event) => setZone(event.target.value as PostZone)}>
-            {(['QnA', 'Casual'] as PostZone[]).map((item) => (
+            {(['Casual', 'QnA'] as PostZone[]).map((item) => (
               <option key={item} value={item}>
                 {ZONE_LABELS[item]}
               </option>
@@ -122,7 +122,7 @@ export function PostCreatePage() {
             value={title}
             invalid={Boolean(localErrors.title ?? fieldError(error, 'title'))}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="一句话描述问题或分享"
+            placeholder={zone === 'Casual' ? '例如：我用一张图理清了数据库三大范式' : '一句话描述你遇到的问题'}
           />
         </FormField>
 
@@ -134,7 +134,9 @@ export function PostCreatePage() {
             value={content}
             invalid={Boolean(localErrors.content)}
             onChange={(event) => setContent(event.target.value)}
-            placeholder="写清楚背景、已经尝试过什么，方便同学和 Genie 理解。"
+            placeholder={zone === 'Casual'
+              ? '学到了什么？哪种方法帮到了你？可以结合一次作业或实验，分享自己的思考和收获。'
+              : '说明问题背景、已尝试的方法和仍有疑问的地方。'}
           />
         </FormField>
 
@@ -158,7 +160,7 @@ export function PostCreatePage() {
 
         <div className="row">
           <Button type="submit" loading={mutation.isPending}>
-            {mutation.isPending ? '发布中…' : '发布帖子'}
+            {mutation.isPending ? '发布中…' : zone === 'Casual' ? '发布分享' : '发布问题'}
           </Button>
           <Button variant="secondary" onClick={() => navigate(backTo)} disabled={mutation.isPending}>
             取消

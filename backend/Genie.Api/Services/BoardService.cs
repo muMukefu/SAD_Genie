@@ -87,7 +87,7 @@ public class BoardService : IBoardService
             Pin = p.Highlight != null && p.Highlight.IsPinned,
             Freshness = p.CreatedAt >= day ? 30 : p.CreatedAt >= three ? 24 :
                 p.CreatedAt >= week ? 18 : p.CreatedAt >= month ? 9 : 0,
-            Heat = p.ReplyCount * 3 + p.Likes.Count + 2 * _db.PostFavorites.Count(f => f.PostId == p.Id),
+            Heat = _db.VisibleReplies.Count(c => c.PostId == p.Id) * 3 + p.Likes.Count + 2 * _db.PostFavorites.Count(f => f.PostId == p.Id),
             Enrolled = p.Tags.Any(t => mine.Contains(t.CourseOfferingId)),
             Followed = p.Tags.Any(t => follows.Contains(t.CourseOfferingId))
         });
@@ -105,7 +105,7 @@ public class BoardService : IBoardService
 
     private IQueryable<PostResponse> Project(IQueryable<Post> posts, Guid userId) =>
         posts.Select(p => new PostResponse(p.Id, p.BoardId, p.Title, p.Content, p.Zone,
-            p.TeachingWeek, p.ReplyCount, p.Author.Nickname, p.CreatedAt,
+            p.TeachingWeek, _db.VisibleReplies.Count(c => c.PostId == p.Id), p.Author.Nickname, p.CreatedAt,
             p.Likes.Count, p.Likes.Any(l => l.UserId == userId), p.AuthorId,
             _db.PostFavorites.Any(f => f.PostId == p.Id && f.UserId == userId),
             _db.PostFavorites.Count(f => f.PostId == p.Id),
@@ -204,7 +204,8 @@ public class BoardService : IBoardService
 
         // BR10 / R11：AI 回答按置信度分级隐藏（<0.7 需 1 次、0.7–0.85 需 2 次、≥0.85 需 3 次负反馈），
         // 人工评论保持原有门槛（<2）。
-        var comments = await _db.Comments.AsNoTracking()
+        var visible = _planner is { Enabled: false } ? _db.VisibleReplies : _db.Comments;
+        var comments = await visible.AsNoTracking()
             .Where(comment => comment.PostId == postId && !comment.IsHidden &&
                 ((comment.IsAIAnswer && comment.ReviewStatus == ReviewStatus.Passed) || (comment.IsAIAnswer
                     ? (comment.Confidence ?? 0) < GenieCommentFeedbackService.LowConfidenceThreshold

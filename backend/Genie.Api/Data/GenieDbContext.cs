@@ -29,6 +29,12 @@ public class GenieDbContext : DbContext
     public DbSet<PostFavorite> PostFavorites => Set<PostFavorite>();
     public DbSet<PostLike> PostLikes => Set<PostLike>();
     public DbSet<Comment> Comments => Set<Comment>();
+
+    // 历史 AI 评论仍存档，交流区的回复数和热度只统计可见的人工回复。
+    internal IQueryable<Comment> VisibleReplies => Comments.Where(c =>
+        !c.IsHidden && !c.IsAIAnswer && !c.IsGenieGuidance && c.NegativeCount < 2
+        && c.AuthorType != AuthorType.Ai && c.AuthorType != AuthorType.Guidance);
+
     public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
     public DbSet<GenieAgentRun> GenieAgentRuns => Set<GenieAgentRun>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();

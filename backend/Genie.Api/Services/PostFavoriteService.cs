@@ -48,7 +48,8 @@ public sealed class PostFavoriteService(GenieDbContext db)
         var items = await query.OrderByDescending(item => item.CreatedAt).ThenBy(item => item.PostId)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(item => new PostResponse(item.Post.Id, item.Post.BoardId, item.Post.Title, item.Post.Content,
-                item.Post.Zone, item.Post.TeachingWeek, item.Post.ReplyCount, item.Post.Author.Nickname,
+                item.Post.Zone, item.Post.TeachingWeek,
+                db.VisibleReplies.Count(c => c.PostId == item.PostId), item.Post.Author.Nickname,
                 item.Post.CreatedAt, db.PostLikes.Count(like => like.PostId == item.PostId),
                 db.PostLikes.Any(like => like.PostId == item.PostId && like.UserId == userId),
                 item.Post.AuthorId, true, db.PostFavorites.Count(favorite => favorite.PostId == item.PostId),
@@ -75,7 +76,8 @@ public sealed class PostFavoriteService(GenieDbContext db)
         var items = await query.OrderByDescending(item => item.Post.CreatedAt).ThenBy(item => item.PostId)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(item => new PostResponse(item.Post.Id, item.Post.BoardId, item.Post.Title, item.Post.Content,
-                item.Post.Zone, item.Post.TeachingWeek, item.Post.ReplyCount, item.Post.Author.Nickname,
+                item.Post.Zone, item.Post.TeachingWeek,
+                db.VisibleReplies.Count(c => c.PostId == item.PostId), item.Post.Author.Nickname,
                 item.Post.CreatedAt, db.PostLikes.Count(like => like.PostId == item.PostId), true,
                 item.Post.AuthorId, db.PostFavorites.Any(favorite => favorite.PostId == item.PostId && favorite.UserId == userId),
                 db.PostFavorites.Count(favorite => favorite.PostId == item.PostId),

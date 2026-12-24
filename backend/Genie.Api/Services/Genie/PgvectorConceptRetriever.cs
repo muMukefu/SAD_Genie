@@ -54,7 +54,7 @@ internal sealed class PgvectorConceptRetriever(
 
         var candidates = await posts.OrderByDescending(post => post.CreatedAt).ThenBy(post => post.Id)
             .Take(500).Select(post => new RetrievedPost(post.Id, post.Board!.CourseOffering.Name ?? post.Tags.OrderBy(t => t.CourseOfferingId)
-                    .Select(t => t.CourseOffering.Name).FirstOrDefault() ?? "校园论坛",
+                    .Select(t => t.CourseOffering.Name).FirstOrDefault() ?? "学习交流区",
                 post.Title, post.Content, post.Author.Nickname, post.CreatedAt, 0))
             .ToListAsync(cancellationToken);
         if (candidates.Count == 0)

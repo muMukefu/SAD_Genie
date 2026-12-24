@@ -324,7 +324,7 @@ export function CourseDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         title="退出这门课程？"
-        description={`移除个人排课和后续提醒。将删除的关联待办：${course.linkedTodos?.join("、") || "无"}。论坛帖子和独立待办保留。`}
+        description={`移除个人排课和后续提醒。将删除的关联待办：${course.linkedTodos?.join("、") || "无"}。学习交流区的帖子和独立待办保留。`}
         confirmLabel="确认退课"
         danger
         busy={remove.isPending}

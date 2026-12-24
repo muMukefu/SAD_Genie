@@ -5,8 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Services.Genie;
 
-public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient jobs, TimeProvider clock)
+public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient jobs, TimeProvider clock,
+    IConfiguration configuration)
 {
+    internal bool Enabled => GenieAgentJob.IsEnabled(configuration);
+
     private const int ExamWeekWaitMinutes = 15;
     private const int HighPriorityWaitMinutes = 10;
     private const int MaxPostsPerSweep = 10;
@@ -14,6 +17,7 @@ public sealed class GenieAgentSweepJob(GenieDbContext db, IBackgroundJobClient j
     [DisableConcurrentExecution("genie-agent-sweep", 30)]
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
+        if (!Enabled) return;
         var now = clock.GetUtcNow();
         // Post.CreatedAt 按服务端本地时间保存；待办使用带偏移的时间。
         var localNow = TimeZoneInfo.ConvertTime(now, clock.LocalTimeZone).DateTime;

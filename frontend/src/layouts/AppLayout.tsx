@@ -9,7 +9,7 @@ const NAV_ITEMS = [
   { to: '/courses/timetable', label: '周课表', icon: '▦' },
   { to: '/todos', label: '待办事项', icon: '✓' },
   { to: '/genie', label: '问问 Genie', icon: '✦' },
-  { to: '/boards', label: '校园论坛', icon: '◎' },
+  { to: '/boards', label: '学习交流区', icon: '◎' },
   { to: '/me', label: '我的', icon: '◉' },
 ];
 
@@ -78,7 +78,7 @@ export function AppLayout() {
             <span className={styles.bottomIcon} aria-hidden="true">
               {item.icon}
             </span>
-            {({ '/home': '首页', '/courses': '课程', '/boards': '论坛', '/todos': '待办', '/me': '我的' } as Record<string, string>)[item.to]}
+            {({ '/home': '首页', '/courses': '课程', '/boards': '交流区', '/todos': '待办', '/me': '我的' } as Record<string, string>)[item.to]}
           </NavLink>
         ))}
       </nav>

@@ -23,8 +23,8 @@ public enum CourseSource
 /// </summary>
 public enum PostZone
 {
-    QnA = 0,     // 学习问答（Genie 唯一可作用分区）
-    Casual = 1   // 闲聊分享
+    QnA = 0,     // 问题讨论
+    Casual = 1   // 学习分享（保留原分区值）
 }
 
 /// <summary>

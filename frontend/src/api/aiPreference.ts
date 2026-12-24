@@ -1,6 +1,7 @@
 import { api } from './client';
 
 export interface AiPreference {
+  AgentEnabled: boolean;
   AiReplyDefaultEnabled: boolean;
   AiReplyDelayMinutes: number;
   AiProvider: 'School' | 'Custom';
@@ -13,7 +14,7 @@ export interface AiPreference {
 const path = '/users/me/ai-preference';
 export const aiPreferenceApi = {
   get: (signal?: AbortSignal) => api.get<AiPreference>(path, undefined, signal),
-  save: (value: Pick<AiPreference, 'AiReplyDefaultEnabled' | 'AiReplyDelayMinutes' | 'AiProvider'>) => api.put<void>(path, value),
+  save: (value: Pick<AiPreference, 'AiProvider'>) => api.put<void>(path, value),
   saveCredential: (value: { BaseUrl: string; Model: string; ApiKey: string }) => api.post<void>('/users/me/ai-credential', value),
   clearCredential: () => api.delete<void>('/users/me/ai-credential'),
 };

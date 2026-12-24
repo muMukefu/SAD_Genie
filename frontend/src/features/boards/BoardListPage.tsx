@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
 import type { PostZone } from '../../api/types';
+import { ZONE_LABELS } from '../../shared/lib/labels';
 import { ZoneBadge } from '../../shared/components/Badges';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { Select, TextInput } from '../../shared/components/FormField';
@@ -29,9 +30,11 @@ export function BoardListPage() {
   const search = params.get('search')?.trim() || undefined;
   const courseId = params.get('courseId') || undefined;
   const rawZone = params.get('zone');
-  const zone: PostZone | undefined = rawZone === 'QnA' || rawZone === 'Casual' ? rawZone : undefined;
   const raw = params.get('sort');
   const sort = raw === 'latest' || raw === 'hot' || raw === 'featured' || raw === 'mine' ? raw : 'recommended';
+  // 首页优先展示心得，搜索、按课程浏览和个人记录默认覆盖两个分区。
+  const zone: PostZone | undefined = rawZone === 'QnA' || rawZone === 'Casual' ? rawZone
+    : !rawZone && !search && !courseId && sort === 'recommended' ? 'Casual' : undefined;
   const view = params.get('view');
   const activity = view === 'comments' || view === 'messages' ? view : null;
   const client = useQueryClient();
@@ -74,15 +77,16 @@ export function BoardListPage() {
   const draft = new URLSearchParams();
   if (courseId) draft.set('courseId', courseId);
   if (zone) draft.set('zone', zone);
+  const publishLabel = zone === 'QnA' ? '提出问题' : '写学习分享';
   const publish = '/boards/new' + (draft.size ? '?' + draft : '');
   return <div className="page">
-    <PageHeader title="校园论坛" subtitle="和全校同学一起提问、讨论，分享学习与生活。"
+    <PageHeader title="学习交流区" subtitle="记录课程心得、实验经验和复习方法，也可以和同学讨论学习中的疑问。"
       actions={<>
         <Link className={buttonClass('secondary', 'sm')} to="/me/favorites">我的收藏</Link>
-        <Link className={buttonClass('primary', 'sm')} state={{ from }} to={publish}>＋ 发布帖子</Link>
+        <Link className={buttonClass('primary', 'sm')} state={{ from }} to={publish}>＋ {publishLabel}</Link>
       </>} />
-    <nav className={styles.channels} aria-label="论坛频道">
-      {([['', '讨论广场'], ['hot', '热门榜'], ['featured', '精华'], ['mine', '我的帖子'],
+    <nav className={styles.channels} aria-label="学习交流区频道">
+      {([['', '学习广场'], ['hot', '热门榜'], ['featured', '精华'], ['mine', '我的帖子'],
         ['comments', '我的评论'], ['messages', '互动消息']] as const).map(([key, label]) => {
         const personal = key === 'messages' || key === 'comments';
         const selected = activity ?? (sort === 'recommended' || sort === 'latest' ? '' : sort);
@@ -99,15 +103,15 @@ export function BoardListPage() {
         event.preventDefault();
         change('search', String(new FormData(event.currentTarget).get('search') ?? '').trim());
       }}>
-        <TextInput key={search ?? ''} name="search" type="search" aria-label="搜索论坛" defaultValue={search}
+        <TextInput key={search ?? ''} name="search" type="search" aria-label="搜索学习交流区" defaultValue={search}
           placeholder="搜索标题、正文、课程名或课程号" maxLength={100} />
         <Button type="submit" variant="secondary">搜索</Button>
       </form>
       <div className={styles.toolbar}>
         <div className="row" role="group" aria-label="帖子类型">
-          {([['', '全部'], ['QnA', '学习问答'], ['Casual', '闲聊分享']] as const).map(([key, label]) =>
-            <Button key={key} size="sm" aria-pressed={(zone ?? '') === key}
-              variant={(zone ?? '') === key ? 'primary' : 'ghost'} onClick={() => change('zone', key)}>{label}</Button>)}
+          {([['Casual', ZONE_LABELS.Casual], ['QnA', ZONE_LABELS.QnA], ['all', '全部']] as const).map(([key, label]) =>
+            <Button key={key} size="sm" aria-pressed={(zone ?? 'all') === key}
+              variant={(zone ?? 'all') === key ? 'primary' : 'ghost'} onClick={() => change('zone', key)}>{label}</Button>)}
         </div>
         <div className={styles.dropdowns}>
           <Select aria-label="筛选课程标签" value={courseId ?? ''} onChange={e => change('courseId', e.target.value)}>
@@ -148,13 +152,13 @@ export function BoardListPage() {
         {descriptions[sort]}{feed.data ? ' · 共 ' + feed.data.total + ' 篇' : ''}
         {search ? ' · “' + search + '”' : ''}
       </span>
-      {(zone || courseId || search) && <Button size="sm" variant="ghost" onClick={() => setParams({ sort })}>清除筛选</Button>}
+      {(zone || courseId || search) && <Button size="sm" variant="ghost" onClick={() => setParams({ sort, zone: 'all' })}>清除筛选</Button>}
     </div>
     {feed.isPending && <LoadingState label="正在加载帖子…" />}
     {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
-    {feed.data?.total === 0 && <EmptyState title={zone || search || courseId ? '没有符合条件的帖子' : '还没有公开帖子'}
-      description="提一个学习问题，或者分享最近的校园见闻。"
-      action={<Link className={buttonClass('secondary', 'sm')} state={{ from }} to={publish}>写一篇帖子</Link>} />}
+    {feed.data?.total === 0 && <EmptyState title={search || courseId ? '没有符合条件的帖子' : zone ? '还没有' + ZONE_LABELS[zone] : '还没有公开帖子'}
+      description={zone === 'QnA' ? '说说你在哪里遇到了困难，邀请同学一起讨论。' : '分享一次实验的收获，或记录你学懂一个知识点的过程。'}
+      action={<Link className={buttonClass('secondary', 'sm')} state={{ from }} to={publish}>{publishLabel}</Link>} />}
     {feed.data?.items.map((post, index) => <article key={post.id} className={styles.postCard}>
       <div className="row-between">
         <span className={styles.postMeta}>{post.authorNickname} · {formatDateTime(post.createdAt)}</span>

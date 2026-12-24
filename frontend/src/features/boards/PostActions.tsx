@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '../../app/session/SessionContext';
 import { boardsApi } from '../../api/boards';
-import { genieApi } from '../../api/genie';
 import type { CommentResponse, PostDetailResponse, PostResponse } from '../../api/types';
 import { Button } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
@@ -69,51 +68,38 @@ export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse
 export function CommentActions({ comment, post, onNotice }: { comment: CommentResponse; post: PostResponse; onNotice: (message: string) => void }) {
   const { session } = useSession();
   const client = useQueryClient();
-  const [action, setAction] = useState<'delete' | 'Dislike' | 'Report' | null>(null);
+  const [open, setOpen] = useState(false);
   const busy = useRef(false);
   const mutation = useMutation({
-    mutationFn: (kind: 'delete' | 'Dislike' | 'Report') => kind === 'delete'
-      ? boardsApi.deleteComment(comment.id)
-      : genieApi.commentFeedback(comment.id, kind),
-    onSuccess: (_data, kind) => {
-      setAction(null);
-      const message = kind === 'delete' ? '评论已删除' : '反馈已提交，感谢你的帮助。';
-      onNotice(message);
+    mutationFn: () => boardsApi.deleteComment(comment.id),
+    onSuccess: () => {
+      setOpen(false);
+      onNotice('评论已删除');
       client.setQueryData<PostDetailResponse>(['post', post.id], (data) => data && ({
         ...data,
-        post: kind === 'delete' ? { ...data.post, replyCount: Math.max(0, data.post.replyCount - 1) } : data.post,
-        comments: kind === 'delete' ? data.comments.filter((item) => item.id !== comment.id)
-          : data.comments.map((item) => item.id === comment.id ? { ...item, feedbackSubmitted: true } : item),
+        post: { ...data.post, replyCount: Math.max(0, data.post.replyCount - 1) },
+        comments: data.comments.filter((item) => item.id !== comment.id),
       }));
-      // Refetch after feedback so the server decides whether this answer should disappear.
       void client.invalidateQueries({ queryKey: ['post', post.id] });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
       void client.invalidateQueries({ queryKey: ['favoritePosts'] });
       void client.invalidateQueries({ queryKey: ['community'] });
     },
-    onError: () => setAction(null),
+    onError: () => setOpen(false),
     onSettled: () => { busy.current = false; },
   });
-  const canDelete = Boolean(session && !comment.isAIAnswer && !comment.isGenieGuidance && comment.authorId === session.userId);
-  const canFeedback = comment.isAIAnswer && !comment.isGenieGuidance;
-  if (!canDelete && !canFeedback) return session && comment.authorId && !comment.isGenieGuidance && !comment.isAIAnswer
-    ? <ReportButton postId={post.id} commentId={comment.id} /> : null;
-  const choose = (next: 'delete' | 'Dislike' | 'Report') => { mutation.reset(); onNotice(''); setAction(next); };
+  if (!session || !comment.authorId || comment.isAIAnswer || comment.isGenieGuidance) return null;
+  if (comment.authorId !== session.userId) return <ReportButton postId={post.id} commentId={comment.id} />;
   return <div className="stack">
     <div className="row">
-      {canDelete ? <Button size="sm" variant="dangerGhost" onClick={() => choose('delete')}>删除评论</Button> : null}
-      {canFeedback ? <>
-        <Button size="sm" variant="secondary" disabled={comment.feedbackSubmitted || mutation.isPending}
-          onClick={() => choose('Dislike')}>{comment.feedbackSubmitted ? '已反馈' : '点踩'}</Button>
-        <Button size="sm" variant="dangerGhost" disabled={comment.feedbackSubmitted || mutation.isPending}
-          onClick={() => choose('Report')}>举报</Button>
-      </> : null}
+      <Button size="sm" variant="dangerGhost" onClick={() => {
+        mutation.reset(); onNotice(''); setOpen(true);
+      }}>删除评论</Button>
     </div>
     <InlineError error={mutation.error} />
-    <ConfirmDialog open={action !== null} title={action === 'delete' ? '删除评论？' : action === 'Report' ? '举报这条 AI 回答？' : '对这条 AI 回答点踩？'}
-      description={action === 'delete' ? '评论删除后无法恢复。' : '提交后这条回答将进入复核流程，同一用户对同一回答只计一次反馈。'}
-      confirmLabel={action === 'delete' ? '删除评论' : '提交反馈'} danger={action === 'delete' || action === 'Report'}
-      busy={mutation.isPending} onCancel={() => { if (!busy.current) setAction(null); }}
-      onConfirm={() => { if (action && !busy.current) { busy.current = true; mutation.mutate(action); } }} />
+    <ConfirmDialog open={open} title="删除评论？" description="评论删除后无法恢复。"
+      confirmLabel="删除评论" danger busy={mutation.isPending}
+      onCancel={() => { if (!busy.current) setOpen(false); }}
+      onConfirm={() => { if (!busy.current) { busy.current = true; mutation.mutate(); } }} />
   </div>;
 }

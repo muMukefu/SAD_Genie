@@ -85,7 +85,7 @@ public class CreatePostRequest
     [Required, MaxLength(2000)]
     public string Content { get; set; } = string.Empty;
 
-    public PostZone Zone { get; set; } = PostZone.QnA;
+    public PostZone Zone { get; set; } = PostZone.Casual;
 
     [Range(1, 30)]
     public int? TeachingWeek { get; set; }

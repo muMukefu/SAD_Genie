@@ -42,7 +42,7 @@ public class Post
     public string Content { get; set; } = string.Empty;
 
     /// <summary>
-    /// 分区：QnA（学习问答）/ Casual（闲聊分享）
+    /// 分区：QnA（问题讨论）/ Casual（学习分享）
     /// </summary>
     public PostZone Zone { get; set; } = PostZone.QnA;
 
@@ -57,7 +57,7 @@ public class Post
     public int ReplyCount { get; set; } = 0;
 
     /// <summary>
-    /// 是否有人工回复（Genie 触发条件：30 分钟无人回复）
+    /// 是否有人工回复
     /// </summary>
     public bool HasHumanReply { get; set; } = false;
 

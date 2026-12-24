@@ -26,6 +26,8 @@ public sealed class GenieAgentJob(
     ILogger<GenieAgentJob> logger,
     AiReplyGenerator providers)
 {
+    internal static bool IsEnabled(IConfiguration config) => config.GetValue<bool>("Genie:Agent:Enabled");
+
     public const string GeneratorKey = "GenieAgent";
     private const string Guidance = "Genie 暂时无法提供有依据的回答，建议向同学或助教求助。";
     private static readonly JsonSerializerOptions CitationJson = new(JsonSerializerDefaults.Web);
@@ -33,6 +35,7 @@ public sealed class GenieAgentJob(
     public async Task<GenieTriggerState> GetTriggerStateAsync(Guid postId, Guid userId,
         CancellationToken cancellationToken)
     {
+        if (!IsEnabled(configuration)) return GenieTriggerState.Ineligible;
         // 用 404 避免向其他用户透露帖子的存在。受限旧帖仍需有效选课。
         var authorPosts = db.Posts.Where(post => post.AuthorId == userId && post.Id == postId);
         if (!await VisibleToAuthor(db, authorPosts).AnyAsync(cancellationToken))
@@ -57,6 +60,8 @@ public sealed class GenieAgentJob(
 
     private async Task ExecuteAsync(Guid postId, Guid? planId, CancellationToken cancellationToken)
     {
+        // 旧队列中的任务也必须遵守当前开关。
+        if (!IsEnabled(configuration)) return;
         var run = new GenieAgentRun { StartedAtUtc = DateTime.UtcNow };
         db.GenieAgentRuns.Add(run);
         await db.SaveChangesAsync(cancellationToken);
@@ -154,7 +159,7 @@ public sealed class GenieAgentJob(
         var updated = await db.Posts.Where(p => p.Id == postId && !p.HasHumanReply && p.AiPlanId == post.AiPlanId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(post => post.ReplyCount, post => post.ReplyCount + 1),
                 cancellationToken);
-        if (updated == 0 || !await EligiblePosts(db).AnyAsync(post => post.Id == postId, cancellationToken))
+        if (!IsEnabled(configuration) || updated == 0 || !await EligiblePosts(db).AnyAsync(post => post.Id == postId, cancellationToken))
             return false;
 
         await db.Posts.Where(p => p.Id == postId).ExecuteUpdateAsync(s => s

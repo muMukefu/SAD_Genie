@@ -9,8 +9,25 @@ namespace Genie.Api.Services.Genie;
 public sealed class AiReplyPlanner(GenieDbContext db, GenieAgentSweepJob sweep, IBackgroundJobClient jobs,
     TimeProvider clock, ILogger<AiReplyPlanner> logger)
 {
+    internal bool Enabled => sweep.Enabled;
+
     public async Task SaveAsync(User user, IReadOnlyList<Post> posts, CancellationToken ct)
     {
+        if (!Enabled)
+        {
+            foreach (var post in posts)
+            {
+                post.AiReplyState = AiReplyState.Skipped;
+                post.AiReplySkipReason = "Disabled";
+                post.AiReplyEnabled = null;
+                post.AiReplyDelayMinutes = null;
+                post.AiReplyDueAt = null;
+                post.AiJobId = null;
+            }
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         var upcoming = await sweep.GetUpcomingWaitTimesAsync([user.Id], clock.GetUtcNow(), ct);
         var oldJobs = posts.Select(p => p.AiJobId).ToArray();
         foreach (var post in posts)
@@ -35,6 +52,7 @@ public sealed class AiReplyPlanner(GenieDbContext db, GenieAgentSweepJob sweep, 
     // 只恢复曾由本功能排过的任务，保留原到期时间，历史帖由扫描分批处理。
     public async Task RestoreInMemoryQueueAsync(CancellationToken ct)
     {
+        if (!Enabled) return;
         await db.Posts.Where(p => p.AiJobId != null)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.AiJobId, (string?)null), ct);
         var pending = await GenieAgentJob.EligiblePosts(db)
@@ -75,7 +93,7 @@ public sealed class AiReplyPlanner(GenieDbContext db, GenieAgentSweepJob sweep, 
 
     public void Cancel(string? id)
     {
-        if (id == null) return;
+        if (!Enabled || id == null) return;
         try { jobs.Delete(id); }
         catch (Exception) { logger.LogWarning("旧 AI 任务取消失败，执行时将校验版本"); }
     }
