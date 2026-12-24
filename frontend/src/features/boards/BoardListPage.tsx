@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { CommunityActivity } from './CommunityActivity';
+import { CommunitySearchResults } from './CommunitySearchResults';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { boardsApi } from '../../api/boards';
@@ -50,21 +51,22 @@ export function BoardListPage() {
   const unread = community.data?.unread ?? 0;
   const followed = community.data?.followed ?? [];
   const page = Math.max(1, Math.min(10000, parseInt(params.get('page') ?? '1', 10) || 1));
-  const filters = { sort, search, courseId, zone, page };
+  const filters = { sort, courseId, zone, page };
   const feed = useQuery({
-    enabled: !activity,
+    enabled: !activity && !search,
     queryKey: ['boardPosts', null, filters],
     queryFn: ({ signal }) => boardsApi.feed(filters, signal),
   });
   const tags = useQuery({ queryKey: ['courseTags'], queryFn: ({ signal }) => boardsApi.tags(signal) });
   const pages = Math.max(1, Math.ceil((feed.data?.total ?? 0) / 10));
   useEffect(() => {
-    if (!activity && feed.data && page > pages) {
+    if (!activity && !search && feed.data && page > pages) {
       const next = new URLSearchParams(params);
       next.set('page', String(pages));
       setParams(next, { replace: true });
     }
-  }, [activity, feed.data, page, pages, params, setParams]);
+  }, [activity, search, feed.data, page, pages, params, setParams]);
+  const course = tags.data?.find(t => t.id === courseId);
 
   function change(key: string, value?: string) {
     const next = new URLSearchParams(params);
@@ -104,7 +106,7 @@ export function BoardListPage() {
         change('search', String(new FormData(event.currentTarget).get('search') ?? '').trim());
       }}>
         <TextInput key={search ?? ''} name="search" type="search" aria-label="搜索学习交流区" defaultValue={search}
-          placeholder="搜索标题、正文、课程名或课程号" maxLength={100} />
+          placeholder="搜索标题、正文、课程名或课程号" maxLength={50} />
         <Button type="submit" variant="secondary">搜索</Button>
       </form>
       <div className={styles.toolbar}>
@@ -118,10 +120,10 @@ export function BoardListPage() {
             <option value="">全部课程标签</option>
             {tags.data?.map(t => <option key={t.id} value={t.id}>{t.name} · {t.code}</option>)}
           </Select>
-          <Select aria-label="排序" value={sort} onChange={e => change('sort', e.target.value)}>
+          {!search && <Select aria-label="排序" value={sort} onChange={e => change('sort', e.target.value)}>
             <option value="recommended">推荐</option><option value="latest">最新</option>
             <option value="hot">热门</option><option value="featured">精华帖</option><option value="mine">我发布的</option>
-          </Select>
+          </Select>}
         </div>
       </div>
       {courseId && community.data && tags.data?.some(t => t.id === courseId) && <div className="row">
@@ -149,11 +151,13 @@ export function BoardListPage() {
     </section>
     <div className="row-between">
       <span className="small muted" role="status">
-        {descriptions[sort]}{feed.data ? ' · 共 ' + feed.data.total + ' 篇' : ''}
-        {search ? ' · “' + search + '”' : ''}
+        {search ? '全站搜索 · “' + search + '”' : descriptions[sort] + (feed.data ? ' · 共 ' + feed.data.total + ' 篇' : '')}
       </span>
       {(zone || courseId || search) && <Button size="sm" variant="ghost" onClick={() => setParams({ sort, zone: 'all' })}>清除筛选</Button>}
     </div>
+    {search ? (courseId && !course
+      ? (tags.isPending ? <LoadingState label="正在加载课程…" /> : !tags.isError && <EmptyState title="课程标签已失效，请清除筛选" />)
+      : <CommunitySearchResults q={search} zone={zone} courseTag={course?.code || course?.name} from={from} />) : <>
     {feed.isPending && <LoadingState label="正在加载帖子…" />}
     {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
     {feed.data?.total === 0 && <EmptyState title={search || courseId ? '没有符合条件的帖子' : zone ? '还没有' + ZONE_LABELS[zone] : '还没有公开帖子'}
@@ -183,6 +187,7 @@ export function BoardListPage() {
       <span>第 {page} / {pages} 页</span>
       <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => change('page', String(page + 1))}>下一页</Button>
     </nav>}
+    </>}
     </>}
   </div>;
 }

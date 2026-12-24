@@ -1,4 +1,5 @@
 using Genie.Api.Data;
+using Genie.Api.DTOs.Community;
 using Genie.Api.Enums;
 using Genie.Api.Extensions;
 using Genie.Api.Models;
@@ -14,6 +15,22 @@ namespace Genie.Api.Controllers;
 [Route("api/community")]
 public sealed class CommunityController(GenieDbContext db) : ControllerBase
 {
+    [HttpGet("search")]
+    public async Task<ActionResult<CommunitySearchResponse>> Search(
+        [FromServices] CommunitySearchService search,
+        CancellationToken ct, [FromQuery] string? q, [FromQuery] string? courseTag = null,
+        [FromQuery] string? zone = null, [FromQuery] int limit = 20)
+    {
+        var query = q?.Trim();
+        if (string.IsNullOrEmpty(query) || query.EnumerateRunes().Count() > 50)
+            return BadRequest("q 去除首尾空白后须为 1–50 字");
+        if (limit is < 1 or > 30) return BadRequest("limit 须为 1–30");
+        if (zone is not (null or "QnA" or "Casual")) return BadRequest("zone 须为 QnA 或 Casual");
+
+        return Ok(await search.SearchAsync(User.GetUserId(), query, courseTag?.Trim(),
+            zone == null ? null : Enum.Parse<PostZone>(zone), limit, ct));
+    }
+
     private IQueryable<ForumActivity> Inbox(Guid userId) => db.ForumActivities
         .Where(a => a.Post.BoardId == null && a.Post.AuthorId == userId &&
             (a.CommentId == null || !a.Comment!.IsHidden));

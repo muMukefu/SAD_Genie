@@ -162,6 +162,7 @@
 }
 
 .dropdowns select { min-width: 0; }
+.dropdowns > :only-child { grid-column: 1 / -1; }
 .filters, .postCard { min-width: 0; overflow-wrap: anywhere; }
 
 .tagPicker {

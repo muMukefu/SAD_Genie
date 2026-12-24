@@ -10,6 +10,24 @@ import type {
   PostZone,
 } from './types';
 
+export interface CommunitySearchResponse {
+  query: string;
+  summary: string | null;
+  summaryPostCount: number;
+  items: {
+    postId: string;
+    title: string;
+    excerpt: string;
+    authorNickname: string;
+    boardName: string | null;
+    courseTags: string[];
+    createdAt: string;
+    matchType: 'Exact' | 'Similar';
+    similarity: number | null;
+    url: string;
+  }[];
+}
+
 interface Community {
   hot: { id: string; count: number }[];
   followed: string[];
@@ -27,6 +45,8 @@ interface Activity {
 }
 
 export const boardsApi = {
+  searchCommunity: (filters: { q: string; zone?: PostZone; courseTag?: string; limit?: number }, signal?: AbortSignal) =>
+    api.get<CommunitySearchResponse>('/community/search', filters, signal),
   community: (signal?: AbortSignal) => api.get<Community>('/community', undefined, signal),
   follow: (id: string, active: boolean) => active
     ? api.put<void>(`/community/follows/${id}`) : api.delete<void>(`/community/follows/${id}`),

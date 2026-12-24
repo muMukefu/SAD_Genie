@@ -4,9 +4,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Tests;
 
+[Collection("PostgreSQL")]
 public class PostgresTests
 {
-    private sealed class RequiresPostgresAttribute : FactAttribute
+    internal sealed class RequiresPostgresAttribute : FactAttribute
     {
         public RequiresPostgresAttribute()
         {
