@@ -65,7 +65,11 @@ public record CommentResponse(
     Guid? AuthorId = null,
     bool FeedbackSubmitted = false,
     AuthorType AuthorType = AuthorType.Human,
-    string? AiModelName = null);
+    string? AiModelName = null,
+    Guid? ParentCommentId = null,
+    Guid? ReplyToCommentId = null,
+    string? ReplyToNickname = null,
+    bool IsDeleted = false);
 
 public record GeniePostCitation(Guid PostId, string Title, string SourceUrl);
 
@@ -95,6 +99,9 @@ public class CreateCommentRequest
 {
     [Required, MaxLength(2000)]
     public string Content { get; set; } = string.Empty;
+
+    /// <summary>回复的父评论；为空表示根评论。回复楼中楼时由后端归一到根评论下。</summary>
+    public Guid? ParentCommentId { get; set; }
 }
 
 public record FavoriteResponse(bool Favorited, int FavoriteCount);

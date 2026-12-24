@@ -240,6 +240,7 @@ public class GenieDbContext : DbContext
         modelBuilder.Entity<Comment>(entity =>
         {
             entity.HasIndex(comment => comment.PostId);
+            entity.HasIndex(comment => new { comment.PostId, comment.ParentId, comment.CreatedAt });
             entity.HasIndex(comment => new { comment.PostId, comment.IsGenieGuidance }, "IX_Comments_PostId_Genie")
                 .IsUnique()
                 .HasFilter("\"IsAIAnswer\" OR \"IsGenieGuidance\"");

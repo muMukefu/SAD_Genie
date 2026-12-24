@@ -130,6 +130,9 @@ namespace Genie.Api.PostgresMigrations
                     b.Property<bool>("IsAIAnswer")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsGenieGuidance")
                         .HasColumnType("boolean");
 
@@ -139,7 +142,13 @@ namespace Genie.Api.PostgresMigrations
                     b.Property<int>("NegativeCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("PostId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReplyToCommentId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("ReviewStatus")
@@ -150,6 +159,8 @@ namespace Genie.Api.PostgresMigrations
                     b.HasIndex("AuthorId");
 
                     b.HasIndex("PostId");
+
+                    b.HasIndex("PostId", "ParentId", "CreatedAt");
 
                     b.HasIndex(new[] { "PostId", "IsGenieGuidance" }, "IX_Comments_PostId_Genie")
                         .IsUnique()

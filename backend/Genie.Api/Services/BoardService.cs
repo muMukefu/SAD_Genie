@@ -225,9 +225,15 @@ public class BoardService : IBoardService
                 comment.IsGenieGuidance,
                 comment.Confidence,
                 comment.ReviewStatus,
-                comment.Content,
+                Content = comment.IsDeleted ? "该评论已删除" : comment.Content,
                 comment.CreatedAt,
-                comment.AISources, comment.AuthorType, comment.AiModelName
+                comment.AISources, comment.AuthorType, comment.AiModelName,
+                comment.ParentId,
+                comment.ReplyToCommentId,
+                comment.IsDeleted,
+                ReplyToNickname = comment.ReplyToCommentId == null ? null
+                    : _db.Comments.Where(parent => parent.Id == comment.ReplyToCommentId)
+                        .Select(parent => parent.Author!.Nickname).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
 
@@ -237,7 +243,8 @@ public class BoardService : IBoardService
                 comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
                 comment.CreatedAt, comment.IsGenieGuidance,
                 ReadCitations(comment.AISources), comment.AuthorId, comment.FeedbackSubmitted,
-                comment.AuthorType, comment.AiModelName)).ToList());
+                comment.AuthorType, comment.AiModelName,
+                comment.ParentId, comment.ReplyToCommentId, comment.ReplyToNickname, comment.IsDeleted)).ToList());
     }
 
     public async Task<CommentResponse> CreateCommentAsync(Guid userId, Guid postId, CreateCommentRequest request,
@@ -249,10 +256,24 @@ public class BoardService : IBoardService
             ?? throw new KeyNotFoundException("帖子不存在");
         if (post.Board != null) await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
 
+        var parent = request.ParentCommentId is Guid parentId
+            ? await _db.Comments.AsNoTracking()
+                .Where(item => item.Id == parentId)
+                .Select(item => new { item.Id, item.PostId, item.ParentId })
+                .SingleOrDefaultAsync(cancellationToken)
+            : null;
+        if (request.ParentCommentId is not null && (parent is null || parent.PostId != postId))
+            throw new global::Genie.Api.Common.DomainException("父评论不存在或不属于当前帖子");
+        // 楼中楼只保留两层：回复一条回复时仍挂到根评论下，并记录具体回复对象。
+        var rootId = parent is null ? (Guid?)null : parent.ParentId ?? parent.Id;
+        var replyToId = parent?.Id;
+
         var comment = new Comment
         {
             PostId = postId,
             AuthorId = userId,
+            ParentId = rootId,
+            ReplyToCommentId = replyToId,
             Content = request.Content.Trim()
         };
         var completedPlan = Guid.NewGuid();
@@ -281,7 +302,12 @@ public class BoardService : IBoardService
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
                 .SingleAsync(cancellationToken)),
-            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt, AuthorId: userId);
+            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt, AuthorId: userId,
+            ParentCommentId: rootId, ReplyToCommentId: replyToId,
+            ReplyToNickname: replyToId is Guid replyTo
+                ? await _db.Comments.AsNoTracking().Where(item => item.Id == replyTo)
+                    .Select(item => item.Author!.Nickname).SingleOrDefaultAsync(cancellationToken)
+                : null);
     }
 
     public async Task<bool> DeletePostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
@@ -394,14 +420,15 @@ public class BoardService : IBoardService
         // 作者自删与管理员处置分开，管理操作必须留痕。
         if (comment.AuthorId != userId)
             return DeleteCommentResult.Forbidden;
+        if (comment.IsDeleted)
+            return DeleteCommentResult.Deleted;
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         await ModerationService.CloseReportsAsync(_db, comment.PostId, commentId, userId, ReportState.Withdrawn, "作者删除评论", cancellationToken);
-        _db.Comments.Remove(comment);
-        // 回复数 -1（与 CreateComment 的 +1 对称），不低于 0
-        await _db.Posts.Where(item => item.Id == comment.PostId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.ReplyCount,
-                item => item.ReplyCount > 0 ? item.ReplyCount - 1 : 0), cancellationToken);
+        // 软删：保留记录以承载子回复，接口对父评论返回 isDeleted 占位。
+        comment.IsDeleted = true;
+        await _db.ForumActivities.Where(activity => activity.CommentId == commentId)
+            .ExecuteDeleteAsync(cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return DeleteCommentResult.Deleted;
