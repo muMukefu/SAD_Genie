@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
+import { api, authApi, SESSION_STORAGE_KEY } from '../../api/client';
 import { coursesApi } from '../../api/courses';
 import { PostDetailPage } from './PostDetailPage';
 import { AiReplySettingsPage } from '../profile/AiReplySettingsPage';
@@ -42,10 +43,51 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('学习交流区操作', () => {
+  // 仅在隔离的本地 API 上显式运行，会创建合成账号、帖子并调用一次真实模型。
+  it.runIf(import.meta.env.VITE_SEARCH_LIVE === '1')('search-live 真实摘要与缓存', async () => {
+    expect(import.meta.env.VITE_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api$/);
+    const auth = await authApi.register(`search-${crypto.randomUUID()}@example.com`, crypto.randomUUID(), '搜索测试');
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(auth));
+    try {
+      const quota = async () => (await api.get<{ DailyQuota: { Used: number } }>('/users/me/ai-preference')).DailyQuota.Used;
+      expect(await quota()).toBe(0);
+      const publish = (title: string, content: string) =>
+        api.post<PostResponse>('/posts', { title, content, zone: 'QnA', aiReplyEnabled: false });
+      const first = await publish('数据库实验 DDL', '数据库实验报告周五提交，需要附上查询截图。');
+      const single = await boardsApi.searchCommunity({ q: 'ddl' });
+      expect(single.summary).toBeNull();
+      expect(await quota()).toBe(0);
+      const second = await publish('数据库作业截止时间', '周五前在课程平台上传实验报告。');
+      mount(h(BoardListPage), '/boards');
+      fireEvent.change(screen.getByLabelText('搜索学习交流区'), { target: { value: 'DDL' } });
+      const start = performance.now();
+      fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+      await screen.findByText('相似匹配 · 1', {}, { timeout: 15000 });
+      const elapsed = performance.now() - start;
+      expect(screen.getByText('AI 总结 · 基于 2 条帖子')).toBeTruthy();
+      expect(await quota()).toBe(1);
+      const again = performance.now();
+      const result = await boardsApi.searchCommunity({ q: 'ddl' });
+      const cached = performance.now() - again;
+      expect(result.items.map(i => i.postId)).toEqual([first.id, second.id]);
+      expect(result.summaryPostCount).toBe(2);
+      expect(result.summary).toBeTruthy();
+      expect(Array.from(result.summary!).length).toBeLessThanOrEqual(120);
+      expect(screen.getByText(result.summary!)).toBeTruthy();
+      expect(await quota()).toBe(1);
+      console.log('search-live', JSON.stringify({ summary: result.summary, elapsed, cached }));
+    } finally {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  }, 30000);
+
   it('未选课用户可筛选全站、多标签帖只显示一次', async () => {
     vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
     const tags = [{ id: 'a', name: '语音识别', code: '101' }, { id: 'b', name: '数据结构', code: '102' }];
     vi.spyOn(boardsApi, 'tags').mockResolvedValue(tags);
+    const search = vi.spyOn(boardsApi, 'searchCommunity').mockResolvedValue({
+      query: '复习', summary: null, summaryPostCount: 0, items: [],
+    });
     const feed = vi.spyOn(boardsApi, 'feed').mockResolvedValue({
       items: [{ ...post, boardId: null, tags }], total: 1, page: 1, pageSize: 10,
     });
@@ -59,10 +101,32 @@ describe('学习交流区操作', () => {
     fireEvent.change(screen.getByLabelText('排序'), { target: { value: 'latest' } });
     fireEvent.click(screen.getByRole('button', { name: '问题讨论' }));
     fireEvent.change(screen.getByLabelText('搜索学习交流区'), { target: { value: '复习' } });
+    expect(search).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    await waitFor(() => expect(feed).toHaveBeenLastCalledWith({
-      courseId: 'a', page: 1, search: '复习', sort: 'latest', zone: 'QnA',
+    await waitFor(() => expect(search).toHaveBeenLastCalledWith({
+      courseTag: '101', q: '复习', zone: 'QnA',
     }, expect.any(AbortSignal)));
+    await screen.findByText('没有符合条件的帖子');
+    expect(screen.queryByText(/AI 总结/)).toBeNull();
+  });
+
+  it('搜索按接口顺序展示两组帖子，摘要为空时仍能打开详情', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    const item = { postId: 'p1', title: 'DDL 时间', excerpt: '周五提交', authorNickname: '同学',
+      boardName: null, courseTags: ['软件工程'], createdAt: post.createdAt, url: '/posts/p1' };
+    vi.spyOn(boardsApi, 'searchCommunity').mockResolvedValue({
+      query: 'DDL', summary: null, summaryPostCount: 0, items: [
+        { ...item, matchType: 'Exact', similarity: null },
+        { ...item, postId: 'p2', url: '/posts/p2', title: '作业截止', matchType: 'Similar', similarity: 0.95 },
+      ],
+    });
+    mount(h(BoardListPage), '/boards?search=DDL');
+    await screen.findByText('相似匹配 · 1');
+    expect(screen.getByText('完全匹配 · 1')).toBeTruthy();
+    expect(screen.queryByText(/AI 总结/)).toBeNull();
+    expect(screen.getAllByRole('article').map(a => a.querySelector('a')?.getAttribute('href')))
+      .toEqual(['/posts/p1', '/posts/p2']);
   });
 
   it('热门课程可以主动关注，互动消息支持标为已读', async () => {

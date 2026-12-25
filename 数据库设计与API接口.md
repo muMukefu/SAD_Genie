@@ -571,6 +571,7 @@ AdminAction（管理操作日志）
 | GET | `/api/course-tags?search=` | 已确认公共课程的 id、name、code，支持名称和课程号过滤 | ✅ |
 | GET | `/api/posts` | search、zone、courseId、sort=latest、recommended、hot、featured 或 mine、page、pageSize（1–50）。返回 items、total、page、pageSize，每条含 tags、isPinned、isFeatured | ✅ |
 | GET | `/api/community` | followed 为本人关注的标签 ID，hot 为近七天发帖量前六的标签 id 和 count，unread 为本人的未读数 | ✅ |
+| GET | `/api/community/search` | 交流角全局搜索 v2，返回完全匹配、相似匹配和可选的 AI 总结 | ✅ |
 | PUT、DELETE | `/api/community/follows/{courseId}` | 关注或取消关注，成功返回 204 | ✅ |
 | GET | `/api/community/comments`、`/api/community/messages` | 我的评论、收到的互动，page 从 1 开始，每页 10 条，返回 total 和 items | ✅ |
 | PUT | `/api/community/messages/read` | 传查询参数 id 标记本人单条消息，省略时全部已读 | ✅ |
@@ -585,6 +586,47 @@ AdminAction（管理操作日志）
 | POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
 | DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人可删自己的人工评论；AI 回答不允许物理删除，其下架走管理员复核「驳回」。管理员删除他人评论走 §3.6.1） | ✅ |
 | POST | `/api/reports` | 举报公开帖子或人工评论，body 为 postId、可选 commentId 与 1–300 字 reason；同一用户对同一对象只保留一条开启中的举报 | ✅ |
+
+#### 交流角搜索 v2（#48）
+
+登录后使用 `Authorization: Bearer <token>` 请求 `GET /api/community/search?q=DDL&zone=QnA&limit=20`。仅搜索公开 Feed（`BoardId == null`）。课程标签允许未选课用户检索，旧课程板块帖子不进入结果或摘要。原 `GET /api/posts?search=` 与板块内搜索保持兼容。
+
+| 参数 | 规则 |
+|---|---|
+| `q` | 必填，去除首尾空白后 1–50 个 Unicode 码点，匹配标题、正文、课程名称或课程号。去除首尾空白后为空返回 400；只含标点（如 `???`、`！！！`）没有可检索内容，返回 200 空结果；只含符号（如全角 `＋＋`、emoji）仍按字面检索 |
+| `courseTag` | 可选，不超过 100 字，课程名称或课程号，忽略大小写精确筛选。前端将标签 ID 转为课程号 |
+| `zone` | 可选，`QnA` 或 `Casual` |
+| `limit` | 可选，1–30，默认 20，无分页 |
+
+缺少有效身份返回 401。关键词、分区或条数不合法返回 400。无结果返回 200，示例为 `{"query":"未命中","summary":null,"summaryPostCount":0,"items":[]}`。
+
+以下为只有一条结果时的 200 响应示例。
+
+```json
+{
+  "query": "DDL",
+  "summary": null,
+  "summaryPostCount": 0,
+  "items": [{
+    "postId": "00000000-0000-0000-0000-000000000001",
+    "title": "数据库实验 DDL",
+    "excerpt": "周五提交实验报告。",
+    "authorNickname": "同学A",
+    "boardName": "数据库",
+    "courseTags": ["数据库"],
+    "createdAt": "2026-12-24T10:00:00",
+    "matchType": "Exact",
+    "similarity": null,
+    "url": "/posts/00000000-0000-0000-0000-000000000001"
+  }]
+}
+```
+
+- 先返回标准化后直接命中的 `Exact`，再返回同义词或模糊召回的 `Similar`。组内按发布时间、帖子 ID 降序，最后截取 `limit` 条。只有相似项提供 0–1 的 `similarity`。公开帖的 `boardName` 取首个课程标签名，无标签为 null。标题、正文或课程标签（名称、课程号）直接包含关键词都算 `Exact`，按课程名检索时该课程的讨论即使没有重复课程名也属于用户要找的范围。
+- `createdAt` 与其余帖子接口一致，为服务器本地时间且不带时区偏移；前端按本地时间渲染。
+- 至少两条结果时，最多发送前五条的标题和摘录给用户配置的模型。总结最多 120 字，`summaryPostCount` 为实际参与总结的条数。关闭模型、额度耗尽且未命中缓存、超时或输出无效时仍返回帖子，`summary=null`、`summaryPostCount=0`。
+- 同一进程按用户、模型、标准化关键词、全部结果 ID 和有序摘要来源缓存成功摘要 10 分钟。并发请求共享生成任务，命中不扣额度。实际调用前预扣每日共享 50 次额度中的一次，超时不退回。
+- 前端提交时搜索，保持后端顺序，摘要为空时隐藏卡片。性能数据见[实库基线](docs/community-search-postgres-baseline.md)。
 
 ### 3.6.1 管理员复核与论坛治理 `/api/admin`
 
