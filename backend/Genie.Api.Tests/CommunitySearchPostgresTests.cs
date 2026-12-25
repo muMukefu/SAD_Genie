@@ -91,7 +91,55 @@ public partial class CommunitySearchTests
         await Measure("broad", false, false, "校园");
         Assert.Equal(33, stub.Inputs.Count);
         Assert.Equal(33, await db.Users.Where(u => u.Id == reader.Id).Select(u => u.AiDailyQuotaUsed).SingleAsync());
+
+        // Similar-heavy：追加 3,000 条只命中同义词的候选（比全部完全匹配都新），
+        // 测量“结果已满后只补完全匹配”这条路径，并验证排在后段的 Exact 不会被漏掉。
+        for (var i = 0; i < 3000; i++)
+            db.Posts.Add(new Post
+            {
+                AuthorId = author.Id, CreatedAt = start.AddDays(10).AddMinutes(i),
+                Title = $"作业提交{i}", Content = "讨论课程学习与校园生活，欢迎分享经验。",
+                Zone = PostZone.QnA
+            });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await db.Database.ExecuteSqlRawAsync("ANALYZE \"Posts\"");
+        Assert.Equal(3050, await plain.Candidates(new SearchMatcher("ddl"), null, null).CountAsync());
+        var similarHeavy = await plain.SearchAsync(reader.Id, "ddl", null, null, 20, default);
+        Assert.Equal(20, similarHeavy.Items.Count);
+        Assert.All(similarHeavy.Items.Take(10), item => Assert.Equal(SearchMatchType.Exact, item.MatchType));
+        Assert.All(similarHeavy.Items.Skip(10), item => Assert.Equal(SearchMatchType.Similar, item.MatchType));
+        await Measure("similar", false, false);
+
         await tx.RollbackAsync();
         Assert.False(await db.Posts.AnyAsync());
+    }
+
+    [PostgresTests.RequiresPostgres]
+    public async Task PostgresSearchMatchesSymbolAndUnicodeQueries()
+    {
+        await using var db = new PostgresContext(new DbContextOptionsBuilder<PostgresContext>()
+            .UseNpgsql(Environment.GetEnvironmentVariable("GENIE_TEST_POSTGRES")).Options);
+        await db.Database.MigrateAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        Assert.False(await db.Posts.AnyAsync(), "Use a disposable test database with no posts.");
+        var author = await TestDb.CreateUserAsync(db, "author@example.invalid");
+        // 全角符号、连续空格、重音字母：SQL 初筛不能比应用层匹配更严格。
+        var values = new[] { "＋＋", "📚  📚", "É" };
+        foreach (var value in values)
+            db.Posts.Add(new Post { AuthorId = author.Id, Title = value, Content = "正文", Zone = PostZone.QnA });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = Build(db);
+        foreach (var value in values)
+        {
+            Assert.NotNull(new SearchMatcher(value).Match(value, "正文", []));
+            Assert.NotEmpty(await service.Candidates(new SearchMatcher(value), null, null)
+                .Select(p => p.Id).ToListAsync());
+            var item = Assert.Single((await service.SearchAsync(author.Id, value, null, null, 20, default)).Items);
+            Assert.Equal(value, item.Title);
+            Assert.Equal(SearchMatchType.Exact, item.MatchType);
+        }
+        await tx.RollbackAsync();
     }
 }

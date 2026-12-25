@@ -10,6 +10,7 @@ using Genie.Api.Controllers;
 using Genie.Api.DTOs.Boards;
 using Genie.Api.DTOs.Community;
 using Genie.Api.Enums;
+using Genie.Api.Models;
 using Genie.Api.Services;
 using Genie.Api.Services.Search;
 using Microsoft.AspNetCore.Mvc;
@@ -158,6 +159,10 @@ public partial class CommunitySearchTests(Xunit.Abstractions.ITestOutputHelper o
         Assert.Contains(" ~ ", sql);
         Assert.Contains("EXISTS", sql);
         Assert.Contains("ORDER BY", sql);
+        // 拆不出字母、数字或汉字的查询也必须能翻译：按字面量转义后仍走正则初筛。
+        var symbol = Build(db).Candidates(new SearchMatcher("📚  📚"), null, null).ToQueryString();
+        Assert.Contains(" ~ ", symbol);
+        // 初筛条件本身（不受参数化影响）由 CandidatePatternKeepsSymbolQueriesReachable 覆盖。
     }
 
     [Fact]
@@ -259,6 +264,8 @@ public partial class CommunitySearchTests(Xunit.Abstractions.ITestOutputHelper o
         foreach (var limit in new[] { 0, 31 })
             Assert.IsType<BadRequestObjectResult>((await api.Search(search, default, "课", limit: limit)).Result);
         Assert.IsType<BadRequestObjectResult>((await api.Search(search, default, "课", zone: "1")).Result);
+        Assert.IsType<BadRequestObjectResult>((await api.Search(search, default, "课",
+            courseTag: new string('课', 101))).Result);
         var result = await api.Search(search, default, "  " + new string('课', 50) + " ", limit: 30);
         var response = Assert.IsType<CommunitySearchResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(50, response.Query.Length);
@@ -292,5 +299,162 @@ public partial class CommunitySearchTests(Xunit.Abstractions.ITestOutputHelper o
         Assert.Equal(SearchMatchType.Similar, tagged.MatchType);
         Assert.Equal($"/posts/{direct.Id}", tagged.Url);
         Assert.Empty((await search.SearchAsync(user.Id, "ddl", "高等数学", PostZone.Casual, 20, default)).Items);
+    }
+
+    [Fact]
+    public async Task PunctuationOnlyQueryReturnsNoResultsAndSkipsModel()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "reader@example.org");
+        // 即使帖子里真的出现这些标点，纯标点查询按接口约定也不返回结果。
+        db.Posts.Add(new() { AuthorId = user.Id, Title = "？？？", Content = "？？" });
+        await db.SaveChangesAsync();
+        var stub = new Stub("""{"summary":"不应生成"}""");
+        var service = Build(db, stub);
+        foreach (var query in new[] { "？？？", "???", "...", "！！！" })
+        {
+            var result = await service.SearchAsync(user.Id, query, null, null, 20, default);
+            Assert.Empty(result.Items);
+            Assert.Null(result.Summary);
+            Assert.Equal(0, result.SummaryPostCount);
+        }
+        Assert.Empty(stub.Inputs);
+    }
+
+    [Fact]
+    public async Task SymbolOnlyQueryStillMatchesLiterally()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "reader@example.org");
+        db.Posts.Add(new() { AuthorId = user.Id, Title = "📚 期末复习资料", Content = "正文" });
+        db.Posts.Add(new() { AuthorId = user.Id, Title = "校园活动", Content = "正文" });
+        await db.SaveChangesAsync();
+        var item = Assert.Single((await Build(db).SearchAsync(user.Id, "📚", null, null, 20, default)).Items);
+        Assert.Equal("📚 期末复习资料", item.Title);
+        Assert.Equal(SearchMatchType.Exact, item.MatchType);
+    }
+
+    [Fact]
+    public async Task FindsExactMatchesBehindManySimilarCandidates()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "reader@example.org");
+        var start = new DateTime(2026, 1, 1);
+        // 600 条同义词候选排在前面，完全匹配的帖子在最后，防止将来用候选上限把 Exact 截掉。
+        for (var i = 0; i < 600; i++)
+            db.Posts.Add(new() { AuthorId = user.Id, Title = $"作业提醒{i}", Content = "正文",
+                CreatedAt = start.AddMinutes(i) });
+        for (var i = 0; i < 3; i++)
+            db.Posts.Add(new() { AuthorId = user.Id, Title = $"DDL 通知{i}", Content = "正文",
+                CreatedAt = start.AddMinutes(-1 - i) });
+        await db.SaveChangesAsync();
+        var result = await Build(db).SearchAsync(user.Id, "ddl", null, null, 5, default);
+        Assert.Equal(new[] { "DDL 通知0", "DDL 通知1", "DDL 通知2", "作业提醒599", "作业提醒598" },
+            result.Items.Select(i => i.Title));
+        Assert.Equal(new[] { SearchMatchType.Exact, SearchMatchType.Exact, SearchMatchType.Exact,
+            SearchMatchType.Similar, SearchMatchType.Similar }, result.Items.Select(i => i.MatchType));
+    }
+
+    [Fact]
+    public async Task SynonymQueriesRecallSimilarPostsForEveryGroup()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "reader@example.org");
+        // Issue #48 验收要求十组同义查询至少八组召回相似结果，这里逐组验证。
+        var groups = new (string Query, string Title)[]
+        {
+            ("ddl", "作业提交说明"), ("考试", "测验安排"), ("高数", "高等数学复习"),
+            ("线代", "线性代数习题"), ("大物", "大学物理实验"), ("sad", "系统分析与设计答辩"),
+            ("db", "数据库原理作业"), ("计网", "计算机网络实验"), ("操系", "操作系统课程设计"),
+            ("ppt", "课件下载")
+        };
+        var createdAt = new DateTime(2026, 1, 1);
+        foreach (var (_, title) in groups)
+            db.Posts.Add(new() { AuthorId = user.Id, Title = title, Content = "正文",
+                CreatedAt = createdAt = createdAt.AddMinutes(1) });
+        await db.SaveChangesAsync();
+        var service = Build(db);
+        foreach (var (query, title) in groups)
+        {
+            var items = (await service.SearchAsync(user.Id, query, null, null, 20, default)).Items;
+            var hit = items.Single(item => item.Title == title);
+            Assert.Equal(SearchMatchType.Similar, hit.MatchType);
+        }
+    }
+
+    [Fact]
+    public async Task CourseTagHitIsExactAndHasNoSimilarity()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "author@example.org");
+        var course = await TestDb.CreateCourseAsync(db, user.Id, "数据库原理");
+        // 标题和正文都没有课程名，只有课程标签命中：按设计判为完全匹配。
+        db.Posts.Add(new()
+        {
+            AuthorId = user.Id, Title = "期末考试重点有哪些", Content = "老师最后一节课划重点了吗",
+            Tags = [new PostCourseTag { CourseOfferingId = course.Id }]
+        });
+        await db.SaveChangesAsync();
+        var item = Assert.Single((await Build(db).SearchAsync(user.Id, "数据库原理", null, null, 20, default)).Items);
+        Assert.Equal(SearchMatchType.Exact, item.MatchType);
+        Assert.Null(item.Similarity);
+        Assert.Equal(new[] { "数据库原理" }, item.CourseTags);
+        Assert.Equal("数据库原理", item.BoardName);
+    }
+
+    [Fact]
+    public void CandidatePatternKeepsSymbolQueriesReachable()
+    {
+        // 全角符号经 FormKC 变成 ASCII 标点，SQL 初筛要同时覆盖全角与半角写法。
+        var plus = new SearchMatcher("＋＋").CandidatePattern();
+        Assert.Contains(@"\+\+", plus);
+        Assert.Contains("^ -~", plus);
+        // 连续空格在标准化后被折叠，SQL 初筛按空白拆开，各种空格写法都能召回。
+        var books = new SearchMatcher("📚  📚").CandidatePattern();
+        Assert.Contains("📚", books);
+        Assert.DoesNotContain("📚 📚", books);
+        // 重音字母在 SQLite 的 lower() 下不会折叠，靠兜底分支保证不被排除。
+        var accented = new SearchMatcher("É").CandidatePattern();
+        Assert.Contains("é", accented);
+        Assert.Contains("^ -~", accented);
+        Assert.Contains("ddl", new SearchMatcher("DDL").CandidatePattern());
+    }
+
+    [Fact]
+    public async Task SqlPrefilterNeverDropsWhatTheMatcherAccepts()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "reader@example.org");
+        // 三种曾被 SQL 初筛排除、但匹配器判为完全匹配的输入。
+        var values = new[] { "＋＋", "📚  📚", "É" };
+        foreach (var value in values)
+            db.Posts.Add(new() { AuthorId = user.Id, Title = value, Content = "正文" });
+        await db.SaveChangesAsync();
+        var service = Build(db);
+        foreach (var value in values)
+        {
+            var matcher = new SearchMatcher(value);
+            Assert.NotNull(matcher.Match(value, "正文", []));
+            Assert.NotEmpty(await service.Candidates(matcher, null, null).Select(p => p.Id).ToListAsync());
+            var item = Assert.Single((await service.SearchAsync(user.Id, value, null, null, 20, default)).Items);
+            Assert.Equal(value, item.Title);
+            Assert.Equal(SearchMatchType.Exact, item.MatchType);
+        }
+    }
+
+    [Fact]
+    public async Task ExcerptKeepsWholeCodePointsAtTheBoundary()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "reader@example.org");
+        var limit = string.Concat(Enumerable.Repeat("📚", 120));
+        db.Posts.Add(new() { AuthorId = user.Id, Title = "DDL 边界一", Content = limit,
+            CreatedAt = new DateTime(2026, 1, 2) });
+        db.Posts.Add(new() { AuthorId = user.Id, Title = "DDL 边界二", Content = limit + "📚",
+            CreatedAt = new DateTime(2026, 1, 1) });
+        await db.SaveChangesAsync();
+        var items = (await Build(db).SearchAsync(user.Id, "ddl", null, null, 20, default)).Items;
+        Assert.Equal(limit, items[0].Excerpt);
+        Assert.Equal(limit + "…", items[1].Excerpt);
     }
 }

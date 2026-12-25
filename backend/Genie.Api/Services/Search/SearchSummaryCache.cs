@@ -30,9 +30,11 @@ public sealed class SearchSummaryCache(IMemoryCache cache)
         }
         finally
         {
+            // 先唤醒等待者再移除生成权：成功时摘要已写入缓存，等待者直接复用结果；
+            // 失败或取消时也能立刻拿到 null，不会在移除与唤醒的间隙触发重复生成。
             // 首请求取消或失败时，其他请求仍可返回帖子，下一次搜索可重试。
-            pending.TryRemove(key, out _);
             owner.TrySetResult(result);
+            pending.TryRemove(key, out _);
         }
     }
 }

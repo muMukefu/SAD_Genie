@@ -26,6 +26,7 @@ public sealed class CommunityController(GenieDbContext db) : ControllerBase
             return BadRequest("q 去除首尾空白后须为 1–50 字");
         if (limit is < 1 or > 30) return BadRequest("limit 须为 1–30");
         if (zone is not (null or "QnA" or "Casual")) return BadRequest("zone 须为 QnA 或 Casual");
+        if (courseTag?.Trim().Length > 100) return BadRequest("courseTag 须不超过 100 字");
 
         return Ok(await search.SearchAsync(User.GetUserId(), query, courseTag?.Trim(),
             zone == null ? null : Enum.Parse<PostZone>(zone), limit, ct));
