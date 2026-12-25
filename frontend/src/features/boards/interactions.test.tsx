@@ -129,6 +129,22 @@ describe('学习交流区操作', () => {
       .toEqual(['/posts/p1', '/posts/p2']);
   });
 
+  it('搜索失败可重试，重新提交相同关键词也会更新结果', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    const search = vi.spyOn(boardsApi, 'searchCommunity')
+      .mockRejectedValueOnce(new Error('暂时无法搜索'))
+      .mockResolvedValue({ query: 'DDL', summary: null, summaryPostCount: 0, items: [] });
+    mount(h(BoardListPage), '/boards?search=DDL');
+    expect(await screen.findByText('暂时无法搜索')).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('没有符合条件的帖子');
+    expect(search).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(3));
+  });
+
   it('热门课程可以主动关注，互动消息支持标为已读', async () => {
     vi.spyOn(boardsApi, 'tags').mockResolvedValue([{ id: 'a', name: '网络', code: '101' }]);
     const summary = vi.spyOn(boardsApi, 'community').mockResolvedValue({

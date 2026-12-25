@@ -129,17 +129,17 @@ function PostDetail({ postId }: { postId: string }) {
           {comment.replyToNickname && <p className="small muted">回复 @{comment.replyToNickname}</p>}
           <p className={styles.commentBody}>{comment.content}</p>
           <div className="row">
-            {session && <Button size="sm" disabled={mutation.isPending} aria-expanded={editing}
+            {session && !editing && <Button size="sm" disabled={mutation.isPending}
               onClick={() => {
                 setReplyTo(comment.id);
-                if (!editing) setReply('');
+                setReply('');
                 setCommentError(null);
               }}>回复</Button>}
             {!editing && <CommentActions comment={comment} post={post} onNotice={setNotice} />}
           </div>
           {editing && <form className="stack" onSubmit={event => handleSubmit(event, comment.id)} noValidate>
             <FormField label={`回复 @${nickname}`} htmlFor={inputId} required hint="纯文本，最多 2000 字符">
-              <TextArea id={inputId} value={reply} disabled={mutation.isPending}
+              <TextArea id={inputId} autoFocus value={reply} disabled={mutation.isPending}
                 onChange={event => setReply(event.target.value)} />
             </FormField>
             <InlineError error={commentError} />

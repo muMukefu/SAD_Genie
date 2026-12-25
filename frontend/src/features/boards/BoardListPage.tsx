@@ -103,7 +103,12 @@ export function BoardListPage() {
     <section className={`card stack ${styles.filters}`} aria-label="筛选帖子">
       <form className={styles.searchRow} role="search" onSubmit={event => {
         event.preventDefault();
-        change('search', String(new FormData(event.currentTarget).get('search') ?? '').trim());
+        const submitted = String(new FormData(event.currentTarget).get('search') ?? '').trim();
+        if (submitted && submitted === search) {
+          void client.refetchQueries({ queryKey: ['boardPosts', 'search'], type: 'active' });
+        } else {
+          change('search', submitted);
+        }
       }}>
         <TextInput key={search ?? ''} name="search" type="search" aria-label="搜索学习交流区" defaultValue={search}
           placeholder="搜索标题、正文、课程名或课程号" maxLength={50} />
