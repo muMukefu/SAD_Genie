@@ -74,7 +74,7 @@ export const boardsApi = {
   likePost: (postId: string) => api.post<LikeResponse>(`/posts/${postId}/like`),
   deleteComment: (commentId: string) => api.delete<void>(`/posts/comments/${commentId}`),
   post: (postId: string, signal?: AbortSignal) => api.get<PostDetailResponse>(`/posts/${postId}`, undefined, signal),
-  comment: (postId: string, content: string) =>
-    api.post<CommentResponse>(`/posts/${postId}/comments`, { content }),
+  comment: (postId: string, content: string, parentCommentId?: string) =>
+    api.post<CommentResponse>(`/posts/${postId}/comments`, { content, parentCommentId }),
   removePost: (postId: string) => api.delete<void>(`/posts/${postId}`),
 };

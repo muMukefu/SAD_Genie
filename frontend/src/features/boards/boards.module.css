@@ -41,6 +41,8 @@
 }
 
 .postCard {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -205,4 +207,9 @@
 @media (max-width: 640px) {
   .dropdowns { width: 100%; }
   .filters { padding: 12px; }
+}
+
+.threadReplies {
+  margin-inline-start: clamp(0.75rem, 3vw, 1.5rem);
+  min-width: 0;
 }

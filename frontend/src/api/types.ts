@@ -159,6 +159,10 @@ export interface PostsPageResponse {
 }
 
 export interface CommentResponse {
+  parentCommentId?: string | null;
+  replyToCommentId?: string | null;
+  replyToNickname?: string | null;
+  isDeleted?: boolean;
   authorId: string | null;
   isGenieGuidance?: boolean;
   feedbackSubmitted: boolean;
