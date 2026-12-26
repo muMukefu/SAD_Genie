@@ -14,9 +14,7 @@ export function CommunitySearchResults({ from, ...filters }: {
     queryFn: ({ signal }) => boardsApi.searchCommunity(filters, signal),
     retry: false,
     retryOnMount: false,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    staleTime: 30_000,
   });
   if (result.isPending) return <LoadingState label="正在搜索帖子…" />;
   if (result.isError) return <ErrorState error={result.error} onRetry={() => void result.refetch()} />;

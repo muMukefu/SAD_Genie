@@ -156,6 +156,34 @@ describe('学习交流区操作', () => {
     expect(screen.queryByText('包含将被删除的帖子')).toBeNull();
   });
 
+  it('返回搜索时复用近期结果，缓存过期后刷新其他用户的发帖和删除', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    vi.spyOn(boardsApi, 'post').mockResolvedValue({ post, comments: [] });
+    const oldItem = { postId: post.id, title: post.title, excerpt: post.content, authorNickname: post.authorNickname,
+      boardName: null, courseTags: [], createdAt: post.createdAt, url: '/posts/p1',
+      matchType: 'Exact' as const, similarity: null };
+    const initial = { query: 'DDL', summary: null, summaryPostCount: 0, items: [oldItem] };
+    const search = vi.spyOn(boardsApi, 'searchCommunity').mockResolvedValueOnce(initial)
+      .mockResolvedValue({ ...initial, items: [{ ...oldItem, postId: 'p2', title: '其他用户刚发布的帖子' }] });
+    function SearchAndDetail() {
+      return useMatch('/posts/:postId') ? h(PostDetailPage) : h(BoardListPage);
+    }
+    const client = mount(h(SearchAndDetail), '/boards?search=DDL');
+    fireEvent.click(await screen.findByRole('link', { name: post.title }));
+    fireEvent.click(await screen.findByRole('link', { name: '返回学习交流区' }));
+    expect(await screen.findByRole('link', { name: post.title })).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('link', { name: post.title }));
+    const [cachedSearch] = client.getQueriesData({ queryKey: ['boardPosts', 'search'] });
+    client.setQueryData(cachedSearch[0], initial, { updatedAt: Date.now() - 31_000 });
+    fireEvent.click(await screen.findByRole('link', { name: '返回学习交流区' }));
+    expect(await screen.findByRole('link', { name: '其他用户刚发布的帖子' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: post.title })).toBeNull();
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
   it('搜索失败可重试，重新提交相同关键词也会更新结果', async () => {
     vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
     vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
