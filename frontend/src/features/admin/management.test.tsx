@@ -90,3 +90,23 @@ it.each(['content', 'reports'] as const)('管理员从 %s 删除帖子后清除�
   if (section === 'content') expect(remove).toHaveBeenCalledWith('p1', null, '垃圾信息');
   else expect(decide).toHaveBeenCalledWith('row1', 'remove', '垃圾信息');
 });
+
+it('管理员删除评论后刷新帖子详情、我的评论和互动消息', async () => {
+  const remove = vi.spyOn(moderationApi, 'remove').mockResolvedValue();
+  vi.spyOn(moderationApi, 'page').mockResolvedValue({ page: 1, pageSize: 12, total: 1, items: [
+    { id: 'c1', postId: 'p1', title: '测试帖子', content: '待删除正文', author: '同学', createdAt: '2026-12-24T12:00:00Z' },
+  ] });
+  const client = mount('/admin/content?comments=1', <ContentPage />);
+  const detail = ['post', 'p1'];
+  const comments = ['community', 'comments', 1];
+  const messages = ['community', 'messages', 1];
+  const search = ['boardPosts', 'search', { q: '帖子' }];
+  for (const key of [detail, comments, messages, search]) client.setQueryData(key, {});
+  fireEvent.click(await screen.findByRole('button', { name: '删除评论' }));
+  fireEvent.change(screen.getByLabelText('处理原因'), { target: { value: '垃圾信息' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认删除' }));
+  await screen.findByText('已完成操作，详情可在操作日志中查看。');
+  expect(remove).toHaveBeenCalledWith('p1', 'c1', '垃圾信息');
+  for (const key of [detail, comments, messages]) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(search)?.isInvalidated).toBe(false);
+});

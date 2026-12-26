@@ -13,7 +13,7 @@ import { formatDateTime } from '../../shared/lib/datetime';
 import s from './admin.module.css';
 
 const localTime = (utc: string) => formatDateTime(utc.endsWith('Z') ? utc : utc + 'Z');
-type ModerationDecision = Decision & { removesPost?: boolean };
+type ModerationDecision = Decision & { removal?: { postId: string; comment: boolean } };
 type Confirm = (decision: ModerationDecision) => void;
 
 function Listing<K extends keyof Sections>({ section, tabs, placeholder, empty, render }: {
@@ -44,7 +44,11 @@ function Listing<K extends keyof Sections>({ section, tabs, placeholder, empty, 
     setDialog(null);
     void client.invalidateQueries({ queryKey: ['management'] });
     void client.invalidateQueries({ queryKey: ['reviewQueue'] });
-    if (dialog?.removesPost) void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
+    if (dialog?.removal) {
+      void client.invalidateQueries({ queryKey: ['post', dialog.removal.postId] });
+      void client.invalidateQueries({ queryKey: ['community'] });
+      if (!dialog.removal.comment) void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
+    }
   }
   return <div className="stack-lg">
     <div className="row-between">
@@ -116,7 +120,9 @@ export function MembersPage() {
 }
 
 const reportState = { Pending: '待处理', Removed: '已删除', Withdrawn: '作者已删除', Dismissed: '已驳回' };
-const removalWarning = (comment: boolean) => (comment ? '该评论' : '整篇帖子及全部评论') + '将被永久删除，相关待处理举报将一并关闭。';
+const removalWarning = (comment: boolean) => comment
+  ? '该评论的正文将不再显示，相关待处理举报将一并关闭。'
+  : '整篇帖子及全部评论将被永久删除，相关待处理举报将一并关闭。';
 
 export function ReportsPage() {
   return <Listing section="reports" tabs={['待处理', '已处理']} empty="暂无举报记录" render={(report, closed, confirm) =>
@@ -137,7 +143,7 @@ export function ReportsPage() {
         <Button variant="danger" size="sm" onClick={() => confirm({
           title: '采纳举报并删除内容？', label: '确认删除', danger: true,
           description: removalWarning(!!report.commentId),
-          removesPost: !report.commentId,
+          removal: { postId: report.postId, comment: !!report.commentId },
           submit: reason => moderationApi.decide(report.id, 'remove', reason),
         })}>删除违规{report.commentId ? '评论' : '帖子'}</Button>
       </div>}
@@ -176,7 +182,7 @@ export function ContentPage() {
           <Button size="sm" variant="dangerGhost" onClick={() => confirm({
             title: comment ? '删除评论？' : '删除帖子？', label: '确认删除', danger: true,
             description: '「' + item.title + '」' + removalWarning(comment),
-            removesPost: !comment,
+            removal: { postId: item.postId, comment },
             submit: reason => moderationApi.remove(item.postId, comment ? item.id : null, reason),
           })}>删除{comment ? '评论' : '帖子'}</Button>
         </div>

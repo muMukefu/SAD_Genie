@@ -34,7 +34,7 @@ export function CommunityActivity({ view, page, onPage, unread }: Props) {
   if (query.isPending) return <LoadingState label="正在加载…" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   if (!query.data.total) return <EmptyState title={messages ? '暂无互动消息' : '还没有评论'}
-    description={messages ? '其他同学回复或点赞你的公开帖后，消息会显示在这里。' : '在公开帖下参与讨论后，可以在这里找到你的评论。'} />;
+    description={messages ? '有人回复你或点赞你的公开帖时，消息会显示在这里。' : '在公开帖下参与讨论后，可以在这里找到你的评论。'} />;
 
   return <>
     <div className="row-between">
@@ -46,7 +46,7 @@ export function CommunityActivity({ view, page, onPage, unread }: Props) {
     {query.data.items.map(item => <article className={styles.postCard} key={item.id}>
       <div className="row-between">
         <span className={styles.postMeta}>
-          {messages && <>{item.nickname} {item.content === null ? '赞了你的帖子' : '回复了你的帖子'} · </>}
+          {messages && <>{item.nickname} {item.content === null ? '赞了你的帖子' : '回复了你'} · </>}
           {formatDateTime(item.createdAt)}
         </span>
         {messages && !item.readAt && <Button variant="ghost" size="sm" disabled={read.isPending}
