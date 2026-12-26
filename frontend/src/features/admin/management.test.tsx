@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../../app/App';
+import { ContentPage, ReportsPage } from './ManagementPages';
 import { moderationApi } from '../../api/moderation';
 import { ReportButton } from '../boards/PostActions';
 
@@ -14,6 +15,7 @@ vi.mock('../../app/session/SessionContext', () => ({
 function mount(path: string, element = <AppRoutes />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>{element}</MemoryRouter></QueryClientProvider>);
+  return client;
 }
 
 beforeEach(() => {
@@ -66,4 +68,25 @@ it.each([null, 'c1'])('举报入口提交正确对象及原因，评论 ID 为 %
   fireEvent.click(screen.getByText('提交举报'));
   expect((await screen.findByText('已举报')).hasAttribute('disabled')).toBe(true);
   expect(report).toHaveBeenCalledWith('p1', commentId, '垃圾信息');
+});
+
+it.each(['content', 'reports'] as const)('管理员从 %s 删除帖子后清除搜索缓存', async section => {
+  const remove = vi.spyOn(moderationApi, 'remove').mockResolvedValue();
+  const decide = vi.spyOn(moderationApi, 'decide').mockResolvedValue();
+  const common = { id: 'row1', postId: 'p1', content: '帖子正文', author: '同学' };
+  const publication = { ...common, title: '待删除帖子', createdAt: '2026-12-24T12:00:00Z' };
+  const report = { ...common, postTitle: '待删除帖子', createdUtc: publication.createdAt,
+    reason: '垃圾信息', reporter: '举报人', state: 'Pending' as const };
+  vi.spyOn(moderationApi, 'page').mockResolvedValue({
+    page: 1, pageSize: 12, total: 1, items: [section === 'content' ? publication : report],
+  });
+  const client = mount('/admin/' + section, section === 'content' ? <ContentPage /> : <ReportsPage />);
+  const searchKey = ['boardPosts', 'search', { q: '帖子' }];
+  client.setQueryData(searchKey, { items: [{ postId: 'p1' }], summary: '旧摘要' });
+  fireEvent.click(await screen.findByRole('button', { name: /删除(违规)?帖子/ }));
+  fireEvent.change(screen.getByLabelText('处理原因'), { target: { value: '垃圾信息' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认删除' }));
+  await waitFor(() => expect(client.getQueryData(searchKey)).toBeUndefined());
+  if (section === 'content') expect(remove).toHaveBeenCalledWith('p1', null, '垃圾信息');
+  else expect(decide).toHaveBeenCalledWith('row1', 'remove', '垃圾信息');
 });

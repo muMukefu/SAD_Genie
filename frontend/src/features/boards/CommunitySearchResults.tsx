@@ -13,6 +13,8 @@ export function CommunitySearchResults({ from, ...filters }: {
     queryKey: ['boardPosts', 'search', filters],
     queryFn: ({ signal }) => boardsApi.searchCommunity(filters, signal),
     retry: false,
+    retryOnMount: false,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });

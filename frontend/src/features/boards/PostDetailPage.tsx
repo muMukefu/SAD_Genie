@@ -2,6 +2,7 @@ import { useSession } from '../../app/session/SessionContext';
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import type { CommentResponse } from '../../api/types';
 import { boardsApi } from '../../api/boards';
 import { Badge, ZoneBadge } from '../../shared/components/Badges';
 import { Button } from '../../shared/components/Button';
@@ -17,11 +18,18 @@ import styles from './boards.module.css';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams();
+  return <PostDetail key={postId} postId={postId} />;
+}
+
+function PostDetail({ postId }: { postId: string }) {
   const { session } = useSession();
   const from = useLocation().state?.from;
   const postCard = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const [content, setContent] = useState('');
+  const [replyTo, setReplyTo] = useState<string>();
+  const [reply, setReply] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
   const [commentError, setCommentError] = useState<unknown>(null);
 
@@ -32,9 +40,19 @@ export function PostDetailPage() {
   });
 
   const mutation = useMutation({
-    mutationFn: (text: string) => boardsApi.comment(postId, text),
-    onSuccess: async () => {
-      setContent('');
+    mutationFn: ({ text, target }: { text: string; target?: string }) =>
+      boardsApi.comment(postId, text, target),
+    onSuccess: async (comment, { target }) => {
+      if (target) {
+        if (comment.parentCommentId) {
+          const rootId = comment.parentCommentId;
+          setExpanded(previous => ({ ...previous, [rootId]: true }));
+        }
+        setReplyTo(undefined);
+        setReply('');
+      } else {
+        setContent('');
+      }
       setCommentError(null);
       if (query.data) {
         await Promise.all([
@@ -68,13 +86,23 @@ export function PostDetailPage() {
   const { post } = query.data;
   const comments = query.data.comments.filter(c =>
     !c.isAIAnswer && !c.isGenieGuidance && c.authorType !== 'Ai' && c.authorType !== 'Guidance');
+  const activeReply = comments.some(comment => comment.id === replyTo && !comment.isDeleted);
+  const visibleIds = new Set(comments.map(comment => comment.id));
+  const threads = new Map<string, CommentResponse[]>();
+  const roots = comments.filter(comment => {
+    if (!comment.parentCommentId || !visibleIds.has(comment.parentCommentId)) return true;
+    const replies = threads.get(comment.parentCommentId) ?? [];
+    replies.push(comment);
+    threads.set(comment.parentCommentId, replies);
+    return false;
+  });
   const backTo = typeof from === 'string' && /^\/(boards|me\/favorites)(\?|$)/.test(from)
     ? from : post.boardId ? `/boards/${post.boardId}?zone=${post.zone}` : '/boards';
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>, target?: string) {
     event.preventDefault();
     if (mutation.isPending) return;
-    const trimmed = content.trim();
+    const trimmed = (target ? reply : content).trim();
     if (!trimmed) {
       setCommentError(new Error('请先填写评论内容'));
       return;
@@ -84,7 +112,46 @@ export function PostDetailPage() {
       return;
     }
     setCommentError(null);
-    mutation.mutate(trimmed);
+    mutation.mutate({ text: trimmed, target });
+  }
+
+  function renderComment(comment: CommentResponse) {
+    const nickname = comment.authorNickname ?? (comment.authorType === 'System' ? '系统' : '同学');
+    const editing = replyTo === comment.id && !comment.isDeleted;
+    const inputId = `reply-${comment.id}`;
+    return (
+      <article key={comment.id} className={styles.comment}>
+        {comment.isDeleted ? <p className="muted">该评论已删除</p> : <>
+          <div className={styles.commentMeta}>
+            <span className="strong">{nickname}</span>
+            <span>{formatDateTime(comment.createdAt)}</span>
+          </div>
+          {comment.replyToNickname && <p className="small muted">回复 @{comment.replyToNickname}</p>}
+          <p className={styles.commentBody}>{comment.content}</p>
+          <div className="row">
+            {session && !editing && <Button size="sm" disabled={mutation.isPending}
+              onClick={() => {
+                setReplyTo(comment.id);
+                setReply('');
+                setCommentError(null);
+              }}>回复</Button>}
+            {!editing && <CommentActions comment={comment} post={post} onNotice={setNotice} />}
+          </div>
+          {editing && <form className="stack" onSubmit={event => handleSubmit(event, comment.id)} noValidate>
+            <FormField label={`回复 @${nickname}`} htmlFor={inputId} required hint="纯文本，最多 2000 字符">
+              <TextArea id={inputId} autoFocus value={reply} disabled={mutation.isPending}
+                onChange={event => setReply(event.target.value)} />
+            </FormField>
+            <InlineError error={commentError} />
+            <div className="row">
+              <Button type="submit" loading={mutation.isPending}>发送回复</Button>
+              <Button type="button" variant="secondary" disabled={mutation.isPending}
+                onClick={() => { setReplyTo(undefined); setReply(''); setCommentError(null); }}>取消回复</Button>
+            </div>
+          </form>}
+        </>}
+      </article>
+    );
   }
 
   return (
@@ -121,32 +188,36 @@ export function PostDetailPage() {
         {comments.length === 0 ? (
           <EmptyState title="还没有评论" description="成为第一个回复的同学。" />
         ) : (
-          comments.map((comment) => (
-            <article key={comment.id} className={styles.comment}>
-              <div className={styles.commentMeta}>
-                <span className="strong">{comment.authorNickname ?? (comment.authorType === 'System' ? '系统' : '同学')}</span>
-                <span>{formatDateTime(comment.createdAt)}</span>
-              </div>
-              <p className={styles.commentBody}>{comment.content}</p>
-              <CommentActions comment={comment} post={post} onNotice={setNotice} />
-            </article>
-          ))
+          roots.map(root => {
+            const replies = threads.get(root.id) ?? [];
+            const showAll = expanded[root.id];
+            return <div key={root.id} className="stack">
+              {renderComment(root)}
+              {replies.length > 0 && <div className={`stack ${styles.threadReplies}`}>
+                {(showAll ? replies : replies.slice(0, 3)).map(renderComment)}
+                {!showAll && replies.length > 3 &&
+                  <Button size="sm" onClick={() => setExpanded(previous => ({ ...previous, [root.id]: true }))}>
+                    展开更多（{replies.length - 3}）
+                  </Button>}
+              </div>}
+            </div>;
+          })
         )}
       </section>
 
-      <form className="card stack" onSubmit={handleSubmit} noValidate>
+      <form className="card stack" onSubmit={event => handleSubmit(event)} noValidate>
         <FormField label="添加评论" htmlFor="post-comment" required hint="纯文本，最多 2000 字符">
           <TextArea
             id="post-comment"
-            maxLength={2000}
+            disabled={mutation.isPending || activeReply}
             value={content}
             onChange={(event) => setContent(event.target.value)}
             placeholder="分享你的思路或补充信息"
           />
         </FormField>
-        <InlineError error={commentError} />
+        <InlineError error={activeReply ? null : commentError} />
         <div className="row">
-          <Button type="submit" loading={mutation.isPending} disabled={!content.trim()}>
+          <Button type="submit" loading={mutation.isPending} disabled={activeReply}>
             {mutation.isPending ? '提交中…' : '发表评论'}
           </Button>
         </div>

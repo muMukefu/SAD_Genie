@@ -13,7 +13,8 @@ import { formatDateTime } from '../../shared/lib/datetime';
 import s from './admin.module.css';
 
 const localTime = (utc: string) => formatDateTime(utc.endsWith('Z') ? utc : utc + 'Z');
-type Confirm = (decision: Decision) => void;
+type ModerationDecision = Decision & { removesPost?: boolean };
+type Confirm = (decision: ModerationDecision) => void;
 
 function Listing<K extends keyof Sections>({ section, tabs, placeholder, empty, render }: {
   section: K; tabs?: [string, string]; placeholder?: string; empty: string;
@@ -25,7 +26,7 @@ function Listing<K extends keyof Sections>({ section, tabs, placeholder, empty, 
   const alternate = !!tabs && params.get(flag) === '1';
   const page = Number(params.get('page')) || 1;
   const search = placeholder ? params.get('q') ?? '' : '';
-  const [dialog, setDialog] = useState<Decision | null>(null);
+  const [dialog, setDialog] = useState<ModerationDecision | null>(null);
   const [notice, setNotice] = useState('');
   const query = useQuery({
     queryKey: ['management', section, page, search, alternate],
@@ -43,6 +44,7 @@ function Listing<K extends keyof Sections>({ section, tabs, placeholder, empty, 
     setDialog(null);
     void client.invalidateQueries({ queryKey: ['management'] });
     void client.invalidateQueries({ queryKey: ['reviewQueue'] });
+    if (dialog?.removesPost) void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
   }
   return <div className="stack-lg">
     <div className="row-between">
@@ -135,6 +137,7 @@ export function ReportsPage() {
         <Button variant="danger" size="sm" onClick={() => confirm({
           title: '采纳举报并删除内容？', label: '确认删除', danger: true,
           description: removalWarning(!!report.commentId),
+          removesPost: !report.commentId,
           submit: reason => moderationApi.decide(report.id, 'remove', reason),
         })}>删除违规{report.commentId ? '评论' : '帖子'}</Button>
       </div>}
@@ -173,6 +176,7 @@ export function ContentPage() {
           <Button size="sm" variant="dangerGhost" onClick={() => confirm({
             title: comment ? '删除评论？' : '删除帖子？', label: '确认删除', danger: true,
             description: '「' + item.title + '」' + removalWarning(comment),
+            removesPost: !comment,
             submit: reason => moderationApi.remove(item.postId, comment ? item.id : null, reason),
           })}>删除{comment ? '评论' : '帖子'}</Button>
         </div>

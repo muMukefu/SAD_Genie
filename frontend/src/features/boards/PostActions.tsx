@@ -45,6 +45,9 @@ export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse
         );
         await animation.finished.catch(() => undefined);
       }
+      // Discard cached results and summaries before returning to search.
+      // Inactive searches run again only when revisited.
+      void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
       navigate(backTo, { replace: true, state: { notice: '帖子已删除' } });
       client.removeQueries({ queryKey: ['post', post.id], exact: true });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
@@ -77,8 +80,9 @@ export function CommentActions({ comment, post, onNotice }: { comment: CommentRe
       onNotice('评论已删除');
       client.setQueryData<PostDetailResponse>(['post', post.id], (data) => data && ({
         ...data,
-        post: { ...data.post, replyCount: Math.max(0, data.post.replyCount - 1) },
-        comments: data.comments.filter((item) => item.id !== comment.id),
+        comments: data.comments.map(item => item.id === comment.id
+          ? { ...item, isDeleted: true, content: '该评论已删除' }
+          : item),
       }));
       void client.invalidateQueries({ queryKey: ['post', post.id] });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });
@@ -88,7 +92,7 @@ export function CommentActions({ comment, post, onNotice }: { comment: CommentRe
     onError: () => setOpen(false),
     onSettled: () => { busy.current = false; },
   });
-  if (!session || !comment.authorId || comment.isAIAnswer || comment.isGenieGuidance) return null;
+  if (!session || comment.isDeleted || !comment.authorId || comment.isAIAnswer || comment.isGenieGuidance) return null;
   if (comment.authorId !== session.userId) return <ReportButton postId={post.id} commentId={comment.id} />;
   return <div className="stack">
     <div className="row">

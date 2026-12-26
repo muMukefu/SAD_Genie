@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement as h, createRef } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
 import { api, authApi, SESSION_STORAGE_KEY } from '../../api/client';
@@ -127,6 +127,49 @@ describe('学习交流区操作', () => {
     expect(screen.queryByText(/AI 总结/)).toBeNull();
     expect(screen.getAllByRole('article').map(a => a.querySelector('a')?.getAttribute('href')))
       .toEqual(['/posts/p1', '/posts/p2']);
+  });
+
+  it('从搜索结果删除帖子并返回后，不再显示旧链接或旧摘要', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    const publicPost = { ...post, boardId: null };
+    const search = vi.spyOn(boardsApi, 'searchCommunity').mockResolvedValueOnce({
+      query: 'DDL', summary: '包含将被删除的帖子', summaryPostCount: 2, items: [{
+        postId: post.id, title: post.title, excerpt: post.content, authorNickname: post.authorNickname,
+        boardName: null, courseTags: [], createdAt: post.createdAt, url: '/posts/p1',
+        matchType: 'Exact', similarity: null,
+      }],
+    }).mockResolvedValue({ query: 'DDL', summary: null, summaryPostCount: 0, items: [] });
+    vi.spyOn(boardsApi, 'post').mockResolvedValue({ post: publicPost, comments: [] });
+    const remove = vi.spyOn(boardsApi, 'removePost').mockResolvedValue(undefined);
+    function SearchAndDetail() {
+      return useMatch('/posts/:postId') ? h(PostDetailPage) : h(BoardListPage);
+    }
+    mount(h(SearchAndDetail), '/boards?search=DDL');
+    fireEvent.click(await screen.findByRole('link', { name: post.title }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除帖子' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '删除帖子' }));
+    await screen.findByText('没有符合条件的帖子');
+    expect(remove).toHaveBeenCalledWith(post.id);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: post.title })).toBeNull();
+    expect(screen.queryByText('包含将被删除的帖子')).toBeNull();
+  });
+
+  it('搜索失败可重试，重新提交相同关键词也会更新结果', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    const search = vi.spyOn(boardsApi, 'searchCommunity')
+      .mockRejectedValueOnce(new Error('暂时无法搜索'))
+      .mockResolvedValue({ query: 'DDL', summary: null, summaryPostCount: 0, items: [] });
+    mount(h(BoardListPage), '/boards?search=DDL');
+    expect(await screen.findByText('暂时无法搜索')).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('没有符合条件的帖子');
+    expect(search).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(3));
   });
 
   it('热门课程可以主动关注，互动消息支持标为已读', async () => {
@@ -318,8 +361,49 @@ describe('学习交流区操作', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除评论' }));
     fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child')!);
     await waitFor(() => expect(remove).toHaveBeenCalledWith('c1'));
-    await waitFor(() => expect(client.getQueryData<{ comments: unknown[] }>(['post', 'p1'])?.comments).toEqual([]));
-    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.replyCount).toBe(1);
+    await waitFor(() => expect(client.getQueryData<{ comments: unknown[] }>(['post', 'p1'])?.comments).toEqual([{ ...comment, isDeleted: true, content: '该评论已删除' }]));
+    expect(client.getQueryData<{ post: PostResponse }>(['post', 'p1'])?.post.replyCount).toBe(post.replyCount);
+  });
+  it('展开楼中楼、回复子评论，并在删除根评论后保留回复', async () => {
+    const replies = Array.from({ length: 4 }, (_, index) => ({
+      ...comment, id: `r${index}`, parentCommentId: 'c1',
+      authorNickname: '小林', authorId: 'u2', content: `子评论 ${index}`,
+    }));
+    let comments = [comment, ...replies];
+    vi.spyOn(boardsApi, 'post').mockImplementation(async () => ({ post, comments }));
+    const send = vi.spyOn(boardsApi, 'comment').mockImplementation(async () => {
+      const added = { ...comment, id: 'new', parentCommentId: 'c1', replyToCommentId: 'r3',
+        replyToNickname: '小林', content: '补充说明' };
+      comments = [...comments, added];
+      return added;
+    });
+    vi.spyOn(boardsApi, 'deleteComment').mockImplementation(async () => {
+      comments = [{ ...comment, isDeleted: true }, ...comments.slice(1)];
+    });
+    mount(h(PostDetailPage), '/posts/p1');
+    expect(screen.queryByText('子评论 3')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /展开更多/ }));
+    const child = screen.getByText('子评论 3').closest('article')!;
+    fireEvent.click(within(child).getByRole('button', { name: '回复' }));
+    fireEvent.click(screen.getByRole('button', { name: '发送回复' }));
+    expect(screen.getByText('请先填写评论内容')).toBeTruthy();
+    const input = screen.getByLabelText(/回复 @小林/);
+    fireEvent.change(input, { target: { value: '字'.repeat(2001) } });
+    fireEvent.click(screen.getByRole('button', { name: '发送回复' }));
+    expect(screen.getByText('评论最多 2000 个字符')).toBeTruthy();
+    fireEvent.change(input, { target: { value: '补充说明' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送回复' }));
+    const added = (await screen.findByText('补充说明', { selector: 'p' })).closest('article')!;
+    expect(send).toHaveBeenCalledWith('p1', '补充说明', 'r3');
+    expect(added.parentElement).toBe(child.parentElement);
+    expect(within(added).getByText('回复 @小林')).toBeTruthy();
+
+    fireEvent.click(within(screen.getByText('回复', { selector: 'p' }).closest('article')!)
+      .getByRole('button', { name: '删除评论' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '删除评论' }));
+    expect(await screen.findByText('该评论已删除')).toBeTruthy();
+    expect(screen.getByText('补充说明')).toBeTruthy();
+    expect(screen.getByText('6 条回复')).toBeTruthy();
   });
   it('帖子详情仅显示同学的回复和账号昵称，隐藏历史 AI 回答和引导', async () => {
     vi.spyOn(boardsApi, 'post').mockResolvedValue({
