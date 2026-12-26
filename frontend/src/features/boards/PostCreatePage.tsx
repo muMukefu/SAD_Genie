@@ -40,6 +40,7 @@ export function PostCreatePage() {
       }),
     onSuccess: async (post) => {
       void queryClient.invalidateQueries({ queryKey: ['community'] });
+      void queryClient.resetQueries({ queryKey: ['boardPosts', 'search'] });
       await queryClient.invalidateQueries({ queryKey: ['boardPosts', null] });
       navigate(`/posts/${post.id}`, { replace: true, state: { from: backTo } });
     },

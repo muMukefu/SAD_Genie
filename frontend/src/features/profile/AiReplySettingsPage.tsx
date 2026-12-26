@@ -32,6 +32,7 @@ export function AiReplySettingsPage() {
     setBusy(true); setFailure(''); setMessage('');
     try {
       await aiPreferenceApi.save({ AiProvider: provider });
+      if (provider !== data.AiProvider) void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
       await client.invalidateQueries({ queryKey: key });
       setMessage('AI 模型设置已保存');
     } catch (error) { setFailure(errorMessage(error) ?? '请求失败'); } finally { setBusy(false); }
@@ -43,6 +44,7 @@ export function AiReplySettingsPage() {
     try {
       await aiPreferenceApi.saveCredential({ BaseUrl: baseUrl.trim(), Model: model.trim(), ApiKey: apiKey.trim() });
       setApiKey('');
+      if (data?.AiProvider === 'Custom') void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
       await client.invalidateQueries({ queryKey: key });
       setMessage('凭据已验证并保存');
     } catch (error) { setFailure(errorMessage(error) ?? '请求失败'); } finally { setBusy(false); }
@@ -52,6 +54,7 @@ export function AiReplySettingsPage() {
     setBusy(true); setFailure(''); setMessage('');
     try {
       await aiPreferenceApi.clearCredential();
+      if (data?.AiProvider === 'Custom') void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
       setProvider('School'); setApiKey('');
       await aiPreferenceApi.save({ AiProvider: 'School' });
       await client.invalidateQueries({ queryKey: key });
