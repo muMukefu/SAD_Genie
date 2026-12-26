@@ -256,14 +256,15 @@ public class BoardService : IBoardService
             ?? throw new KeyNotFoundException("帖子不存在");
         if (post.Board != null) await EnsureEnrolledAsync(userId, post.Board.CourseOfferingId, cancellationToken);
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         var parent = request.ParentCommentId is Guid parentId
-            ? await _db.Comments.AsNoTracking()
-                .Where(item => item.Id == parentId)
-                .Select(item => new { item.Id, item.PostId, item.ParentId })
+            ? await _db.ActiveComments.AsNoTracking()
+                .Where(item => item.Id == parentId && item.PostId == postId)
+                .Select(item => new { item.Id, item.ParentId, item.AuthorId, item.Author!.Nickname })
                 .SingleOrDefaultAsync(cancellationToken)
             : null;
-        if (request.ParentCommentId is not null && (parent is null || parent.PostId != postId))
-            throw new global::Genie.Api.Common.DomainException("父评论不存在或不属于当前帖子");
+        if (request.ParentCommentId is not null && parent is null)
+            throw new global::Genie.Api.Common.DomainException("回复目标不存在、不可见或不属于当前帖子");
         // 楼中楼只保留两层：回复一条回复时仍挂到根评论下，并记录具体回复对象。
         var rootId = parent is null ? (Guid?)null : parent.ParentId ?? parent.Id;
         var replyToId = parent?.Id;
@@ -277,7 +278,6 @@ public class BoardService : IBoardService
             Content = request.Content.Trim()
         };
         var completedPlan = Guid.NewGuid();
-        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         var updated = await _db.Posts.Where(item => item.Id == postId)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(item => item.ReplyCount, item => item.ReplyCount + 1)
@@ -290,8 +290,16 @@ public class BoardService : IBoardService
         if (updated == 0)
             throw new KeyNotFoundException("帖子不存在");
         _db.Comments.Add(comment);
-        if (post.BoardId == null && post.AuthorId != userId)
-            _db.ForumActivities.Add(new ForumActivity { ActorId = userId, PostId = postId, Comment = comment });
+        if (post.BoardId == null)
+        {
+            void Notify(Guid recipientId) => _db.ForumActivities.Add(new ForumActivity
+            {
+                ActorId = userId, RecipientId = recipientId, PostId = postId, Comment = comment
+            });
+            if (post.AuthorId != userId) Notify(post.AuthorId);
+            if (parent?.AuthorId is Guid target && target != userId && target != post.AuthorId)
+                Notify(target);
+        }
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -304,10 +312,7 @@ public class BoardService : IBoardService
                 .SingleAsync(cancellationToken)),
             false, null, ReviewStatus.None, comment.Content, comment.CreatedAt, AuthorId: userId,
             ParentCommentId: rootId, ReplyToCommentId: replyToId,
-            ReplyToNickname: replyToId is Guid replyTo
-                ? await _db.Comments.AsNoTracking().Where(item => item.Id == replyTo)
-                    .Select(item => item.Author!.Nickname).SingleOrDefaultAsync(cancellationToken)
-                : null);
+            ReplyToNickname: parent?.Nickname);
     }
 
     public async Task<bool> DeletePostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
@@ -388,7 +393,7 @@ public class BoardService : IBoardService
         {
             _db.PostLikes.Add(new PostLike { UserId = userId, PostId = postId });
             if (post.BoardId == null && post.AuthorId != userId)
-                _db.ForumActivities.Add(new ForumActivity { ActorId = userId, PostId = postId });
+                _db.ForumActivities.Add(new ForumActivity { ActorId = userId, RecipientId = post.AuthorId, PostId = postId });
             liked = true;
         }
         try
@@ -425,10 +430,7 @@ public class BoardService : IBoardService
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         await ModerationService.CloseReportsAsync(_db, comment.PostId, commentId, userId, ReportState.Withdrawn, "作者删除评论", cancellationToken);
-        // 软删：保留记录以承载子回复，接口对父评论返回 isDeleted 占位。
-        comment.IsDeleted = true;
-        await _db.ForumActivities.Where(activity => activity.CommentId == commentId)
-            .ExecuteDeleteAsync(cancellationToken);
+        await ModerationService.SoftDeleteCommentAsync(_db, comment, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return DeleteCommentResult.Deleted;

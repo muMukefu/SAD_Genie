@@ -38,7 +38,7 @@ public sealed class ManagementController(GenieDbContext db, ModerationService mo
         var today = DateTime.Now.Date;
         var start = today.AddDays(-6);
         var posts = db.Posts.Where(p => p.BoardId == null);
-        var comments = db.Comments.Where(c => c.Post.BoardId == null && c.AuthorId != null && !c.IsHidden);
+        var comments = db.ActiveComments.Where(c => c.Post.BoardId == null);
         var dailyPosts = await posts.Where(p => p.CreatedAt >= start).GroupBy(p => p.CreatedAt.Date)
             .Select(g => new { Date = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Date, x => x.Count, ct);
         var dailyComments = await comments.Where(c => c.CreatedAt >= start).GroupBy(c => c.CreatedAt.Date)
@@ -91,7 +91,7 @@ public sealed class ManagementController(GenieDbContext db, ModerationService mo
         var q = search?.Trim() ?? "";
         if (comments)
         {
-            var rows = db.Comments.Where(c => c.Post.BoardId == null && !c.IsAIAnswer && !c.IsGenieGuidance && c.AuthorId != null &&
+            var rows = db.ActiveComments.Where(c => c.Post.BoardId == null &&
                 (c.Content.Contains(q) || c.Post.Title.Contains(q) || c.Author!.Nickname.Contains(q)));
             return await PageAsync(rows.OrderByDescending(c => c.CreatedAt).ThenBy(c => c.Id)
                 .Select(c => new { c.Id, c.PostId, c.Post.Title, c.Content, c.CreatedAt, author = c.Author!.Nickname }), page, ct);

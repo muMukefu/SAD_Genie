@@ -38,8 +38,8 @@ public sealed class ModerationService(GenieDbContext db)
         var content = post.Content;
         if (commentId.HasValue)
         {
-            var comment = await db.Comments.AsNoTracking().SingleOrDefaultAsync(c => c.Id == commentId &&
-                c.PostId == postId && !c.IsHidden && !c.IsAIAnswer && !c.IsGenieGuidance && c.AuthorId != null, ct)
+            var comment = await db.ActiveComments.AsNoTracking().SingleOrDefaultAsync(c =>
+                c.Id == commentId && c.PostId == postId, ct)
                 ?? throw new DomainException("评论不存在或不能举报", 404);
             author = comment.AuthorId!.Value;
             content = comment.Content;
@@ -87,13 +87,10 @@ public sealed class ModerationService(GenieDbContext db)
             ?? throw new DomainException("帖子已删除", 404);
         if (commentId.HasValue)
         {
-            var comment = await db.Comments.SingleOrDefaultAsync(c => c.Id == commentId && c.PostId == postId &&
-                !c.IsAIAnswer && !c.IsGenieGuidance && c.AuthorId != null, ct)
+            var comment = await db.ActiveComments.SingleOrDefaultAsync(c =>
+                c.Id == commentId && c.PostId == postId, ct)
                 ?? throw new DomainException("评论不存在或应通过 AI 复核处理", 404);
-            db.Comments.Remove(comment);
-            post.ReplyCount = Math.Max(0, post.ReplyCount - 1);
-            post.HasHumanReply = await db.Comments.AnyAsync(c => c.PostId == postId && c.Id != comment.Id &&
-                c.AuthorId != null && !c.IsHidden && !c.IsAIAnswer && !c.IsGenieGuidance, ct);
+            await SoftDeleteCommentAsync(db, comment, ct);
             Log(db, actor, "删除评论", comment.Id, post.Title, note);
         }
         else
@@ -102,6 +99,13 @@ public sealed class ModerationService(GenieDbContext db)
             Log(db, actor, "删除帖子", post.Id, post.Title, note);
         }
         await CloseReportsAsync(db, postId, commentId, actor, ReportState.Removed, note, ct);
+    }
+
+    // 在调用方的事务内执行。删除占位仍计入楼层数，子回复和举报证据不受影响。
+    internal static async Task SoftDeleteCommentAsync(GenieDbContext db, Comment comment, CancellationToken ct)
+    {
+        comment.IsDeleted = true;
+        await db.ForumActivities.Where(a => a.CommentId == comment.Id).ExecuteDeleteAsync(ct);
     }
 
     public static async Task CloseReportsAsync(GenieDbContext db, Guid postId, Guid? commentId, Guid actor,

@@ -35,6 +35,9 @@ public class GenieDbContext : DbContext
         !c.IsHidden && !c.IsAIAnswer && !c.IsGenieGuidance && c.NegativeCount < 2
         && c.AuthorType != AuthorType.Ai && c.AuthorType != AuthorType.Guidance);
 
+    // 楼层列表保留删除占位，正文查询和互动只能使用有效评论。
+    internal IQueryable<Comment> ActiveComments => VisibleReplies.Where(c => !c.IsDeleted && c.AuthorId != null);
+
     public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
     public DbSet<GenieAgentRun> GenieAgentRuns => Set<GenieAgentRun>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();
@@ -189,6 +192,7 @@ public class GenieDbContext : DbContext
         modelBuilder.Entity<ForumActivity>(entity =>
         {
             entity.HasIndex(a => new { a.PostId, a.ReadAt, a.CreatedAt });
+            entity.HasIndex(a => new { a.RecipientId, a.CreatedAt, a.Id });
             entity.HasOne(a => a.Comment).WithMany().HasForeignKey(a => a.CommentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<PostCourseTag>(entity =>

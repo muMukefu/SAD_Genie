@@ -428,6 +428,9 @@ namespace Genie.Api.PostgresMigrations
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<Guid?>("RecipientId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ActorId");
@@ -435,6 +438,8 @@ namespace Genie.Api.PostgresMigrations
                     b.HasIndex("CommentId");
 
                     b.HasIndex("PostId", "ReadAt", "CreatedAt");
+
+                    b.HasIndex("RecipientId", "CreatedAt", "Id");
 
                     b.ToTable("ForumActivities");
                 });

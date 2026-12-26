@@ -21,7 +21,9 @@ public sealed class ForumActivity
     public User Actor { get; set; } = null!;
     public Guid PostId { get; set; }
     public Post Post { get; set; } = null!;
-    // A null comment denotes a like. The recipient is always the post author.
+    // 旧消息没有收件人，仍归帖子作者。每个收件人独立维护已读时间。
+    public Guid? RecipientId { get; set; }
+    // CommentId 为空表示点赞。
     public Guid? CommentId { get; set; }
     public Comment? Comment { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
