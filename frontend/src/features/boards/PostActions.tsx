@@ -45,6 +45,9 @@ export function PostDeleteButton({ post, backTo, cardRef }: { post: PostResponse
         );
         await animation.finished.catch(() => undefined);
       }
+      // Discard cached results and summaries before returning to search.
+      // Inactive searches run again only when revisited.
+      void client.resetQueries({ queryKey: ['boardPosts', 'search'] });
       navigate(backTo, { replace: true, state: { notice: '帖子已删除' } });
       client.removeQueries({ queryKey: ['post', post.id], exact: true });
       void client.invalidateQueries({ queryKey: ['boardPosts', post.boardId] });

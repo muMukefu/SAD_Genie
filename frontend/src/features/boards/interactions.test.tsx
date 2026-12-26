@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement as h, createRef } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { boardsApi } from '../../api/boards';
 import { api, authApi, SESSION_STORAGE_KEY } from '../../api/client';
@@ -127,6 +127,33 @@ describe('学习交流区操作', () => {
     expect(screen.queryByText(/AI 总结/)).toBeNull();
     expect(screen.getAllByRole('article').map(a => a.querySelector('a')?.getAttribute('href')))
       .toEqual(['/posts/p1', '/posts/p2']);
+  });
+
+  it('从搜索结果删除帖子并返回后，不再显示旧链接或旧摘要', async () => {
+    vi.spyOn(boardsApi, 'community').mockResolvedValue({ followed: [], hot: [], unread: 0 });
+    vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);
+    const publicPost = { ...post, boardId: null };
+    const search = vi.spyOn(boardsApi, 'searchCommunity').mockResolvedValueOnce({
+      query: 'DDL', summary: '包含将被删除的帖子', summaryPostCount: 2, items: [{
+        postId: post.id, title: post.title, excerpt: post.content, authorNickname: post.authorNickname,
+        boardName: null, courseTags: [], createdAt: post.createdAt, url: '/posts/p1',
+        matchType: 'Exact', similarity: null,
+      }],
+    }).mockResolvedValue({ query: 'DDL', summary: null, summaryPostCount: 0, items: [] });
+    vi.spyOn(boardsApi, 'post').mockResolvedValue({ post: publicPost, comments: [] });
+    const remove = vi.spyOn(boardsApi, 'removePost').mockResolvedValue(undefined);
+    function SearchAndDetail() {
+      return useMatch('/posts/:postId') ? h(PostDetailPage) : h(BoardListPage);
+    }
+    mount(h(SearchAndDetail), '/boards?search=DDL');
+    fireEvent.click(await screen.findByRole('link', { name: post.title }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除帖子' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '删除帖子' }));
+    await screen.findByText('没有符合条件的帖子');
+    expect(remove).toHaveBeenCalledWith(post.id);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: post.title })).toBeNull();
+    expect(screen.queryByText('包含将被删除的帖子')).toBeNull();
   });
 
   it('搜索失败可重试，重新提交相同关键词也会更新结果', async () => {
