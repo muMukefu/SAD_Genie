@@ -419,6 +419,9 @@ namespace Genie.Api.Migrations
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("RecipientId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ActorId");
@@ -426,6 +429,8 @@ namespace Genie.Api.Migrations
                     b.HasIndex("CommentId");
 
                     b.HasIndex("PostId", "ReadAt", "CreatedAt");
+
+                    b.HasIndex("RecipientId", "CreatedAt", "Id");
 
                     b.ToTable("ForumActivities");
                 });

@@ -109,8 +109,9 @@ public class ModerationTests
         await mod.DecideAsync(admin.Id, report.Id, true, "违规评论", default);
         Assert.Equal(ReportState.Removed, report.State);
         Assert.Equal("原评论", report.Content);
-        Assert.Equal(0, (await db.Posts.SingleAsync()).ReplyCount);
-        Assert.Empty(db.Comments);
+        Assert.Equal(1, (await db.Posts.SingleAsync()).ReplyCount);
+        Assert.True((await db.Comments.SingleAsync()).IsDeleted);
+        Assert.Empty(db.ForumActivities);
         await Assert.ThrowsAsync<DomainException>(() => mod.DecideAsync(admin.Id, report.Id, false, "再次处理", default));
         await mod.DeleteAsync(admin.Id, post.Id, null, "违规内容", default);
         Assert.Empty(db.Posts);

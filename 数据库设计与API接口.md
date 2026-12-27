@@ -291,7 +291,7 @@ erDiagram
 |---|---|---|
 | CourseFollows | UserId 和 CourseOfferingId 两个 Guid 外键联合主键，CreatedAt 为 UTC 时间 | 主动关注，与 Enrollment 无依赖 |
 | PostHighlights | PostId 为 Guid 主外键，IsPinned、IsFeatured 为布尔值 | 缺行表示两个标记均关闭，删帖级联清除 |
-| ForumActivities | Id 为 Guid 主键，ActorId、PostId 为必填外键，CommentId 可空，CreatedAt 与可空 ReadAt 使用 UTC | 空评论表示点赞，帖子作者收件。删帖或删除关联评论时级联清除，取消点赞同步删除。按 PostId、ReadAt、CreatedAt 建联合索引 |
+| ForumActivities | Id 为 Guid 主键，ActorId、PostId 为必填外键，CommentId、RecipientId 可空，CreatedAt 与可空 ReadAt 使用 UTC | CommentId 为空表示点赞。旧记录的 RecipientId 为空时归帖主。公开帖回复分别通知帖主和直接被回复者，去重并排除操作者，每人独立已读。删评清除该评论的所有消息，保留子回复消息。索引为 (PostId, ReadAt, CreatedAt) 和 (RecipientId, CreatedAt, Id) |
 
 #### PostLike（帖子点赞）
 | 字段 | 类型 | 说明 |
@@ -305,6 +305,8 @@ erDiagram
 | Id | Guid | 主键 |
 | PostId | Guid | 外键 |
 | AuthorId | Guid? | 作者（AI 回答为 null） |
+| ParentId / ReplyToCommentId | Guid? | 根评论两项为空。回复分别记录根评论与直接回复目标，最多两层 |
+| IsDeleted | bool | 作者自删和管理员删评均保留楼层及子回复。详情显示删除占位，楼层计数包含占位。我的评论和后台内容列表排除已删项，举报证据单独保留 |
 | Content | string | 内容 |
 | IsAIAnswer | bool | 是否 AI 生成（原 IsAI） |
 | IsGenieGuidance | bool | 是否 Genie 求助引导 |
@@ -573,13 +575,13 @@ AdminAction（管理操作日志）
 | GET | `/api/community` | followed 为本人关注的标签 ID，hot 为近七天发帖量前六的标签 id 和 count，unread 为本人的未读数 | ✅ |
 | GET | `/api/community/search` | 交流角全局搜索 v2，返回完全匹配、相似匹配和可选的 AI 总结 | ✅ |
 | PUT、DELETE | `/api/community/follows/{courseId}` | 关注或取消关注，成功返回 204 | ✅ |
-| GET | `/api/community/comments`、`/api/community/messages` | 我的评论、收到的互动，page 从 1 开始，每页 10 条，返回 total 和 items | ✅ |
+| GET | `/api/community/comments`、`/api/community/messages` | 我的评论、收到的互动，page 从 1 开始，每页 10 条，返回 total 和 items。消息的 id 用于标记已读，commentId 指向新回复，点赞时为空 | ✅ |
 | PUT | `/api/community/messages/read` | 传查询参数 id 标记本人单条消息，省略时全部已读 | ✅ |
 | PUT | `/api/community/highlights/{postId}` | 管理员提交 isPinned 与 isFeatured 两个布尔值，非管理员返回 403 | ✅ |
 | POST | `/api/posts` | title（1–100）、content（1–2000）、zone（QnA 或 Casual）、可选 teachingWeek（1–30）、courseIds（0–3 个不同的有效公共课程 ID）。成功返回 201 | ✅ |
 | POST | `/api/boards/{boardId}/posts` | 已停用，返回 410，防止旧客户端在未提示范围时公开发帖 | 已停用 |
 | GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
-| POST | `/api/posts/{id}/comments` | 发表评论 | ✅ |
+| POST | `/api/posts/{id}/comments` | 发表评论，可选 parentCommentId 指向直接回复目标。跨帖、已删除、不可见或非人工目标返回 400。根评论删除后仍可回复其可见子评论 | ✅ |
 | DELETE | `/api/posts/{id}` | 删帖（仅作者本人；非作者返回 404，不泄露存在性。管理员治理他人内容走 §3.6.1 的 `/api/admin/remove`） | ✅ |
 | GET | `/api/boards` | 我加入的看板列表（从 Enrollment 推导） | ✅ |
 | GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，仅用于旧帖，分页同列表） | ✅ |

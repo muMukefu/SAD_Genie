@@ -33,8 +33,9 @@ public sealed class CommunityController(GenieDbContext db) : ControllerBase
     }
 
     private IQueryable<ForumActivity> Inbox(Guid userId) => db.ForumActivities
-        .Where(a => a.Post.BoardId == null && a.Post.AuthorId == userId &&
-            (a.CommentId == null || !a.Comment!.IsHidden));
+        .Where(a => a.Post.BoardId == null &&
+            (a.RecipientId == userId || (a.RecipientId == null && a.Post.AuthorId == userId)) &&
+            (a.CommentId == null || db.ActiveComments.Any(c => c.Id == a.CommentId)));
 
     [HttpGet]
     public async Task<IActionResult> Summary(CancellationToken ct)
@@ -86,7 +87,7 @@ public sealed class CommunityController(GenieDbContext db) : ControllerBase
     public async Task<IActionResult> Comments(CancellationToken ct, [FromQuery] int page = 1)
     {
         var userId = User.GetUserId();
-        var query = db.Comments.Where(c => c.AuthorId == userId && c.Post.BoardId == null && !c.IsHidden);
+        var query = db.ActiveComments.Where(c => c.AuthorId == userId && c.Post.BoardId == null);
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
             .Skip((Math.Clamp(page, 1, 10000) - 1) * 10).Take(10)
@@ -101,7 +102,7 @@ public sealed class CommunityController(GenieDbContext db) : ControllerBase
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
             .Skip((Math.Clamp(page, 1, 10000) - 1) * 10).Take(10)
-            .Select(a => new { a.Id, a.PostId, a.Post.Title, CreatedAt = DateTime.SpecifyKind(a.CreatedAt, DateTimeKind.Utc), a.ReadAt,
+            .Select(a => new { a.Id, a.PostId, a.CommentId, a.Post.Title, CreatedAt = DateTime.SpecifyKind(a.CreatedAt, DateTimeKind.Utc), a.ReadAt,
                 a.Actor.Nickname, Content = a.Comment == null ? null : a.Comment.Content }).ToListAsync(ct);
         return Ok(new { total, items });
     }

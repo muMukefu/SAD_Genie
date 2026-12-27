@@ -96,6 +96,32 @@ public class CommentThreadingTests
         Assert.Equal(2, await db.Comments.CountAsync());
     }
 
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("hidden")]
+    [InlineData("negative")]
+    [InlineData("ai")]
+    [InlineData("guidance")]
+    public async Task InactiveTargetsCannotReceiveReplies(string status)
+    {
+        var (db, boards, author, reader, postId) = await CreatePostAsync();
+        await using var database = db;
+        var root = await boards.CreateCommentAsync(author.Id, postId, new() { Content = "根评论" }, default);
+        var target = await db.Comments.SingleAsync();
+        target.IsDeleted = status == "deleted";
+        target.IsHidden = status == "hidden";
+        target.NegativeCount = status == "negative" ? 2 : 0;
+        target.IsAIAnswer = status == "ai";
+        target.IsGenieGuidance = status == "guidance";
+        await db.SaveChangesAsync();
+        var error = await Assert.ThrowsAsync<DomainException>(() => boards.CreateCommentAsync(reader.Id, postId,
+            new() { Content = "回复", ParentCommentId = root.Id }, default));
+        Assert.Equal(400, error.Status);
+        Assert.Equal(1, (await db.Posts.SingleAsync()).ReplyCount);
+        Assert.Single(db.Comments);
+        Assert.Empty(db.ForumActivities);
+    }
+
     [Fact]
     public async Task DeleteOtherUsersComment_IsForbidden()
     {
