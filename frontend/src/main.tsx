@@ -45,9 +45,34 @@ createRoot(rootElement).render(
 );
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
+  window.addEventListener('load', async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('/sw.js');
+      const notifyUpdate = () => {
+        if (registration.waiting) {
+          window.dispatchEvent(new Event('pwa:update-ready'));
+        }
+      };
+
+      notifyUpdate();
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+            notifyUpdate();
+          }
+        });
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          void registration.update().catch(() => {
+            // 更新检查失败时保持当前版本，等下一次可见或启动再试。
+          });
+        }
+      });
+    } catch (error: unknown) {
       console.warn('Service Worker 注册失败', error);
-    });
+    }
   });
 }

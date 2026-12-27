@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../app/session/SessionContext';
+import { PwaHost } from '../app/pwa/PwaHost';
 import { ReminderHost } from '../features/reminders/ReminderHost';
 import styles from './layout.module.css';
 
@@ -8,7 +9,7 @@ const NAV_ITEMS = [
   { to: '/courses', label: '我的课程', icon: '▤' },
   { to: '/courses/timetable', label: '周课表', icon: '▦' },
   { to: '/todos', label: '待办事项', icon: '✓' },
-  { to: '/genie', label: '问问 Genie', icon: '✦' },
+  { to: '/genie', label: '问答小助手', icon: '✦' },
   { to: '/boards', label: '学习交流区', icon: '◎' },
   { to: '/me', label: '我的', icon: '◉' },
 ];
@@ -33,9 +34,9 @@ export function AppLayout() {
         <div className={styles.headerInner}>
           <Link to="/home" className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true">
-              G
+              济
             </span>
-            Genie
+            一济通
           </Link>
           <nav className={styles.nav} aria-label="主导航">
             {NAV_ITEMS.filter((item) => item.to !== '/me').map((item) => (
@@ -58,9 +59,9 @@ export function AppLayout() {
       <div className={styles.mobileTop}>
         <Link to="/home" className={styles.brand}>
           <span className={styles.brandMark} aria-hidden="true">
-            G
+            济
           </span>
-          Genie
+          一济通
         </Link>
         <Link to="/me" className={styles.avatar} aria-label={`我的：${session?.nickname ?? ''}`}>
           {initial}
@@ -68,6 +69,7 @@ export function AppLayout() {
       </div>
 
       <ReminderHost />
+      <PwaHost />
       <main className="app-main" key={location.pathname.split('/')[1] ?? 'root'}>
         <Outlet />
       </main>

@@ -1,11 +1,15 @@
-/* Genie PWA 应用壳：离线只展示壳与断网状态，API 一律走网络。 */
-const CACHE_NAME = 'genie-shell-v1';
+/* 一济通 PWA 应用壳：离线只展示壳与断网状态，API 一律走网络。 */
+const CACHE_NAME = 'yijitong-shell-v2';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting()),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)),
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

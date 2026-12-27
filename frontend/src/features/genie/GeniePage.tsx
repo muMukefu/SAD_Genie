@@ -74,7 +74,7 @@ export function GeniePage() {
   return (
     <div className="page">
       <PageHeader
-        title="Genie"
+        title="问答小助手"
         subtitle="事实类问题查数据库并附来源；概念问题展示同学分享的建议性回答；超出范围的问题给出通用建议。"
         backTo="/home"
         backLabel="返回首页"
@@ -104,13 +104,13 @@ export function GeniePage() {
         </div>
         <div className="row">
           <Button type="submit" loading={query.isPending} disabled={!question.trim()}>
-            {query.isPending ? '查询中…' : '询问 Genie'}
+            {query.isPending ? '查询中…' : '询问小助手'}
           </Button>
-          <span className="small muted">Genie 优先使用校园数据回答；超出范围的问题会给出通用建议，不生成无依据的校园事实。</span>
+          <span className="small muted">小助手优先使用校园数据回答；超出范围的问题会给出通用建议，不生成无依据的校园事实。</span>
         </div>
       </form>
 
-      {query.isPending ? <LoadingState label="Genie 正在检索…" /> : null}
+      {query.isPending ? <LoadingState label="小助手正在检索…" /> : null}
       {query.isError ? <ErrorState error={query.error} onRetry={() => void query.mutate(question.trim())} /> : null}
 
       {result ? (
