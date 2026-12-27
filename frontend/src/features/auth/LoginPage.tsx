@@ -44,10 +44,10 @@ export function LoginPage() {
     <div className={layout.authCard}>
       <div className={layout.authBrand}>
         <span className={layout.brandMark} aria-hidden="true" style={{ width: 44, height: 44, fontSize: 20 }}>
-          G
+          济
         </span>
         <h1 className={layout.authTitle}>欢迎回来</h1>
-        <p className={layout.authSub}>登录济你太美 Genie，查看今天的课表、待办和学习交流区。</p>
+        <p className={layout.authSub}>登录一济通，查看今天的课表、待办和学习交流区。</p>
       </div>
 
       <form className={styles.form} onSubmit={handleSubmit} noValidate>

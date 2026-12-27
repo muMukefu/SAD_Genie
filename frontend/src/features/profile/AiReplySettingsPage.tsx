@@ -63,7 +63,7 @@ export function AiReplySettingsPage() {
   }
 
   return <div className="page">
-    <PageHeader title="AI 模型设置" subtitle="选择 Genie 问答使用的模型来源，查看今日用量。" backTo="/me" backLabel="返回我的" />
+    <PageHeader title="AI 模型设置" subtitle="选择问答小助手使用的模型来源，查看今日用量。" backTo="/me" backLabel="返回我的" />
     {preference.isPending && <p>正在读取设置…</p>}
     {preference.isError && <p className="form-error" role="alert">读取模型设置失败。{errorMessage(preference.error)}</p>}
     {data && <>

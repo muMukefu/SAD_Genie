@@ -1,11 +1,27 @@
-/* Genie PWA 应用壳：离线只展示壳与断网状态，API 一律走网络。 */
-const CACHE_NAME = 'genie-shell-v1';
+/* 一济通 PWA 应用壳：离线只展示壳与断网状态，API 一律走网络。 */
+const CACHE_NAME = 'yijitong-shell-v2';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
+// 首次访问时页面的 JS 和 CSS 可能在 worker 接管前就已加载。
+async function cacheShell() {
+  const response = await fetch('/shell-assets.json', { cache: 'no-store' });
+  if (!response.ok) throw new Error('无法读取应用资源清单');
+  const manifest = await response.json();
+  const assets = new Set(SHELL_ASSETS);
+  for (const entry of Object.values(manifest)) {
+    if (entry.file.endsWith('.js') || entry.file.endsWith('.css')) assets.add('/' + entry.file);
+    for (const css of entry.css ?? []) assets.add('/' + css);
+  }
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll([...assets]);
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting()),
-  );
+  event.waitUntil(cacheShell());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

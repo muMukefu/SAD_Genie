@@ -97,13 +97,13 @@ it('筛选后清空选择，批量退课仅提交当前选中的课程', async (
   expect(submit.mock.calls[0][0].map(c => c.id)).toEqual(['2']);
 });
 
-it('首页只有一个 Genie 入口，按范围和类型加载，缺校历时引导导入', async () => {
+it('首页只有一个小助手入口，按范围和类型加载，缺校历时引导导入', async () => {
   const agenda = vi.spyOn(homeApi, 'agenda').mockResolvedValue({
     dayCount: 1, days: [], from: '2026-12-15', to: '2026-12-15', missingCalendars: ['2026-2027 · 1'],
   });
   mount(<HomePage />);
   await screen.findByText(/第一学期/);
-  expect(screen.getAllByRole('link', { name: /Genie/ })).toHaveLength(1);
+  expect(screen.getAllByRole('link', { name: /小助手/ })).toHaveLength(1);
   expect(screen.getByRole('link', { name: /周课表/ }).getAttribute('href')).toBe('/courses/timetable');
   expect(screen.getByText(/新建待办/).getAttribute('href')).toBe('/todos/new');
   expect(screen.queryByText('今天没有排课')).toBeNull();

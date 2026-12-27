@@ -45,7 +45,7 @@ export function AdminLayout() {
     void client.invalidateQueries({ queryKey: ['management'] });
   };
   const brand = <Link to="/admin" className={layout.brand}>
-    <span className={layout.brandMark} aria-hidden>G</span>Genie 管理台
+    <span className={layout.brandMark} aria-hidden>济</span>一济通管理台
   </Link>;
   const logout = <Button variant="ghost" size="sm" onClick={() => {
     signOut();
@@ -72,7 +72,7 @@ export function AdminLayout() {
         {brand}
         <nav className={layout.nav} aria-label="后台导航">{links(false)}</nav>
         <div className={layout.headerRight}>
-          <span className={layout.avatar} aria-hidden>{session?.nickname?.trim().slice(0, 1) || 'G'}</span>
+          <span className={layout.avatar} aria-hidden>{session?.nickname?.trim().slice(0, 1) || '济'}</span>
           <span className={s.identity}>{session?.nickname}<small className={layout.accountHint}>管理员</small></span>
           {logout}
         </div>

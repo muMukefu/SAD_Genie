@@ -109,7 +109,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px var(--space-4);
+  padding: calc(12px + var(--safe-top)) var(--space-4) 12px;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-line);
   position: sticky;
@@ -169,11 +169,12 @@
 
 .authShell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-5) var(--space-4);
+  padding: calc(var(--space-5) + var(--safe-top)) var(--space-4) calc(var(--space-5) + var(--safe-bottom));
   background:
     radial-gradient(900px 480px at 15% -10%, rgba(99, 102, 241, 0.18), transparent 60%),
     radial-gradient(700px 420px at 100% 0%, rgba(168, 85, 247, 0.14), transparent 55%),
