@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './api/client';
+import { listenForInstall } from './app/pwa/installPrompt';
 import { AppRoutes } from './app/App';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { SessionProvider } from './app/session/SessionContext';
 import './shared/styles/global.css';
+
+if (import.meta.env.PROD && window.isSecureContext) listenForInstall();
 
 const queryClient = new QueryClient({
   defaultOptions: {

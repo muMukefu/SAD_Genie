@@ -1,10 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import styles from './PwaHost.module.css';
-
-type BeforeInstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-};
+import { consumePrompt, getPrompt, subscribePrompt } from './installPrompt';
 
 const DISMISS_KEY = 'yijitong:pwa-install-dismissed-at';
 const DISMISS_MS = 14 * 24 * 60 * 60 * 1000;
@@ -32,8 +28,8 @@ function recentlyDismissed(): boolean {
 }
 
 export function PwaHost() {
-  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
-  const [installVisible, setInstallVisible] = useState(false);
+  const installEvent = useSyncExternalStore(subscribePrompt, getPrompt);
+  const installVisible = !!installEvent && !isStandalone() && !recentlyDismissed();
   const [iosHint, setIosHint] = useState(false);
   const [updateReady, setUpdateReady] = useState(false);
   const [offline, setOffline] = useState(() =>
@@ -42,27 +38,10 @@ export function PwaHost() {
 
   useEffect(() => {
     if (isStandalone()) return;
-    const dismissed = recentlyDismissed();
-
-    const onPrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallEvent(event as BeforeInstallPromptEvent);
-      if (!dismissed) setInstallVisible(true);
-    };
-    const onInstalled = () => {
-      setInstallVisible(false);
-      setInstallEvent(null);
-      setIosHint(false);
-    };
-
-    window.addEventListener('beforeinstallprompt', onPrompt);
+    if (isIosSafari() && !recentlyDismissed()) setIosHint(true);
+    const onInstalled = () => setIosHint(false);
     window.addEventListener('appinstalled', onInstalled);
-    if (isIosSafari() && !dismissed) setIosHint(true);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onPrompt);
-      window.removeEventListener('appinstalled', onInstalled);
-    };
+    return () => window.removeEventListener('appinstalled', onInstalled);
   }, []);
 
   useEffect(() => {
@@ -92,16 +71,13 @@ export function PwaHost() {
   }, []);
 
   async function install() {
-    if (!installEvent) return;
+    const event = consumePrompt();
+    if (!event) return;
     try {
-      await installEvent.prompt();
-      const choice = await installEvent.userChoice;
-      if (choice.outcome === 'accepted') {
-        setInstallVisible(false);
-        setInstallEvent(null);
-      }
+      await event.prompt();
+      if ((await event.userChoice).outcome === 'dismissed') dismissInstall();
     } catch {
-      setInstallVisible(false);
+      // 安装事件只能使用一次，等待浏览器下次提供。
     }
   }
 
@@ -121,7 +97,7 @@ export function PwaHost() {
     } catch {
       // 隐私模式下 localStorage 可能不可用，忽略即可。
     }
-    setInstallVisible(false);
+    consumePrompt();
     setIosHint(false);
   }
 
@@ -133,7 +109,7 @@ export function PwaHost() {
         <div className={styles.card} role="status">
           <div>
             <strong>当前离线</strong>
-            <p className={styles.text}>已显示缓存页面，提交和最新数据可能失败。</p>
+            <p className={styles.text}>网络不可用，部分功能暂时无法使用。</p>
           </div>
         </div>
       ) : null}
