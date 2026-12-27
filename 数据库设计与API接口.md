@@ -1,6 +1,6 @@
-# 济你太美 Genie — 数据库设计与 API 接口清单
+# 一济通 — 数据库设计与 API 接口清单
 
-> **v1.5 · 2026-12-15**　基线 `ce51fb7`，新增 [公共论坛一期](docs/public-forum-phase1.md)。
+> **v1.6 · 2026-12-27**　项目更名“一济通”；仓库/命名空间仍保留 Genie。基线 `ce51fb7`，新增 [公共论坛一期](docs/public-forum-phase1.md)。
 > [SRS v1.3](docs/SRS_extracted.md) · [系统设计](docs/Assignment2_Design.md) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
 > §1.1 与 §3.2 中的旧共享排课说明用于迁移对照。个人排课见 §1.1.1 和 §3.2.1，论坛以 §3.6 为准。
 >

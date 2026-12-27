@@ -1,4 +1,6 @@
-# Genie 后端基础框架
+# 一济通后端基础框架
+
+> 文档版本：v1.2（2026-12-27，项目更名“一济通”，移动端形态统一为 PWA）
 
 ## 个人课表版本的升级与接口
 
@@ -155,7 +157,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\
 ## 当前边界
 
 - 目前使用 SQLite，面向开发和小规模内测；DateTimeOffset 范围比较与排序在内存完成，切换 PostgreSQL 后可下推；
-- 后端负责生成提醒计划与遗漏校验，实际手机本地通知由后续 Capacitor 前端注册；
+- 后端负责生成提醒计划与遗漏校验，实际手机通知由 PWA 前端（Service Worker + Notification API）在页面打开时投递；Capacitor 套壳仅作为可选安装包方案，不改变后端接口；
 - 同步概念问答使用关键词评分与 L1 抽取。异步 Agent 可通过配置启用外部聊天生成和 pgvector 检索；
 - 课程资料（课件/教材）检索未接入，当前语料为板块 QnA 帖子；
 - 课表 ICS/URP 导入和讲座数据适配器尚未接入；

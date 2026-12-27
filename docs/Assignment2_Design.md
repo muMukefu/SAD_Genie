@@ -1,7 +1,7 @@
 # System Analysis & Design — Assignment 2: Design
 
-> 项目：济你太美 Genie
-> 版本：v1.6（2026-12-15）
+> 项目：一济通（代码仓库/命名空间仍为 Genie）
+> 版本：v1.8（2026-12-27，项目更名“一济通”，统一移动端交付形态为 PWA）
 > 对应 [SRS v1.3](SRS_extracted.md) 的 BR6、BR7、BR12。公共论坛范围见 [R15 执行方案](public-forum-phase1.md)。
 > 提交成员：冯昊天、余浩然、付艺豪、牛奕洁
 
@@ -84,12 +84,14 @@ MVP 阶段采用单云服务器部署，所有容器运行在同一节点：
 | 层      | 选型                           | 备选方案                        | 决策理由                                                                            |
 | ------ | ---------------------------- | --------------------------- | ------------------------------------------------------------------------------- |
 | 后端语言   | **C# + .NET Core 8**         | Java/Spring、Node.js/Express | 团队熟悉 C#；EF Core 对 PostgreSQL + pgvector 支持好；Hangfire 生态成熟                       |
-| 前端     | **React + Vite（PWA）**        | Vue/Next.js、原生 Web          | 学习曲线平缓；PWA 可直接"添加到桌面"作为伪移动端，无需双端开发                                              |
+| 前端     | **React + Vite（PWA）**        | Vue/Next.js、原生 Web          | 学习曲线平缓；PWA 可安装到手机主屏幕与桌面，作为统一移动端交付形态，无需双端开发；若课程要求 APK，再用 Capacitor 套壳（可选） |
 | 数据库    | **PostgreSQL 16 + pgvector** | MySQL、MongoDB               | pgvector 用 SQL 查询向量距离，RAG 数据量小时无需独立向量数据库                                        |
 | 认证     | **JWT（自签）**                  | OAuth2、Session              | 普通邮箱注册场景简单，JWT 无状态适合 PWA + 后端分离；迭代无刷新令牌时用短过期（2h）+ Email 重登兜底                    |
 | 后台任务   | **Hangfire**                 | Quartz.NET、自建 Timer         | 内置 Dashboard 方便调试"哪个 Genie 任务失败了"；支持持久化到 PostgreSQL，进程重启可续跑                     |
 | ICS 解析 | **NodaTime + 第三方 ICS 库**     | 手动正则                        | .NET 生态有成熟的 ICs.NET 库，配合 NodaTime 处理 ISO8601 重复规则（RRULE）                        |
 | LLM 调用 | **SDK 直接调用**（Azure / 豆包）     | LangChain、自建网关              | MVP 阶段 RAG 逻辑简单（top-K 检索 + prompt 拼装），不依赖 LangChain 的 tool/chain 编排；直接 SDK 减少依赖 |
+
+> **与 SRS v1.3 的差异**：SRS 术语表把 PWA 描述为“电脑端交付形态”。本设计起统一为“桌面 + 手机主屏幕”的交付形态：手机端通过浏览器安装 PWA，不维护原生双端；Capacitor 仅作为可选的安卓安装包壳。SRS 下次导出时同步该表述并升级版本号。
 
 ### 2.4 Genie Agent 专项设计
 
