@@ -62,11 +62,10 @@ public class BoardTests
         Assert.Single(detail.Comments);
         Assert.Equal(user.Id, detail.Post.AuthorId);
         Assert.Equal(user.Id, detail.Comments[0].AuthorId);
-        Assert.False(detail.Comments[0].FeedbackSubmitted);
         Assert.Contains("依赖注入", detail.Comments[0].Content);
 
         var updated = await db.Posts.AsNoTracking().SingleAsync(item => item.Id == post.Id);
-        Assert.True(updated.HasHumanReply);
+        Assert.Equal(1, updated.ReplyCount);
     }
 
     [Fact]

@@ -99,9 +99,6 @@ public class CommentThreadingTests
     [Theory]
     [InlineData("deleted")]
     [InlineData("hidden")]
-    [InlineData("negative")]
-    [InlineData("ai")]
-    [InlineData("guidance")]
     public async Task InactiveTargetsCannotReceiveReplies(string status)
     {
         var (db, boards, author, reader, postId) = await CreatePostAsync();
@@ -110,9 +107,6 @@ public class CommentThreadingTests
         var target = await db.Comments.SingleAsync();
         target.IsDeleted = status == "deleted";
         target.IsHidden = status == "hidden";
-        target.NegativeCount = status == "negative" ? 2 : 0;
-        target.IsAIAnswer = status == "ai";
-        target.IsGenieGuidance = status == "guidance";
         await db.SaveChangesAsync();
         var error = await Assert.ThrowsAsync<DomainException>(() => boards.CreateCommentAsync(reader.Id, postId,
             new() { Content = "回复", ParentCommentId = root.Id }, default));

@@ -83,9 +83,7 @@ function PostDetail({ postId }: { postId: string }) {
     );
   }
 
-  const { post } = query.data;
-  const comments = query.data.comments.filter(c =>
-    !c.isAIAnswer && !c.isGenieGuidance && c.authorType !== 'Ai' && c.authorType !== 'Guidance');
+  const { post, comments } = query.data;
   const activeReply = comments.some(comment => comment.id === replyTo && !comment.isDeleted);
   const visibleIds = new Set(comments.map(comment => comment.id));
   const threads = new Map<string, CommentResponse[]>();

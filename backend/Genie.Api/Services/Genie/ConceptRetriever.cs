@@ -37,7 +37,7 @@ public class KeywordConceptRetriever : IConceptRetriever
         if (questionTerms.Count == 0)
             return Array.Empty<RetrievedPost>();
 
-        // 发布到全站的自动回复不能引用作者有权查看的受限旧帖。
+        // 以公开帖为检索上下文时，只能引用公开材料。
         var publicOnly = excludedPostId.HasValue && await _db.Posts
             .AnyAsync(p => p.Id == excludedPostId && p.BoardId == null, cancellationToken);
         var enrolled = _db.Enrollments.Where(entry => entry.UserId == userId && entry.IsConfirmed && entry.Status == EnrollmentStatus.Active)

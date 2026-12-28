@@ -1,9 +1,7 @@
-using System.Text.Json;
 using Genie.Api.Data;
 using Genie.Api.DTOs.Boards;
 using Genie.Api.Enums;
 using Genie.Api.Models;
-using Genie.Api.Services.Genie;
 using Microsoft.EntityFrameworkCore;
 
 namespace Genie.Api.Services;
@@ -41,11 +39,9 @@ public interface IBoardService
 
 public class BoardService : IBoardService
 {
-    private static readonly JsonSerializerOptions CitationJson = new(JsonSerializerDefaults.Web);
     private readonly GenieDbContext _db;
 
-    private readonly AiReplyPlanner? _planner;
-    public BoardService(GenieDbContext db, AiReplyPlanner? planner = null) => (_db, _planner) = (db, planner);
+    public BoardService(GenieDbContext db) => _db = db;
 
     public Task<List<CourseTagResponse>> TagsAsync(string? search, CancellationToken ct)
     {
@@ -112,11 +108,6 @@ public class BoardService : IBoardService
             p.Tags.OrderBy(t => t.CourseOffering.Name)
                 .Select(t => new CourseTagResponse(t.CourseOfferingId, t.CourseOffering.Name, t.CourseOffering.Code!)).ToList())
         {
-            AiReplyEnabled = p.AiReplyEnabled,
-            AiReplyDelayMinutes = p.AiReplyDelayMinutes,
-            AiReplyDueAt = p.AiReplyDueAt,
-            AiReplyState = p.AiReplyState,
-            AiReplySkipReason = p.AuthorId == userId ? p.AiReplySkipReason : null,
             IsPinned = p.Highlight != null && p.Highlight.IsPinned,
             IsFeatured = p.Highlight != null && p.Highlight.IsFeatured
         });
@@ -132,12 +123,11 @@ public class BoardService : IBoardService
         var post = new Post
         {
             AuthorId = userId, Title = request.Title.Trim(), Content = request.Content.Trim(),
-            AiReplyEnabled = request.AiReplyEnabled, AiReplyDelayMinutes = request.AiReplyDelayMinutes,
             Zone = request.Zone, TeachingWeek = request.TeachingWeek,
             Tags = ids.Select(id => new PostCourseTag { CourseOfferingId = id }).ToList()
         };
         _db.Posts.Add(post);
-        await SavePostAsync(post, ct);
+        await _db.SaveChangesAsync(ct);
         return await Project(_db.Posts.Where(p => p.Id == post.Id), userId).SingleAsync(ct);
     }
 
@@ -175,19 +165,12 @@ public class BoardService : IBoardService
             AuthorId = userId,
             Title = request.Title.Trim(),
             Content = request.Content.Trim(),
-            AiReplyEnabled = request.AiReplyEnabled, AiReplyDelayMinutes = request.AiReplyDelayMinutes,
             Zone = request.Zone,
             TeachingWeek = request.TeachingWeek
         };
         _db.Posts.Add(post);
-        await SavePostAsync(post, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
         return await Project(_db.Posts.Where(p => p.Id == post.Id), userId).SingleAsync(cancellationToken);
-    }
-
-    private async Task SavePostAsync(Post post, CancellationToken ct)
-    {
-        if (_planner == null) await _db.SaveChangesAsync(ct);
-        else await _planner.SaveAsync(await _db.Users.SingleAsync(u => u.Id == post.AuthorId, ct), [post], ct);
     }
 
     public async Task<PostDetailResponse?> GetPostAsync(Guid userId, Guid postId, CancellationToken cancellationToken)
@@ -202,32 +185,17 @@ public class BoardService : IBoardService
             await EnsureEnrolledAsync(userId, courseId, cancellationToken);
         }
 
-        // BR10 / R11：AI 回答按置信度分级隐藏（<0.7 需 1 次、0.7–0.85 需 2 次、≥0.85 需 3 次负反馈），
-        // 人工评论保持原有门槛（<2）。
-        var visible = _planner is { Enabled: false } ? _db.VisibleReplies : _db.Comments;
-        var comments = await visible.AsNoTracking()
-            .Where(comment => comment.PostId == postId && !comment.IsHidden &&
-                ((comment.IsAIAnswer && comment.ReviewStatus == ReviewStatus.Passed) || (comment.IsAIAnswer
-                    ? (comment.Confidence ?? 0) < GenieCommentFeedbackService.LowConfidenceThreshold
-                        ? comment.NegativeCount < 1
-                        : comment.Confidence < GenieCommentFeedbackService.HighConfidenceThreshold
-                            ? comment.NegativeCount < 2
-                            : comment.NegativeCount < 3
-                    : comment.NegativeCount < 2)))
+        var comments = await _db.VisibleReplies.AsNoTracking()
+            .Where(comment => comment.PostId == postId)
             .OrderBy(comment => comment.CreatedAt)
             .Select(comment => new
             {
                 comment.Id,
                 comment.AuthorId,
-                FeedbackSubmitted = _db.GenieCommentFeedbacks.Any(feedback => feedback.CommentId == comment.Id && feedback.UserId == userId),
                 AuthorNickname = comment.Author != null ? comment.Author.Nickname : null,
-                comment.IsAIAnswer,
-                comment.IsGenieGuidance,
-                comment.Confidence,
-                comment.ReviewStatus,
                 Content = comment.IsDeleted ? "该评论已删除" : comment.Content,
                 comment.CreatedAt,
-                comment.AISources, comment.AuthorType, comment.AiModelName,
+                comment.AuthorType,
                 comment.ParentId,
                 comment.ReplyToCommentId,
                 comment.IsDeleted,
@@ -240,10 +208,7 @@ public class BoardService : IBoardService
         return new PostDetailResponse(
             post,
             comments.Select(comment => new CommentResponse(comment.Id, comment.AuthorNickname,
-                comment.IsAIAnswer, comment.Confidence, comment.ReviewStatus, comment.Content,
-                comment.CreatedAt, comment.IsGenieGuidance,
-                ReadCitations(comment.AISources), comment.AuthorId, comment.FeedbackSubmitted,
-                comment.AuthorType, comment.AiModelName,
+                comment.Content, comment.CreatedAt, comment.AuthorId, comment.AuthorType,
                 comment.ParentId, comment.ReplyToCommentId, comment.ReplyToNickname, comment.IsDeleted)).ToList());
     }
 
@@ -277,16 +242,9 @@ public class BoardService : IBoardService
             ReplyToCommentId = replyToId,
             Content = request.Content.Trim()
         };
-        var completedPlan = Guid.NewGuid();
         var updated = await _db.Posts.Where(item => item.Id == postId)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(item => item.ReplyCount, item => item.ReplyCount + 1)
-                .SetProperty(item => item.AiPlanId, completedPlan)
-                .SetProperty(item => item.AiReplyState, p => p.AiReplyState == AiReplyState.Answered
-                    ? AiReplyState.Answered : AiReplyState.Skipped)
-                .SetProperty(item => item.AiReplyDueAt, (DateTime?)null)
-                .SetProperty(item => item.AiJobId, (string?)null)
-                .SetProperty(item => item.HasHumanReply, true), cancellationToken);
+                .SetProperty(item => item.ReplyCount, item => item.ReplyCount + 1), cancellationToken);
         if (updated == 0)
             throw new KeyNotFoundException("帖子不存在");
         _db.Comments.Add(comment);
@@ -303,14 +261,13 @@ public class BoardService : IBoardService
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        _planner?.Cancel(post.AiJobId);
         // ExecuteUpdate 绕过跟踪器，同一作用域后续写入须使用新版本。
         if (_db.Posts.Local.FirstOrDefault(p => p.Id == postId) is Post tracked)
             await _db.Entry(tracked).ReloadAsync(cancellationToken);
         return new CommentResponse(comment.Id, (await _db.Users.AsNoTracking()
                 .Where(user => user.Id == userId).Select(user => user.Nickname)
                 .SingleAsync(cancellationToken)),
-            false, null, ReviewStatus.None, comment.Content, comment.CreatedAt, AuthorId: userId,
+            comment.Content, comment.CreatedAt, AuthorId: userId,
             ParentCommentId: rootId, ReplyToCommentId: replyToId,
             ReplyToNickname: parent?.Nickname);
     }
@@ -326,7 +283,6 @@ public class BoardService : IBoardService
         _db.Posts.Remove(post); // 评论随级联删除
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        _planner?.Cancel(post.AiJobId);
         return true;
     }
 
@@ -449,19 +405,5 @@ public class BoardService : IBoardService
             && enrollment.IsConfirmed && enrollment.Status == EnrollmentStatus.Active, cancellationToken);
         if (!enrolled)
             throw new UnauthorizedAccessException("请先加入该课程");
-    }
-
-    private static IReadOnlyList<GeniePostCitation>? ReadCitations(string? sources)
-    {
-        if (string.IsNullOrWhiteSpace(sources))
-            return null;
-        try
-        {
-            return JsonSerializer.Deserialize<GeniePostCitation[]>(sources, CitationJson);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 }
