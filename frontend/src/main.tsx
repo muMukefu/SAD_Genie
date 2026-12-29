@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -9,7 +10,8 @@ import { ErrorBoundary } from './app/ErrorBoundary';
 import { SessionProvider } from './app/session/SessionContext';
 import './shared/styles/global.css';
 
-if (import.meta.env.PROD && window.isSecureContext) listenForInstall();
+const enablePwa = import.meta.env.PROD && !Capacitor.isNativePlatform();
+if (enablePwa && window.isSecureContext) listenForInstall();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -47,7 +49,7 @@ createRoot(rootElement).render(
   </StrictMode>,
 );
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (enablePwa && 'serviceWorker' in navigator) {
   window.addEventListener('load', async () => {
     try {
       const registration = await navigator.serviceWorker.register('/sw.js');

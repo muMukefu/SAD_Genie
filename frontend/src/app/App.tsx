@@ -68,7 +68,7 @@ export function AppRoutes() {
         }
       >
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/register" element={import.meta.env.VITE_CLASSROOM === "true" ? <Navigate to="/login" replace /> : <RegisterPage />} />
       </Route>
 
       <Route
