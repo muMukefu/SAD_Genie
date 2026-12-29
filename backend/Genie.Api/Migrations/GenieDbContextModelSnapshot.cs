@@ -94,23 +94,11 @@ namespace Genie.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<int?>("AILevel")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("AISources")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("AiModelName")
-                        .HasColumnType("TEXT");
-
                     b.Property<Guid?>("AuthorId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("AuthorType")
                         .HasColumnType("INTEGER");
-
-                    b.Property<double?>("Confidence")
-                        .HasColumnType("REAL");
 
                     b.Property<string>("Content")
                         .IsRequired()
@@ -120,19 +108,10 @@ namespace Genie.Api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("IsAIAnswer")
-                        .HasColumnType("INTEGER");
-
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("IsGenieGuidance")
-                        .HasColumnType("INTEGER");
-
                     b.Property<bool>("IsHidden")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("NegativeCount")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid?>("ParentId")
@@ -144,9 +123,6 @@ namespace Genie.Api.Migrations
                     b.Property<Guid?>("ReplyToCommentId")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("ReviewStatus")
-                        .HasColumnType("INTEGER");
-
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
@@ -154,10 +130,6 @@ namespace Genie.Api.Migrations
                     b.HasIndex("PostId");
 
                     b.HasIndex("PostId", "ParentId", "CreatedAt");
-
-                    b.HasIndex(new[] { "PostId", "IsGenieGuidance" }, "IX_Comments_PostId_Genie")
-                        .IsUnique()
-                        .HasFilter("\"IsAIAnswer\" OR \"IsGenieGuidance\"");
 
                     b.ToTable("Comments");
                 });
@@ -495,55 +467,6 @@ namespace Genie.Api.Migrations
                     b.ToTable("ForumReports");
                 });
 
-            modelBuilder.Entity("Genie.Api.Models.GenieAgentRun", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("EvidenceCount")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int?>("GenerationTimeMs")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("ModelAttempted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Outcome")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("StartedAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("StartedAtUtc");
-
-                    b.ToTable("GenieAgentRuns");
-                });
-
-            modelBuilder.Entity("Genie.Api.Models.GenieCommentFeedback", b =>
-                {
-                    b.Property<Guid>("CommentId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Kind")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("CommentId", "UserId");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("GenieCommentFeedbacks");
-                });
-
             modelBuilder.Entity("Genie.Api.Models.ImportHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -648,28 +571,6 @@ namespace Genie.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("AiJobId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("AiPlanId")
-                        .IsConcurrencyToken()
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("AiReplyDelayMinutes")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime?>("AiReplyDueAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool?>("AiReplyEnabled")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("AiReplySkipReason")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("AiReplyState")
-                        .HasColumnType("INTEGER");
-
                     b.Property<Guid>("AuthorId")
                         .HasColumnType("TEXT");
 
@@ -683,9 +584,6 @@ namespace Genie.Api.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
-
-                    b.Property<bool>("HasHumanReply")
-                        .HasColumnType("INTEGER");
 
                     b.Property<int>("ReplyCount")
                         .HasColumnType("INTEGER");
@@ -1060,12 +958,6 @@ namespace Genie.Api.Migrations
                     b.Property<int>("AiProvider")
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("AiReplyDefaultEnabled")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("AiReplyDelayMinutes")
-                        .HasColumnType("INTEGER");
-
                     b.Property<int>("ClassReminderChannel")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -1100,9 +992,6 @@ namespace Genie.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(true);
-
-                    b.Property<bool>("IsExamWeek")
-                        .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsMuted")
                         .HasColumnType("INTEGER");
@@ -1300,21 +1189,6 @@ namespace Genie.Api.Migrations
                     b.Navigation("Comment");
 
                     b.Navigation("Post");
-                });
-
-            modelBuilder.Entity("Genie.Api.Models.GenieCommentFeedback", b =>
-                {
-                    b.HasOne("Genie.Api.Models.Comment", null)
-                        .WithMany()
-                        .HasForeignKey("CommentId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Genie.Api.Models.User", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Genie.Api.Models.ImportHistory", b =>

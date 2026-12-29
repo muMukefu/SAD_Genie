@@ -89,7 +89,7 @@ public class PostsController : ControllerBase
     }
 
     /// <summary>
-    /// 删除评论：仅作者本人可删（本期无管理员角色）；AI 回答不允许物理删除。
+    /// 删除评论：作者软删除自己的评论，保留楼中楼结构。
     /// </summary>
     [HttpDelete("comments/{commentId:guid}")]
     public async Task<IActionResult> DeleteComment(Guid commentId, CancellationToken cancellationToken)

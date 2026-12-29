@@ -86,7 +86,6 @@ builder.Services.AddScoped<IHomeService, HomeService>();
 builder.Services.AddScoped<IGenieIntentClassifier, RuleBasedGenieIntentClassifier>();
 builder.Services.AddScoped<IGenieQueryService, GenieQueryService>();
 builder.Services.AddScoped<ICourseMatcher, CourseMatcher>();
-builder.Services.AddScoped<IConceptRetriever, KeywordConceptRetriever>();
 builder.Services.AddScoped<IConfidenceCalculator, WeightedConfidenceCalculator>();
 builder.Services.AddScoped<IAnswerGenerator, ExtractiveAnswerGenerator>();
 var externalChat = builder.Configuration.GetValue<bool>("Genie:Model:EnableChat");
@@ -107,11 +106,6 @@ if (externalChat || vectorSearch)
     builder.Services.AddScoped<IGenieChatCompletion>(services => services.GetRequiredService<GenieModelClient>());
 }
 
-if (externalChat)
-    builder.Services.AddKeyedScoped<IAnswerGenerator, ExternalGenieAnswerGenerator>(GenieAgentJob.GeneratorKey);
-else
-    builder.Services.AddKeyedScoped<IAnswerGenerator, ExtractiveAnswerGenerator>(GenieAgentJob.GeneratorKey);
-
 if (vectorSearch)
 {
     var connectionString = useTeamDatabase ? postgres : builder.Configuration.GetConnectionString("GenieVector");
@@ -122,31 +116,24 @@ if (vectorSearch)
     builder.Services.AddSingleton<PgvectorEmbeddingStore>();
     builder.Services.AddScoped<KeywordConceptRetriever>();
     builder.Services.AddScoped<IGenieEmbeddingClient>(services => services.GetRequiredService<GenieModelClient>());
-    builder.Services.AddKeyedScoped<IConceptRetriever, PgvectorConceptRetriever>(GenieAgentJob.GeneratorKey);
+    builder.Services.AddScoped<IConceptRetriever, PgvectorConceptRetriever>();
 }
 else
 {
-    builder.Services.AddKeyedScoped<IConceptRetriever, KeywordConceptRetriever>(GenieAgentJob.GeneratorKey);
+    builder.Services.AddScoped<IConceptRetriever, KeywordConceptRetriever>();
 }
-builder.Services.AddScoped<AiReplyPlanner>();
-builder.Services.AddScoped<AiReplyGenerator>();
 builder.Services.AddScoped<AiCredentials>();
 builder.Services.AddHttpClient("CustomAi", client => client.MaxResponseContentBufferSize = 65536)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(CustomAiClient.Handler);
 builder.Services.AddScoped<CustomAiClient>();
-builder.Services.AddScoped<GenieAgentJob>();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddScoped<GenieAgentSweepJob>();
-builder.Services.AddScoped<GenieCommentFeedbackService>();
-builder.Services.AddScoped<GenieAgentStatsService>();
 builder.Services.AddScoped<GenieChatModelClient>();
 builder.Services.AddScoped<IConceptQaService, ConceptQaService>();
 builder.Services.AddScoped<IBoardService, BoardService>();
 builder.Services.AddScoped<CommunitySearchService>();
 builder.Services.AddSingleton<SearchSummaryCache>();
 builder.Services.AddScoped<PostFavoriteService>();
-builder.Services.AddScoped<IAdminReviewService, AdminReviewService>();
 builder.Services.AddScoped<ModerationService>();
 builder.Services.AddScoped<IIcsParser, IcsParser>();
 
@@ -328,14 +315,6 @@ using (var scope = app.Services.CreateScope())
     recurring.AddOrUpdate<IReminderSweepService>("reminder-sweep",
         service => service.SweepAsync(CancellationToken.None),
         cron);
-    if (GenieAgentJob.IsEnabled(app.Configuration))
-    {
-        await scope.ServiceProvider.GetRequiredService<AiReplyPlanner>()
-            .RestoreInMemoryQueueAsync(app.Lifetime.ApplicationStopping);
-        recurring.AddOrUpdate<GenieAgentSweepJob>("genie-agent-sweep",
-            service => service.SweepAsync(CancellationToken.None),
-            "*/5 * * * *");
-    }
 }
 
 app.Run();

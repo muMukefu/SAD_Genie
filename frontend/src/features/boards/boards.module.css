@@ -88,11 +88,6 @@
   background: var(--color-surface);
 }
 
-.commentAi {
-  border-color: #d6bbfb;
-  background: var(--color-purple-weak);
-}
-
 .commentMeta {
   display: flex;
   flex-wrap: wrap;

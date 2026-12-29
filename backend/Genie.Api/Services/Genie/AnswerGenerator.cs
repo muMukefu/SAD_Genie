@@ -4,9 +4,6 @@ public record GeneratedAnswer(string Answer, bool UsedModel, IReadOnlyList<Guid>
 
 public interface IAnswerGenerator
 {
-    /// <summary>外部模型适配器设为 true，使超时和失败的调用也纳入监控。</summary>
-    bool UsesExternalModel => false;
-
     /// <summary>
     /// 基于检索到的学习交流区内容生成带引用的建议性回答。
     /// 当前为抽取式兜底（L1 规则，不调用大模型）；接入 API Key 后可用

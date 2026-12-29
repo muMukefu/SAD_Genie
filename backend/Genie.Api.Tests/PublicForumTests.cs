@@ -35,8 +35,6 @@ public class PublicForumTests
         Assert.Equal(free.Id, (await service.FeedAsync(reader.Id, null, null, null, false, 1, 1, default)).Items[0].Id);
         var search = await service.FeedAsync(reader.Id, "语音", b.Id, PostZone.QnA, false, 1, 10, default);
         Assert.Equal(2, Assert.Single(search.Items).Tags!.Count);
-        Assert.True(await GenieAgentJob.EligiblePosts(db).AnyAsync(p => p.Id == tagged.Id));
-        Assert.False(await GenieAgentJob.EligiblePosts(db).AnyAsync(p => p.Id == free.Id));
         await service.CreateCommentAsync(reader.Id, tagged.Id, new CreateCommentRequest { Content = "回答" }, default);
         await service.ToggleLikeAsync(reader.Id, tagged.Id, default);
         var favorites = new PostFavoriteService(db);
@@ -72,10 +70,7 @@ public class PublicForumTests
             """);
         await db.Database.MigrateAsync();
         db.ChangeTracker.Clear();
-        Assert.True((await db.Users.FindAsync(user.Id))!.AiReplyDefaultEnabled);
-        var disabled = await db.Users.FindAsync(other.Id);
-        Assert.False(disabled!.AiReplyDefaultEnabled);
-        Assert.Equal(30, disabled.AiReplyDelayMinutes);
+        Assert.NotNull(await db.Users.FindAsync(other.Id));
         var detail = await service.GetPostAsync(user.Id, old.Id, default);
         Assert.Equal(course.Id, Assert.Single(detail!.Post.Tags!).Id);
         Assert.Single(detail.Comments);

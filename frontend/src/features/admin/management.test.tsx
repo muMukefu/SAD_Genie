@@ -22,7 +22,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.spyOn(moderationApi, 'overview').mockResolvedValue({
-    users: 5, posts: 20, comments: 4, muted: 0, pending: 2, reviews: 1, trend: [],
+    users: 5, posts: 20, comments: 4, muted: 0, pending: 2, trend: [],
   });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

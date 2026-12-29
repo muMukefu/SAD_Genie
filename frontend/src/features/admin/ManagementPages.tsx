@@ -43,7 +43,6 @@ function Listing<K extends keyof Sections>({ section, tabs, placeholder, empty, 
     setNotice('已完成操作，详情可在操作日志中查看。');
     setDialog(null);
     void client.invalidateQueries({ queryKey: ['management'] });
-    void client.invalidateQueries({ queryKey: ['reviewQueue'] });
     if (dialog?.removal) {
       void client.invalidateQueries({ queryKey: ['post', dialog.removal.postId] });
       void client.invalidateQueries({ queryKey: ['community'] });

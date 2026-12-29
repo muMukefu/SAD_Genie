@@ -21,11 +21,6 @@ public record PostResponse(
     int FavoriteCount = 0,
     IReadOnlyList<CourseTagResponse>? Tags = null)
 {
-    public bool? AiReplyEnabled { get; init; }
-    public int? AiReplyDelayMinutes { get; init; }
-    public DateTime? AiReplyDueAt { get; init; }
-    public AiReplyState AiReplyState { get; init; }
-    public string? AiReplySkipReason { get; init; }
     public bool IsPinned { get; init; }
     public bool IsFeatured { get; init; }
 }
@@ -55,31 +50,18 @@ public record LikeResponse(bool Liked, int LikeCount);
 public record CommentResponse(
     Guid Id,
     string? AuthorNickname,
-    bool IsAIAnswer,
-    double? Confidence,
-    ReviewStatus ReviewStatus,
     string Content,
     DateTime CreatedAt,
-    bool IsGenieGuidance = false,
-    IReadOnlyList<GeniePostCitation>? AISources = null,
     Guid? AuthorId = null,
-    bool FeedbackSubmitted = false,
     AuthorType AuthorType = AuthorType.Human,
-    string? AiModelName = null,
     Guid? ParentCommentId = null,
     Guid? ReplyToCommentId = null,
     string? ReplyToNickname = null,
     bool IsDeleted = false);
 
-public record GeniePostCitation(Guid PostId, string Title, string SourceUrl);
-
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public class CreatePostRequest
 {
-    public bool? AiReplyEnabled { get; set; }
-    [Range(0, 120), JsonNumberHandling(JsonNumberHandling.Strict)]
-    public int? AiReplyDelayMinutes { get; set; }
-
     [Required, MaxLength(3)]
     public Guid[] CourseIds { get; set; } = [];
 

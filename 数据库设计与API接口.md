@@ -24,12 +24,12 @@ dotnet run
 
 ### 首次启动 / 拉取新迁移后
 
-项目**不会自动建库**，需先应用迁移生成 `genie.db`：
+开发环境启动时会自动升级 SQLite 库。先按[备份说明](backend/db/README.md#学习交流区迁移-52)保存旧库，再显式迁移 `genie.db`：
 
 ```powershell
 cd backend\Genie.Api
 dotnet tool restore                          # 恢复本地 dotnet-ef 工具（见 backend/dotnet-tools.json）
-dotnet tool run dotnet-ef database update    # 应用迁移，生成/更新 SQLite 库
+dotnet ef database update --context GenieDbContext    # 应用迁移，生成/更新 SQLite 库
 dotnet run
 ```
 
@@ -95,7 +95,7 @@ erDiagram
 | QuietHoursStartMinute | int | 免打扰开始（当日分钟数 0-1439，默认 1320=22:00） |
 | QuietHoursEndMinute | int | 免打扰结束（当日分钟数 0-1439，默认 360=06:00；可早于开始，表示跨午夜） |
 | TimezoneOffsetMinutes | int | 本地时区相对 UTC 的偏移分钟数（默认 480=+08:00，服务端固定，不暴露给接口） |
-| IsExamWeek | bool | 用户手动设置，默认 false；影响 Genie 自动触发间隔 |
+| AiProvider / AiBaseUrl / AiModel | enum / string? / string? | 问答与搜索摘要共用模型来源，密钥加密保存在 AiApiKeyCipher |
 | CreatedAt | DateTimeOffset | 注册时间 |
 
 #### CourseOffering（课程开课，原 Course）
@@ -271,7 +271,7 @@ erDiagram
 | BoardId | Guid? | 新帖为 null，全站登录可见。旧帖保留板块外键，限定原受众 |
 | AuthorId | Guid | 作者 |
 | Title / Content | string | 标题/正文 |
-| Zone | enum | QnA（Genie 唯一可作用分区） / Casual |
+| Zone | enum | QnA（问题讨论） / Casual（学习分享） |
 | TeachingWeek | int? | 教学周（1-30） |
 | CreatedAt | DateTime | 发布时间 |
 
@@ -299,30 +299,18 @@ erDiagram
 | UserId / PostId | Guid | 联合主键，同一用户对同一帖子只存一条（幂等：已存在再点 = 取消） |
 | CreatedAt | DateTimeOffset | 点赞时间 |
 
-#### Comment（评论 / AI 回答，R11）
+#### Comment（学习交流区评论）
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | Id | Guid | 主键 |
 | PostId | Guid | 外键 |
-| AuthorId | Guid? | 作者（AI 回答为 null） |
+| AuthorId | Guid? | 用户 ID，系统消息可为空 |
 | ParentId / ReplyToCommentId | Guid? | 根评论两项为空。回复分别记录根评论与直接回复目标，最多两层 |
 | IsDeleted | bool | 作者自删和管理员删评均保留楼层及子回复。详情显示删除占位，楼层计数包含占位。我的评论和后台内容列表排除已删项，举报证据单独保留 |
 | Content | string | 内容 |
-| IsAIAnswer | bool | 是否 AI 生成（原 IsAI） |
-| IsGenieGuidance | bool | 是否 Genie 求助引导 |
-| Confidence | double? | 置信度 0-1（AI 回答） |
-| ReviewStatus | enum | None / Pending / Passed / Rejected（BR10 分级隐藏依据） |
-| NegativeCount | int | 负反馈计数 |
-| IsHidden | bool | 回答是否已隐藏 |
+| AuthorType | enum | Human (0) 或 System (3) |
+| IsHidden | bool | 评论是否隐藏 |
 | CreatedAt | DateTime | 时间 |
-
-#### GenieCommentFeedback（AI 评论负反馈）
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| CommentId / UserId | Guid | 联合主键，同一用户对同一回答只计一次 |
-| Kind | enum | Dislike / Report |
-| CreatedAt | DateTimeOffset | 提交时间 |
 
 #### 论坛治理（迁移 20261219191516_ForumModeration）
 
@@ -349,7 +337,7 @@ AdminAction（管理操作日志）
 |---|---|---|
 | Id | long | 自增主键 |
 | ActorId | Guid | 操作人 |
-| Action | string | 动作，如删除帖子、删除评论、禁言、设为管理员、通过 AI 回答 |
+| Action | string | 删除帖子、删除评论、禁言、设为管理员等操作 |
 | TargetId / Target | Guid / string | 被操作对象 ID 与名称 |
 | Reason | string? | 操作原因 |
 | CreatedUtc | DateTime | 时间 |
@@ -396,7 +384,7 @@ AdminAction（管理操作日志）
 | UserId | Guid | 外键 |
 | Question | string | 用户问题 |
 | Intent | enum | Genie 意图 |
-| AnswerType | enum | Structured / Concept / Refused |
+| AnswerType | enum | Structured / Concept / General / Refused |
 | WasSuccessful | bool | 是否按预期处理 |
 | Confidence | double? | 概念问答置信度（结构化为 null） |
 | UsedModel | bool | 是否调用大模型（当前 L1 规则抽取为 false） |
@@ -416,7 +404,6 @@ AdminAction（管理操作日志）
 | **TodoStatus** | Draft / Published / Completed / Cancelled | 待办状态 |
 | **EventScope** | Personal / Course / Campus | 待办可见范围 |
 | **EventSourceType** | Manual / SchoolSystem / CourseStaff / Community / Imported | 待办来源 |
-| **ReviewStatus** | None / Pending / Passed / Rejected | AI 回答复核状态 |
 | **ReminderType** | Class / Todo | 提醒类型（原 DDL 已改为 Todo） |
 | **ReminderChannel** | LocalNotification / Push / InApp | 提醒渠道 |
 | **ReminderDeliveryStatus** | Pending / Scheduled / Triggered / Failed / Cancelled | 投递状态 |
@@ -429,7 +416,7 @@ AdminAction（管理操作日志）
 | **ImportStatus** | Success / Failed / Partial | 导入结果 |
 | **IdentityStatus** | Unverified / InviteVerified / CampusVerified | 身份状态 |
 | **GenieIntent** | NextClass / UpcomingDDL / ExamQuery / LectureQuery / LocationQuery / ScheduleChangeQuery / ConceptQuery / Unknown | Genie 意图 |
-| **GenieAnswerType** | Structured / Concept / Refused | 回答类型 |
+| **GenieAnswerType** | Structured / Concept / General / Refused | 回答类型 |
 
 ---
 
@@ -580,13 +567,13 @@ AdminAction（管理操作日志）
 | PUT | `/api/community/highlights/{postId}` | 管理员提交 isPinned 与 isFeatured 两个布尔值，非管理员返回 403 | ✅ |
 | POST | `/api/posts` | title（1–100）、content（1–2000）、zone（QnA 或 Casual）、可选 teachingWeek（1–30）、courseIds（0–3 个不同的有效公共课程 ID）。成功返回 201 | ✅ |
 | POST | `/api/boards/{boardId}/posts` | 已停用，返回 410，防止旧客户端在未提示范围时公开发帖 | 已停用 |
-| GET | `/api/posts/{id}` | 帖子详情 + 评论（BR10 分级隐藏已生效） | ✅ |
+| GET | `/api/posts/{id}` | 帖子详情及可见楼层 | ✅ |
 | POST | `/api/posts/{id}/comments` | 发表评论，可选 parentCommentId 指向直接回复目标。跨帖、已删除、不可见或非人工目标返回 400。根评论删除后仍可回复其可见子评论 | ✅ |
 | DELETE | `/api/posts/{id}` | 删帖（仅作者本人；非作者返回 404，不泄露存在性。管理员治理他人内容走 §3.6.1 的 `/api/admin/remove`） | ✅ |
 | GET | `/api/boards` | 我加入的看板列表（从 Enrollment 推导） | ✅ |
 | GET | `/api/posts?boardId=&search=` | 搜索帖子（关键词匹配标题/正文，仅用于旧帖，分页同列表） | ✅ |
 | POST | `/api/posts/{id}/like` | 点赞 / 取消（幂等 toggle，返回 `{ liked, likeCount }`） | ✅ |
-| DELETE | `/api/posts/comments/{id}` | 删除评论（仅作者本人可删自己的人工评论；AI 回答不允许物理删除，其下架走管理员复核「驳回」。管理员删除他人评论走 §3.6.1） | ✅ |
+| DELETE | `/api/posts/comments/{id}` | 作者软删除评论，保留楼层 | ✅ |
 | POST | `/api/reports` | 举报公开帖子或人工评论，body 为 postId、可选 commentId 与 1–300 字 reason；同一用户对同一对象只保留一条开启中的举报 | ✅ |
 
 #### 交流角搜索 v2（#48）
@@ -630,23 +617,19 @@ AdminAction（管理操作日志）
 - 同一进程按用户、模型、标准化关键词、全部结果 ID 和有序摘要来源缓存成功摘要 10 分钟。并发请求共享生成任务，命中不扣额度。实际调用前预扣每日共享 50 次额度中的一次，超时不退回。
 - 前端提交时搜索，保持后端顺序，摘要为空时隐藏卡片。性能数据见[实库基线](docs/community-search-postgres-baseline.md)。
 
-### 3.6.1 管理员复核与论坛治理 `/api/admin`
+### 3.6.1 管理员与论坛治理 `/api/admin`
 
 > 仅 `User.Role=Admin` 可访问；权限每次查库校验（不依赖 JWT 中的 role claim，避免 24h 窗口内降权滞后）。首个管理员由开发环境启动时读取 `Admin:Emails` 白名单引导（幂等，仅 Development）。
 
 管理员有两类处置入口，所有动作都必须填写 1–300 字原因，并写入操作日志（`AdminAction` 记录操作人、对象、原因与时间）：
 
 1. **举报驱动**：学生通过 `POST /api/reports` 举报公开帖子或人工评论，管理员在举报列表中逐条「移除」或「驳回」。移除会删除内容并把相关举报置为 `Removed`，驳回只关闭举报、保留内容。
-2. **主动治理**：管理员可直接删除公共论坛内容，不要求存在举报，用于处理尚无人举报的违规内容。范围限于 `BoardId` 为空的公开帖与人工评论；课程板块旧讨论与 AI 回答不在其列，AI 回答只能通过复核「驳回」软删除。
+2. **主动治理** 管理员可直接处理公开帖和人工评论，受限课程板块中的旧讨论仍按原权限管理。
 
-AI 回答复核针对被点踩或举报后进入队列（`ReviewStatus=Pending`）的回答：通过即恢复可见，驳回为软删除（`IsHidden=true` + `ReviewStatus=Rejected`，保留负样本）。
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
-| GET | `/api/admin/review-queue?page=&pageSize=` | 待复核 AI 回答列表（仅 `IsAIAnswer && ReviewStatus=Pending`），含 AuthorType、模型名、置信度、负反馈数、所属帖子/课程、首条反馈时间，分页 | ✅ |
-| POST | `/api/admin/reviews/{commentId}/pass` | 复核通过：恢复可见（`IsHidden=false`），标记 `Passed`；同时删除对应的隐藏引导评论并回退回复数 | ✅ |
-| POST | `/api/admin/reviews/{commentId}/reject` | 复核驳回：软删除（`IsHidden=true` + `Rejected`，保留负样本），并把引导评论改写为未通过提示 | ✅ |
-| GET | `/api/admin/overview` | 近七天社区数据、待处理举报数、待复核数、最近操作 | ✅ |
+| GET | `/api/admin/overview` | 近七天社区数据、待处理举报数、最近操作 | ✅ |
 | GET | `/api/admin/users?search=&page=` | 用户列表（昵称、邮箱、角色、禁言状态），分页 | ✅ |
 | GET | `/api/admin/reports?closed=&page=` | 举报列表，closed 为 true 时查看已处理记录 | ✅ |
 | GET | `/api/admin/content?search=&comments=&page=` | 公开内容列表，comments=true 时查看人工评论 | ✅ |
@@ -673,18 +656,12 @@ AI 回答复核针对被点踩或举报后进入队列（`ReviewStatus=Pending`�
 
 ### 3.7 Genie `/api/genie`
 
-> Genie 提供同步查询和异步帖子回答。Hangfire 每 5 分钟扫描符合条件的问答帖。
+> Genie 提供独立问答与查询反馈，评论仅由用户发表。
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | POST | `/api/genie/query?tzOffsetMinutes=480` | Genie 问答（结构化检索 + 概念问答 L1 规则抽取；`tzOffsetMinutes` 为客户端时区偏移，默认 480=+08:00） | ✅ |
 | POST | `/api/genie/query/{logId}/feedback` | 对查询结果反馈（点赞/点踩，写入 QueryLog） | ✅ |
-| POST | `/api/genie/trigger/{postId}` | 发帖者手动将待回答 QnA 帖加入 Hangfire 队列，返回 `202`、`postId` 和 `jobId` | ✅ |
-| GET | `/api/genie/settings/exam-week` | 查看当前用户的考试周标记 | ✅ |
-| PUT | `/api/genie/settings/exam-week` | 更新当前用户的考试周标记，请求示例 `{"isExamWeek":true}`，成功返回 `204` | ✅ |
-| POST | `/api/genie/trigger/{logId}/feedback` | 异步触发的反馈（与同步 feedback 语义相同，当前用同步接口替代） | ◐ 已由 `/query/{logId}/feedback` 覆盖 |
-| POST | `/api/genie/comments/{id}/feedback` | 课程成员对 AI 评论点踩或举报，写入待复核状态并按阈值隐藏 | ✅ |
-| GET | `/api/genie/stats?days=30` | 异步 Agent 的检索覆盖率、回答成功率、降级和模型调用统计（需登录） | ✅ |
 
 **POST `/api/genie/query` 请求**：
 ```json
@@ -706,43 +683,17 @@ AI 回答复核针对被点踩或举报后进入队列（`ReviewStatus=Pending`�
 ```
 > `confidence` 仅概念问答（Concept）有值；置信度公式为 5 项加权，详见 design §2.4。阈值默认 0.7（`Genie:ConceptThreshold`）。
 
-#### Genie 直接问答复用 AI 回复的模型设置
+#### 共用模型偏好与凭据
 
-`POST /api/genie/query` 的请求和响应结构保持不变。Genie 问答与论坛 AI 回复使用同一套模型来源：用户在 `/api/users/me/ai-preference` 选择的 School（学校免费 API）或 Custom（自备 HTTPS 接口），只是提示词不同，不需要额外的服务端密钥。常见日程问题走本地解析，复杂问法可由所选模型提取意图、事件类型和成对的课程、日期原文，后端验证后从数据库获取事实；概念问题在证据充分时由模型基于授权论坛内容回答。模型回答的 sources 只包含已校验的引用。QueryLog.UsedModel 标记是否使用了模型解析或生成结果。未启用学校模型、未保存自备凭据或调用失败时本地处理。Genie 每次实际模型调用与论坛共用当日额度。个人数据问题（如 `MyPostCountQuery`）本地统计；本地与模型都判为未知时，用同一模型给出通用回答，`answerType` 为 `General`，不附带来源。
+问答和搜索摘要共享每日调用额度。偏好接口沿用 PascalCase 属性名。
 
-#### 2026-12-19 更新 · AI 回复偏好与凭据（#39）
-
-所有接口要求登录。偏好响应与设置页约定使用 PascalCase，帖子响应沿用 camelCase。请求不接受自定义 prompt。
-
-| 接口 | 请求与结果 |
+| 接口 | 契约 |
 | --- | --- |
-| GET /api/users/me/ai-preference | 返回下方偏好和当日用量，不返回密钥或密文 |
-| PUT /api/users/me/ai-preference | `{"AiReplyDefaultEnabled":true,"AiReplyDelayMinutes":30,"AiProvider":"School"}`，成功 204 |
+| GET /api/users/me/ai-preference | 返回 AiProvider、AiBaseUrl、AiModel、HasCustomCredential 与 DailyQuota（Limit、Used、Date），不返回密钥或密文 |
+| PUT /api/users/me/ai-preference | `{"AiProvider":"School"}` 或 `{"AiProvider":"Custom"}`，成功 204 |
 | POST /api/users/me/ai-credential | `{"BaseUrl":"https://example.org/v1","Model":"example","ApiKey":"<密钥>"}`，验证通过 204，失败 400 和脱敏原因 |
 | DELETE /api/users/me/ai-credential | 清空密文、地址和模型，切回 School，204 |
-| POST /api/posts | 新增可选 `aiReplyEnabled`、`aiReplyDelayMinutes`，分别继承用户设置 |
-| PATCH /api/posts/{postId}/ai-reply | `{"aiReplyEnabled":true,"aiReplyDelayMinutes":7}`，省略保持原值，null 恢复继承。204 成功，403 非作者，404 不存在，409 已回复或并发修改 |
-| GET /api/posts/{postId} | post 新增上述覆盖值、`aiReplyDueAt`、`aiReplyState` 和仅作者可见的 `aiReplySkipReason`。comments 新增 `authorType` 和 `aiModelName` |
-| POST /api/genie/trigger/{postId} | 无请求体，立即入队 202，Location 指向详情。不可见 404，不符合条件或外部配额用完 409 |
 
-```json
-{"AiReplyDefaultEnabled":true,"AiReplyDelayMinutes":30,"AiProvider":"School","AiBaseUrl":null,"AiModel":null,"HasCustomCredential":false,"DailyQuota":{"Limit":50,"Used":3,"Date":"2026-12-19"}}
-```
-
-Users 表用 `AiReplyDefaultEnabled = NOT AIDisabled` 迁移。新增整数等待时长、AiProvider（School/Custom）、AiBaseUrl、AiModel、AiApiKeyCipher、AiDailyQuotaUsed 和 AiDailyQuotaDate。每日按服务端本地日期扣减，每次外部生成含回退共占一次，超额自动回退 L1。Posts 表保存可空覆盖值、到期时间、状态 Waiting/Answered/Skipped/Failed 和跳过或回退原因，内部使用 AiPlanId、AiJobId 处理并发和取消。Comments 表用 AuthorType 区分 Human/Ai/Guidance/System，AiModelName 为实际模型或 L1，历史未知、引导和人工评论可为空。原 isAIAnswer、isGenieGuidance、confidence、aiSources 保留。
-
-等待时长为 0–120 的 JSON 整数，越界、小数、数字字符串均返回 400。到期时间从发帖时间计算，0 或重算已过期立即入队。考试周、24 小时内相关待办和高优先级待办分别将等待上限缩短到 15、15、10 分钟。Hangfire 延迟执行，每 5 分钟扫描补偿。人工回复、关闭开关或已有 Genie 评论都会阻止重复作答。
-
-到点后严格按用户选择的提供者调用一次：`AiProvider=Custom` 调自备 API，`School` 调学校 API，两者之间不互相回退。置信度不再影响是否调用，回答一律写入，只由前端按 `<0.4`、`0.4–0.7`、`≥0.7` 三档提示核实强度。所选 API 未配置、超时或报错时才回退本地 L1，`aiModelName` 记为 `L1` 并由前端标注“本地兜底”；本地也无可引用内容时改为写入求助引导。
-
-负反馈请求使用 `{"kind":"Dislike"}` 或 `{"kind":"Report"}`。首次提交和重复提交均返回 `204`，计数与反馈类型以首次提交为准。无效类型返回 `400`，无权访问或目标不是 AI 回答时返回 `404`。新反馈将回答标为 `Pending`。置信度低于 0.70、介于 0.70（含）和 0.85（不含）、不低于 0.85 时分别累计 1、2、3 次隐藏。缺少置信度的历史回答按低档处理。低档回答达到门槛时在原帖追加一条求助引导。
-
-统计的 `days` 支持 1–30，默认 30。时间窗口按执行开始时间的 UTC 左闭右开区间计算。统计按执行尝试计数（含后台重试），涵盖手动触发和自动扫描。聚合只返回平台计数与指标。
-
-- `measuredRuns` 为成功回答、写回引导和失败尝试之和，跳过、取消及仍在运行的尝试单列。
-- `retrievalCoverage = retrievalHits / measuredRuns`，至少一条有效证据即为命中。回答不再受证据条数或置信度阈值限制，只有所选 API 失败并回退本地且本地无可引用内容时才写入引导。
-- `answerSuccessRate = answeredRuns / measuredRuns`，成功指正式回答写入数据库。分母为 0 时，两项比例返回 `null`。
-- `modelAttempts` 包含已记录的外部模型调用尝试及其超时或失败，`modelP95Ms` 取有耗时记录的调用。可配置 `Genie:EstimatedCostPerModelAttemptCny` 按每次尝试的单价估算成本。零调用返回零成本，有调用但未配单价则返回 `null`。当前本地 L1 生成器不会产生外部模型调用。
 
 ---
 
@@ -754,20 +705,19 @@ Users 表用 `AiReplyDefaultEnabled = NOT AIDisabled` 迁移。新增整数等�
 |---|---|---|---|---|
 | C3 | GenieMemory 实体（多轮上下文） | （Genie 相关接口） | §3.1 | P2 |
 | C4 | ScheduleFetcher 一键抓取（URP 课表） | `POST /api/courses/import/ics` 等 | §3.4、UC4 | P1 |
-| C5 | pgvector 向量检索（异步 Agent 支持可选接入，供应商 embedding 待联调） | （Genie 内部） | §2.4 | P2 |
+| C5 | 可选的 pgvector 检索 | Genie 概念问答 | §2.4 | P2 |
 | C6 | PostgreSQL 数据库切换（当前 SQLite） | 全局 | §5.3 | P0（上线前） |
 | C7 | 前端（完全空白） | 全部接口 | 全文档 | P0 |
-| C8 | BR10 复核队列管理接口（列表 / 通过 / 驳回） | `/api/admin/review-queue`、`/api/admin/reviews/{id}/pass`、`/reject` | R11、§2.4、§3.6.1 | ✅ |
 | C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
 | C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
-| C11 | 管理员身份与治理（`User.Role` + 启动白名单引导 + 查库鉴权；可复核被举报的 AI 回答、处置举报、删除公共论坛帖子与人工评论、禁言与角色调整，均需填写原因并写操作日志；课程板块内容与 AI 回答不在直接删除范围内） | `/api/admin/*`、`/api/reports` | §3.6.1；Design §2.4 BR10 | ✅ |
+| C11 | 管理员角色校验、处置举报、删除公开内容与禁言 | `/api/admin` | 论坛治理 | P1 |
 
 ---
 
 ## 五、优先级说明
 
 1. **P0（上线前必须）**：PostgreSQL 切换（C6）、前端（C7）。
-2. **P1（核心体验）**：课表抓取导入（C4）、复核管理（C8）、课程 CRUD 补全（C9）。
+2. **P1（核心体验）**：课表抓取导入（C4）、课程 CRUD 补全（C9）。
 3. **P2（增强/打磨）**：多轮记忆（C3）、向量检索（C5）、邮箱验证码（C10）。
 
 > 已实现接口可直接供前端对接；未实现接口按上表分工推进。后端每完成一个未实现接口，更新本清单对应状态为 ✅。

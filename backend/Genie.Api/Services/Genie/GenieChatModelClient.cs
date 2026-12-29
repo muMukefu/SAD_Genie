@@ -10,9 +10,9 @@ namespace Genie.Api.Services.Genie;
 internal sealed record SearchSummarySource(string Title, string Excerpt);
 
 /// <summary>
-/// Genie 直接问答与论坛 AI 回复共用用户在「AI 模型设置」里选择的模型来源：
+/// Genie 问答与搜索摘要共用用户在「AI 模型设置」里选择的模型来源：
 /// Custom 调用用户自备的 OpenAI 兼容接口，School 调用学校配置的模型，两者只有提示词不同。
-/// 每次实际调用与论坛回复共享每用户每天 50 次额度；未配置、超时或结果无效时返回 null，交给本地规则。
+/// 两项功能共享每用户每天 50 次调用额度。模型不可用时由调用方降级。
 /// </summary>
 public sealed class GenieChatModelClient(GenieDbContext db, AiCredentials credentials, CustomAiClient custom,
     IConfiguration config, TimeProvider clock, ILogger<GenieChatModelClient> logger,
@@ -34,7 +34,7 @@ public sealed class GenieChatModelClient(GenieDbContext db, AiCredentials creden
         例：明天高数和后天数据库分别要交啥 → scopes 为 [{"course":"高数","date":"明天"},{"course":"数据库","date":"后天"}]。
         """;
 
-    // 概念问答直接面向提问者作答，不使用“回复帖子/楼主”的口吻，与论坛自动回复的提示词区分开。
+    // 概念问答直接面向提问者作答，不使用“回复帖子/楼主”的口吻。
     private const string AnswerPrompt = """
         你是学习交流区的 Genie 问答助手，正在直接回答用户的提问。
         优先依据提供的学习交流区资料，用提问者的语言简明作答；证据不足时说明目前资料有限，并给出可执行的建议，
@@ -125,7 +125,7 @@ public sealed class GenieChatModelClient(GenieDbContext db, AiCredentials creden
         {
             var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, ct);
             var customModel = user.AiProvider == AiProvider.Custom;
-            if (customModel ? !AiReplyGenerator.CustomReady(user) :
+            if (customModel ? !AiModelUsage.CustomReady(user) :
                 school is null || !config.GetValue("Genie:Model:EnableChat", false)) return null;
 
             // 当前仅公开 Feed。所有返回 ID 和实际发送的有序摘录共同决定摘要是否可复用。
@@ -168,7 +168,7 @@ public sealed class GenieChatModelClient(GenieDbContext db, AiCredentials creden
 
     private async Task<string?> ChatCustomAsync(Models.User user, string system, string input, CancellationToken ct)
     {
-        if (!AiReplyGenerator.CustomReady(user)) return null;
+        if (!AiModelUsage.CustomReady(user)) return null;
         try
         {
             var key = credentials.Key(user);
@@ -189,7 +189,7 @@ public sealed class GenieChatModelClient(GenieDbContext db, AiCredentials creden
         if (school is null || !config.GetValue("Genie:Model:EnableChat", false)) return null;
         if (!await ReserveAsync(userId, ct)) return null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(Math.Clamp(config.GetValue("Genie:AgentGenerationTimeoutMs", 8000), 1, 8000));
+        timeout.CancelAfter(Math.Clamp(config.GetValue("Genie:Model:TimeoutMs", 8000), 1, 8000));
         try
         {
             var text = await school.ChatAsync(system, input, timeout.Token).WaitAsync(timeout.Token);
@@ -205,5 +205,5 @@ public sealed class GenieChatModelClient(GenieDbContext db, AiCredentials creden
     }
 
     private Task<bool> ReserveAsync(Guid userId, CancellationToken ct) =>
-        AiReplyGenerator.ReserveAsync(db, userId, DateOnly.FromDateTime(clock.GetLocalNow().DateTime), ct);
+        AiModelUsage.ReserveAsync(db, userId, DateOnly.FromDateTime(clock.GetLocalNow().DateTime), ct);
 }
