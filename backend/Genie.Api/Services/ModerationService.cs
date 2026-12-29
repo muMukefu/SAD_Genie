@@ -89,7 +89,7 @@ public sealed class ModerationService(GenieDbContext db)
         {
             var comment = await db.ActiveComments.SingleOrDefaultAsync(c =>
                 c.Id == commentId && c.PostId == postId, ct)
-                ?? throw new DomainException("评论不存在或应通过 AI 复核处理", 404);
+                ?? throw new DomainException("评论不存在或不可见", 404);
             await SoftDeleteCommentAsync(db, comment, ct);
             Log(db, actor, "删除评论", comment.Id, post.Title, note);
         }

@@ -7,7 +7,6 @@ import type {
   PostZone,
   ReminderChannel,
   ReminderDeliveryStatus,
-  ReviewStatus,
   TodoPriority,
   TodoStatus,
   TodoType,
@@ -68,13 +67,6 @@ export const REMINDER_STATUS_LABELS: Record<ReminderDeliveryStatus, string> = {
   Triggered: '已触发',
   Failed: '失败',
   Cancelled: '已取消',
-};
-
-export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
-  None: '正常',
-  Pending: '待复核',
-  Passed: '复核通过',
-  Rejected: '复核驳回',
 };
 
 export const GENIE_ANSWER_TYPE_LABELS: Record<GenieAnswerType, string> = {

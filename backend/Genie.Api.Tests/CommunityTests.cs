@@ -105,11 +105,14 @@ public class CommunityTests
             .UseSqlite(connection).Options);
         const string previous = "20261224134620_AddCommentThreading";
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(previous);
+        await migrator.MigrateAsync();
         var owner = (await TestDb.CreateUserAsync(db, "owner@example.org")).Id;
         var reader = (await TestDb.CreateUserAsync(db, "reader@example.org")).Id;
         var boards = new BoardService(db);
         var post = await boards.PublishAsync(owner, new() { Title = "旧帖", Content = "内容" }, default);
+        // 业务实体仅适用于最新结构。先准备数据，再回退到旧版消息表。
+        db.ChangeTracker.Clear();
+        await migrator.MigrateAsync(previous);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO ForumActivities(Id, ActorId, PostId, CreatedAt)
             VALUES ({Guid.NewGuid()}, {reader}, {post.Id}, {DateTime.UtcNow})

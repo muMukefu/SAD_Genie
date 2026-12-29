@@ -22,8 +22,6 @@ internal sealed class ExternalGenieAnswerGenerator(GenieModelClient client) : IA
 
     internal static string InstructionsFor(int evidenceCount) => evidenceCount > 0 ? Instructions : GeneralInstructions;
 
-    public bool UsesExternalModel => true;
-
     public async Task<GeneratedAnswer> GenerateAsync(string question, IReadOnlyList<RetrievedPost> context,
         CancellationToken cancellationToken)
     {

@@ -30,16 +30,11 @@ public class GenieDbContext : DbContext
     public DbSet<PostLike> PostLikes => Set<PostLike>();
     public DbSet<Comment> Comments => Set<Comment>();
 
-    // 历史 AI 评论仍存档，交流区的回复数和热度只统计可见的人工回复。
-    internal IQueryable<Comment> VisibleReplies => Comments.Where(c =>
-        !c.IsHidden && !c.IsAIAnswer && !c.IsGenieGuidance && c.NegativeCount < 2
-        && c.AuthorType != AuthorType.Ai && c.AuthorType != AuthorType.Guidance);
+    internal IQueryable<Comment> VisibleReplies => Comments.Where(c => !c.IsHidden);
 
     // 楼层列表保留删除占位，正文查询和互动只能使用有效评论。
     internal IQueryable<Comment> ActiveComments => VisibleReplies.Where(c => !c.IsDeleted && c.AuthorId != null);
 
-    public DbSet<GenieCommentFeedback> GenieCommentFeedbacks => Set<GenieCommentFeedback>();
-    public DbSet<GenieAgentRun> GenieAgentRuns => Set<GenieAgentRun>();
     public DbSet<ImportHistory> ImportHistories => Set<ImportHistory>();
     public DbSet<QueryLog> QueryLogs => Set<QueryLog>();
     public DbSet<TermCalendar> TermCalendars => Set<TermCalendar>();
@@ -245,9 +240,6 @@ public class GenieDbContext : DbContext
         {
             entity.HasIndex(comment => comment.PostId);
             entity.HasIndex(comment => new { comment.PostId, comment.ParentId, comment.CreatedAt });
-            entity.HasIndex(comment => new { comment.PostId, comment.IsGenieGuidance }, "IX_Comments_PostId_Genie")
-                .IsUnique()
-                .HasFilter("\"IsAIAnswer\" OR \"IsGenieGuidance\"");
 
             entity.HasOne(comment => comment.Post)
                 .WithMany(post => post.Comments)
@@ -258,18 +250,6 @@ public class GenieDbContext : DbContext
                 .HasForeignKey(comment => comment.AuthorId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
-
-        modelBuilder.Entity<GenieCommentFeedback>(entity =>
-        {
-            // 点踩和举报共用同一个键，同一用户的重试或换类型提交只计一次。
-            entity.HasKey(feedback => new { feedback.CommentId, feedback.UserId });
-            entity.HasOne<Comment>().WithMany().HasForeignKey(feedback => feedback.CommentId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne<User>().WithMany().HasForeignKey(feedback => feedback.UserId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<GenieAgentRun>().HasIndex(run => run.StartedAtUtc);
 
         modelBuilder.Entity<ImportHistory>(entity =>
         {

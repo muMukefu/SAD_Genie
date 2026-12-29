@@ -7,7 +7,7 @@ import { PageHeader } from '../../shared/components/PageHeader';
 import { errorMessage } from '../../shared/lib/errors';
 
 const key = ['ai-preference'];
-export function AiReplySettingsPage() {
+export function AiModelSettingsPage() {
   const client = useQueryClient();
   const preference = useQuery({ queryKey: key, queryFn: ({ signal }) => aiPreferenceApi.get(signal), retry: false });
   const [provider, setProvider] = useState<AiPreference['AiProvider']>('School');
@@ -63,7 +63,7 @@ export function AiReplySettingsPage() {
   }
 
   return <div className="page">
-    <PageHeader title="AI 模型设置" subtitle="选择问答小助手使用的模型来源，查看今日用量。" backTo="/me" backLabel="返回我的" />
+    <PageHeader title="AI 模型设置" subtitle="问答小助手和搜索摘要共用模型及每日额度。" backTo="/me" backLabel="返回我的" />
     {preference.isPending && <p>正在读取设置…</p>}
     {preference.isError && <p className="form-error" role="alert">读取模型设置失败。{errorMessage(preference.error)}</p>}
     {data && <>
@@ -80,7 +80,7 @@ export function AiReplySettingsPage() {
         <FormField label="Base URL" htmlFor="ai-base"><TextInput id="ai-base" type="url" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} /></FormField>
         <FormField label="Model" htmlFor="ai-model"><TextInput id="ai-model" value={model} onChange={event => setModel(event.target.value)} /></FormField>
         <FormField label="API Key" htmlFor="ai-key"><TextInput id="ai-key" type="password" autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value)} /></FormField>
-        <label><input type="checkbox" checked={privacyConfirmed} onChange={event => setPrivacyConfirmed(event.target.checked)} /> 我了解：使用自备 API 时，问题内容将发送给我选择的模型服务商。</label>
+        <label><input type="checkbox" checked={privacyConfirmed} onChange={event => setPrivacyConfirmed(event.target.checked)} /> 我了解使用自备 API 时，服务商会收到问题和相关资料，生成搜索摘要时还会收到公开帖标题和摘录。</label>
         <div className="row"><Button onClick={() => void saveCredential()} disabled={!privacyConfirmed || !baseUrl.trim() || !model.trim() || !apiKey.trim() || busy}>验证并保存</Button>{data.HasCustomCredential && <Button variant="secondary" onClick={() => void clearCredential()} disabled={busy}>清除凭据</Button>}</div>
       </section>}
       {data.DailyQuota?.Date && data.DailyQuota.Limit > 0 && <p className="small muted">今日用量：{data.DailyQuota.Used} / {data.DailyQuota.Limit}（{data.DailyQuota.Date}）</p>}
@@ -88,4 +88,3 @@ export function AiReplySettingsPage() {
     </>}
   </div>;
 }
-

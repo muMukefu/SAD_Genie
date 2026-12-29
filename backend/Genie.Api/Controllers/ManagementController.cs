@@ -54,7 +54,6 @@ public sealed class ManagementController(GenieDbContext db, ModerationService mo
             muted = await db.Users.CountAsync(u => u.IsMuted, ct),
             posts = await posts.CountAsync(ct), comments = await comments.CountAsync(ct),
             pending = await db.ForumReports.CountAsync(r => r.State == ReportState.Pending, ct),
-            reviews = await db.Comments.CountAsync(c => c.IsAIAnswer && !c.IsGenieGuidance && c.ReviewStatus == ReviewStatus.Pending, ct),
             trend
         });
     }

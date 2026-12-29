@@ -57,6 +57,38 @@ public partial class CommunitySearchTests(Xunit.Abstractions.ITestOutputHelper o
             NullLogger<GenieChatModelClient>.Instance, school), cache ?? new SearchSummaryCache(memory));
     }
 
+    [Fact]
+    public async Task ModelPreferenceChangesDoNotPublishCommentsOrResetUsage()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "settings@example.invalid");
+        var clock = TimeProvider.System;
+        user.AiDailyQuotaDate = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        user.AiDailyQuotaUsed = 4;
+        await db.SaveChangesAsync();
+        var boards = new BoardService(db);
+        var post = await boards.PublishAsync(user.Id, new()
+            { Title = "讨论", Content = "问题", Zone = PostZone.QnA }, default);
+        var credentials = new AiCredentials(db, new EphemeralDataProtectionProvider(), new CustomAiClient(new Stub("")));
+        var controller = new AiPreferencesController(db, credentials, clock)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", user.Id.ToString())]))
+                }
+            }
+        };
+        Assert.IsType<NoContentResult>(await controller.Put(new() { AiProvider = AiProvider.Custom }, default));
+        var result = Assert.IsType<OkObjectResult>(await controller.Get(default));
+        var settings = Assert.IsType<AiPreferenceResponse>(result.Value);
+        Assert.Equal(AiProvider.Custom, settings.AiProvider);
+        Assert.Equal(4, settings.DailyQuota.Used);
+        Assert.Equal(50, settings.DailyQuota.Limit);
+        Assert.Empty((await boards.GetPostAsync(user.Id, post.Id, default))!.Comments);
+    }
+
     private static async Task<Guid> SeedAsync(GenieDbContext db)
     {
         var user = await TestDb.CreateUserAsync(db, "author@example.org");

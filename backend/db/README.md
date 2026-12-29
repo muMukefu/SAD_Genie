@@ -59,7 +59,7 @@ backend/db/bin/team/Genie.Api.exe，再用 Stop-Process -Id 加对应进程号�
 代码更新后先执行 `dotnet publish backend/Genie.Api -c Release -o backend/db/bin/team`。
 关闭团队服务也会关闭 15432 转发。数据库容器保留在本机 5432。
 
-两人日常开发运行以下命令中的一条。个人库关闭后台任务，涉及 AI 自动回复和提醒的联调请使用公共 API。
+两人日常开发运行以下命令中的一条。个人库关闭后台任务，涉及提醒的联调请使用公共 API。
 
 ```powershell
 # 主机使用 genie_dev_01
@@ -74,3 +74,18 @@ backend/db/bin/team/Genie.Api.exe，再用 Stop-Process -Id 加对应进程号�
 前端成员先接受设备共享，主机重启脚本时追加 -FrontendIP 参数，多个地址用逗号分隔。
 前端成员在 frontend 目录设置 `$env:API_PROXY_TARGET='http://100.100.10.1:5080'` 后运行
 `npm run dev`，保留 /api 相对路径。API 和数据库入口仅用于 Tailscale。
+
+## 学习交流区迁移 #52
+
+停止旧版本 API 和任务进程，核对目标库。开发环境 SQLite 会在启动时自动升级，须在**启动新版之前**备份。SQLite 可用 `sqlite3 genie.db ".backup 'before-52.db'"`。PostgreSQL 可用 `pg_dump -Fc --file=before-52.dump`，由 libpq 环境变量指定目标。将备份放在仓库外，按原库的权限保管并验证可恢复性。
+
+在 `backend/Genie.Api` 下按数据库类型选择一条命令。SQLite 使用 `ConnectionStrings__DefaultConnection` 或默认的 `genie.db`，PostgreSQL 使用 `GENIE_PG_MIGRATION`。
+
+```powershell
+dotnet ef database update RemoveForumAutomation --context GenieDbContext
+dotnet ef database update RemoveForumAutomation --context PostgresContext
+```
+
+迁移按旧标记及作者类型物理删除模型评论和引导，清除相关消息、举报副本及专属任务和反馈数据。人工回复保留正文，已删除的引用目标置空。迁移保留普通系统消息、人工评论的隐藏状态、模型凭据、每日用量及独立问答记录。检查评论与回复计数、搜索摘要、问答和提醒，再部署匹配的前端。
+
+将命令中的 `RemoveForumAutomation` 换为 `ForumActivityRecipient` 可回滚表结构。**结构回滚无法恢复删除的数据**。需要恢复旧内容时，从迁移前备份还原整库。

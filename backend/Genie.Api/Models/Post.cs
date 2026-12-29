@@ -9,15 +9,6 @@ namespace Genie.Api.Models;
 /// </summary>
 public class Post
 {
-    public bool? AiReplyEnabled { get; set; }
-    public int? AiReplyDelayMinutes { get; set; }
-    public DateTime? AiReplyDueAt { get; set; }
-    public AiReplyState AiReplyState { get; set; }
-    public string? AiReplySkipReason { get; set; }
-    public string? AiJobId { get; set; }
-    [ConcurrencyCheck]
-    public Guid AiPlanId { get; set; }
-
     [Key]
     public Guid Id { get; set; }
 
@@ -55,11 +46,6 @@ public class Post
     /// 回复数（冗余字段）
     /// </summary>
     public int ReplyCount { get; set; } = 0;
-
-    /// <summary>
-    /// 是否有人工回复
-    /// </summary>
-    public bool HasHumanReply { get; set; } = false;
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime UpdatedAt { get; set; } = DateTime.Now;

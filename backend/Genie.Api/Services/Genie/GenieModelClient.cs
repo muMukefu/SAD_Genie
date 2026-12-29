@@ -32,7 +32,7 @@ internal interface IGenieEmbeddingClient
     Task<float[][]> EmbedAsync(string[] input, CancellationToken cancellationToken);
 }
 
-/// <summary>学校模型的对话入口，Genie 问答与论坛回复共用同一份接入配置。</summary>
+/// <summary>学校模型的对话入口，Genie 问答与搜索摘要共用同一份接入配置。</summary>
 public interface IGenieChatCompletion
 {
     Task<string> ChatAsync(string instructions, string input, CancellationToken cancellationToken);

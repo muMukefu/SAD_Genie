@@ -1,7 +1,7 @@
 import { api } from './client';
 
 export interface Overview {
-  users: number; posts: number; comments: number; muted: number; pending: number; reviews: number;
+  users: number; posts: number; comments: number; muted: number; pending: number;
   trend: { date: string; posts: number; comments: number }[];
 }
 export interface Report {
