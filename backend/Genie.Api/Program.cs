@@ -218,10 +218,28 @@ if (teamHost != null)
     if (!TeamAccess.ValidAddress(teamHost) || string.IsNullOrEmpty(postgres) ||
         builder.Environment.IsDevelopment() || jwtKey.Length < 40 || jwtKey.Contains("Dev-Only"))
         throw new InvalidOperationException("Invalid team host configuration");
-    builder.WebHost.UseUrls($"http://{teamHost}:5080");
-    builder.Services.AddHostedService<TeamAccess>();
+    if (builder.Configuration.GetValue<bool>("Team:MobileOnly"))
+        builder.WebHost.UseUrls($"https://{teamHost}:5443");
+    else
+    {
+        builder.WebHost.UseUrls($"http://{teamHost}:5080");
+        builder.Services.AddHostedService<TeamAccess>();
+    }
+}
+var classroom = builder.Environment.IsEnvironment("Classroom");
+if (classroom)
+{
+    builder.Services.ConfigureHttpJsonOptions(o =>
+        o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    if (!string.IsNullOrEmpty(postgres) || teamHost != null || externalChat || vectorSearch || runJobs ||
+        builder.Configuration.GetConnectionString("DefaultConnection") != "Data Source=classroom.db" ||
+        jwtKey.Length < 40 || jwtKey.Contains("Dev-Only"))
+        throw new InvalidOperationException("Classroom requires isolated settings.");
+    builder.WebHost.UseUrls("http://127.0.0.1:5197");
+    builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 1024 * 1024);
 }
 var app = builder.Build();
+if (classroom) await Genie.Api.Classroom.ConfigureAsync(app);
 if (teamHost != null)
 {
     var peers = builder.Configuration["Team:ApiPeers"]!.Split(',', StringSplitOptions.TrimEntries);
@@ -290,9 +308,9 @@ if (app.Environment.IsDevelopment())
     app.UseHangfireDashboard("/hangfire");
 }
 
-if (teamHost == null) app.UseHttpsRedirection();
+if (teamHost == null && !classroom) app.UseHttpsRedirection();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.UseCors();
+if (!classroom) app.UseCors();
 
 // 认证 & 授权（顺序：Authentication 必须在 Authorization 之前）
 app.UseAuthentication();

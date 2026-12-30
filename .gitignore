@@ -64,3 +64,6 @@ Desktop.ini
 # 第三方参考工具（仅本地参考，不入库）
 # =========================
 ics导入工具/
+
+# Local Android build tools and caches
+.android-local/
