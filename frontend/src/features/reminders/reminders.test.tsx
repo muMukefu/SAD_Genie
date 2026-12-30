@@ -77,7 +77,7 @@ describe('提醒设置与投递', () => {
     const triggered = vi.spyOn(remindersApi, 'triggered').mockResolvedValue(undefined);
     mount(h(ReminderHost));
     await screen.findByText('课前提醒');
-    await waitFor(() => expect(triggered).toHaveBeenCalledTimes(1));
+    expect(triggered).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '知道了' }));
     await waitFor(() => expect(screen.queryByText('课前提醒')).toBeNull());
     expect(triggered).toHaveBeenCalledTimes(1);
@@ -93,12 +93,14 @@ describe('提醒设置与投递', () => {
     await waitFor(() => expect(triggered).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('button', { name:'知道了' })).toBeNull();
   });
-  it('未授权浏览器通知不会误记为已触发', async () => {
+  it('未授权浏览器通知时回退到弹窗，确认后回传', async () => {
     vi.stubGlobal('Notification', Object.assign(vi.fn(), { permission:'denied' }));
     vi.spyOn(remindersApi, 'pending').mockResolvedValue([item('LocalNotification')]);
     const triggered = vi.spyOn(remindersApi, 'triggered').mockResolvedValue(undefined);
     mount(h(ReminderHost));
-    await screen.findByText(/浏览器通知尚未授权/);
+    await screen.findByRole('dialog');
     expect(triggered).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('知道了'));
+    await waitFor(() => expect(triggered).toHaveBeenCalledTimes(1));
   });
 });

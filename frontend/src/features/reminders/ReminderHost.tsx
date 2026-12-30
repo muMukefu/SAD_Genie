@@ -1,149 +1,170 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '../../api/client';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 import { remindersApi } from '../../api/reminders';
-import type { ReminderDeliveryResponse } from '../../api/types';
+import type { ReminderDeliveryResponse as Delivery } from '../../api/types';
 import { useSession } from '../../app/session/SessionContext';
 import { Button } from '../../shared/components/Button';
-import { Link } from 'react-router-dom';
-import { browserNotificationPermission, showBrowserNotification } from './browserNotification';
 import { Badge, TodoTypeBadge } from '../../shared/components/Badges';
 import { formatDateTime } from '../../shared/lib/datetime';
-import { REMINDER_STATUS_LABELS } from '../../shared/lib/labels';
+import { showBrowserNotification } from './browserNotification';
 import { hasBeenShown, markShown } from './dedupe';
+import { android, detailPath, keyOf, native, nativeJobs } from './native';
 import styles from './reminders.module.css';
 
-const DUE_WINDOW_MS = 15 * 60 * 1000;
+const windowMs = 15 * 60_000;
+const queryKey = ['reminders', 'pending'];
 
 export function ReminderHost() {
   const { session } = useSession();
-  const userId = session?.userId ?? '';
-  const queryClient = useQueryClient();
-  const [now, setNow] = useState(() => Date.now());
-  const [active, setActive] = useState<ReminderDeliveryResponse | null>(null);
-  const [dismissed, setDismissed] = useState<string[]>([]);
-  const [triggerError, setTriggerError] = useState<unknown>(null);
+  return session ? <DeliveryQueue key={session.userId} user={session.userId} /> : null;
+}
 
-  const pending = useQuery({
-    queryKey: ['reminders', 'pending'],
-    queryFn: ({ signal }) => remindersApi.pending(signal),
-    enabled: Boolean(userId),
-    refetchInterval: 60_000,
-  });
-
-  const trigger = useMutation({
-    mutationFn: (id: string) => remindersApi.triggered(id),
-    onSuccess: async () => {
-      setTriggerError(null);
-      await queryClient.invalidateQueries({ queryKey: ['reminders', 'pending'] });
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 404) {
-        void queryClient.invalidateQueries({ queryKey: ['reminders', 'pending'] });
-      }
-      setTriggerError(error);
-      const failed = pending.data?.find((item) => item.id === trigger.variables);
-      if (failed) setActive(failed);
-    },
+function DeliveryQueue({ user }: { user: string }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [active, setActive] = useState<Delivery | null>(null);
+  const [hint, setHint] = useState('');
+  const [tick, setTick] = useState(0);
+  const acknowledged = useRef(new Set<string>());
+  const handled = useRef(new Set<string>());
+  const { data, dataUpdatedAt } = useQuery({
+    queryKey, queryFn: ({ signal }) => remindersApi.pending(signal), refetchInterval: 60_000,
   });
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        setNow(Date.now());
-        void pending.refetch();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-    // 只在挂载时绑定监听，查询引用不参与依赖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const due = useMemo(() => {
-    return (pending.data ?? [])
-      .filter((item: ReminderDeliveryResponse) => {
-        if (item.status !== 'Pending' && item.status !== 'Scheduled') return false;
-        if (item.channel === 'Push') return false;
-        if (item.channel === 'LocalNotification' && browserNotificationPermission() !== 'granted') return false;
-        if (dismissed.includes(item.id)) return false;
-        const scheduled = new Date(item.scheduledTime).getTime();
-        if (Number.isNaN(scheduled)) return false;
-        if (scheduled > now) return false;
-        if (now - scheduled > DUE_WINDOW_MS) return false;
-        if (!userId) return false;
-        return !hasBeenShown(userId, item.id);
-      })
-      .sort((left, right) => left.scheduledTime.localeCompare(right.scheduledTime));
-  }, [pending.data, dismissed, now, userId]);
-
-  useEffect(() => {
-    if (!userId || active) return;
-    const next = due[0];
-    if (!next) return;
-    if (next.channel === 'LocalNotification') {
-      if (!showBrowserNotification(next, userId)) return;
-      setDismissed((prev) => [...prev, next.id]);
-    } else {
-      setActive(next);
+    function refresh() {
+      if (document.hidden) return;
+      setTick(t => t + 1);
+      void client.invalidateQueries({ queryKey });
     }
-    markShown(userId, next.id);
-    setTriggerError(null);
-    trigger.mutate(next.id);
-    // trigger 为 useMutation 返回值，语义稳定。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [due, active, userId]);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('reminder-permission', refresh);
+    const listener = android ? native.addListener('openReminder', event => {
+      if (event.user === user) navigate(event.path);
+    }) : null;
+    if (android) void native.account({ user }).catch(() => setHint('手机提醒初始化失败'));
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('reminder-permission', refresh);
+      void listener?.then(handle => handle.remove());
+    };
+  }, [client, navigate, user]);
 
-  if (!active) {
-    const needsPermission = pending.data?.some((item) => item.channel === 'LocalNotification')
-      && browserNotificationPermission() !== 'granted';
-    return needsPermission ? <div className={styles.permissionHint} role="status">
-      浏览器通知尚未授权，提醒会保留在待发送列表。<Link to="/me/reminders?tab=settings">前往设置授权或改用页面内提醒</Link>
-    </div> : null;
+  useEffect(() => {
+    if (!data) return;
+    let cancelled = false;
+    const items = data.filter(item => item.channel !== 'Push'
+      && (item.status === 'Pending' || item.status === 'Scheduled')
+      && Number.isFinite(Date.parse(item.scheduledTime)))
+      .sort((a, b) => Date.parse(a.scheduledTime) - Date.parse(b.scheduledTime));
+    const now = Date.now();
+    const next = items.find(item => Date.parse(item.scheduledTime) > now);
+    const timer = next && window.setTimeout(() => setTick(t => t + 1),
+      Math.min(60_000, Math.max(1, Date.parse(next.scheduledTime) - Date.now())));
+
+    async function deliver() {
+      const sent = new Set<string>();
+      let warning = '';
+      if (android) {
+        const jobs = nativeJobs(items);
+        try {
+          const result = await native.sync({ user, items: jobs, cutoff: now });
+          result.sent.forEach(key => sent.add(key));
+          if (!result.enabled && jobs.length) warning = '未开启手机通知，退出应用后无法提醒。';
+        } catch { warning = '手机通知同步失败，当前仅支持前台弹窗。'; }
+      }
+      if (cancelled) return;
+      setHint(warning);
+      let candidate: Delivery | null = null;
+      const receipts: Delivery[] = [];
+      for (const item of items) {
+        const key = keyOf(item);
+        const age = now - Date.parse(item.scheduledTime);
+        if (age < 0 || acknowledged.current.has(key)) continue;
+        if (sent.has(key) || handled.current.has(key) || hasBeenShown(user, key)) {
+          receipts.push(item);
+        } else if (age <= windowMs && !document.hidden && !active && !candidate) {
+          if (!android && item.channel === 'LocalNotification' && showBrowserNotification(item, user)) {
+            markShown(user, key);
+            receipts.push(item);
+          } else candidate = item;
+        }
+      }
+      if (active && !items.some(item => keyOf(item) === keyOf(active))) setActive(null);
+      if (candidate) setActive(candidate);
+      // A scheduled alarm is not a delivery. Only acknowledge posted notifications or handled dialogs.
+      for (const item of receipts) {
+        const key = keyOf(item);
+        if (acknowledged.current.has(key)) continue;
+        acknowledged.current.add(key);
+        handled.current.add(key);
+        markShown(user, key);
+        void remindersApi.triggered(item.id).then(() => {
+          void client.invalidateQueries({ queryKey });
+        }).catch(() => {
+          acknowledged.current.delete(key);
+          setHint('提醒状态将在下一次同步时重试。');
+        });
+      }
+    }
+    void deliver();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [active, client, data, dataUpdatedAt, tick, user]);
+
+  if (!active) return hint ? <div className={styles.permissionHint} role="status">
+    {hint}<Link to="/me/reminders?tab=settings">提醒设置</Link>
+  </div> : null;
+
+  return <ReminderDialog item={active} onDone={(action) => {
+    if (action !== 'snooze') {
+      handled.current.add(keyOf(active));
+      markShown(user, keyOf(active));
+    } else acknowledged.current.add(keyOf(active));
+    setActive(null);
+    if (action === 'view') navigate(detailPath(active));
+    if (action === 'snooze') void client.invalidateQueries({ queryKey });
+  }} />;
+}
+
+function ReminderDialog({ item, onDone }: {
+  item: Delivery; onDone: (action: 'view' | 'dismiss' | 'snooze') => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) {
+      if (node.showModal) node.showModal();
+      else node.setAttribute('open', '');
+    }
+  }, []);
+  const lesson = item.kind === 'Class';
+  async function snooze() {
+    setBusy(true);
+    try {
+      await remindersApi.snooze(item.id, 10);
+      onDone('snooze');
+    } catch {
+      setError('无法稍后提醒，请检查网络或剩余时间。');
+      setBusy(false);
+    }
   }
-
-  return (
-    <div className={styles.banner} role="alert" aria-live="assertive">
-      <div className={styles.bannerHead}>
-        {active.kind === 'Class' ? <Badge tone="primary">课前提醒</Badge> : <TodoTypeBadge type={active.type} />}
-        <span className={styles.bannerTitle}>{active.eventTitle}</span>
-      </div>
-      <div className={styles.bannerMeta}>
-        计划时间 {formatDateTime(active.scheduledTime)} · {REMINDER_STATUS_LABELS[active.status]} · {active.channel === 'LocalNotification' ? '浏览器通知' : '页面内提醒'}
-      </div>
-      {triggerError ? (
-        <div className="small">
-          回传失败：{triggerError instanceof Error ? triggerError.message : '网络异常'}
-          <Button
-            size="sm"
-            variant="ghost"
-            loading={trigger.isPending}
-            onClick={() => {
-              setTriggerError(null);
-              trigger.mutate(active.id);
-            }}
-          >
-            重试
-          </Button>
-        </div>
-      ) : null}
-      <div className={styles.bannerActions}>
-        <Button
-          size="sm"
-          onClick={() => {
-            setDismissed((prev) => [...prev, active.id]);
-            setActive(null);
-            setTriggerError(null);
-            void pending.refetch();
-          }}
-        >
-          知道了
-        </Button>
-      </div>
+  return <dialog ref={dialog} className={styles.popup} aria-labelledby="reminder-title"
+    onCancel={event => { event.preventDefault(); if (!busy) onDone('dismiss'); }}>
+    <div className={styles.bannerHead}>
+      {lesson ? <Badge tone="primary">课前提醒</Badge> : <><Badge tone="primary">待办提醒</Badge><TodoTypeBadge type={item.type} /></>}
     </div>
-  );
+    <h2 id="reminder-title">{item.eventTitle}</h2>
+    <p className="muted">{item.classStartTime ? '上课时间 ' + formatDateTime(item.classStartTime)
+      : '提醒时间 ' + formatDateTime(item.scheduledTime)}</p>
+    {error && <p role="alert">{error}</p>}
+    <div className={styles.bannerActions}>
+      <Button disabled={busy} onClick={() => onDone('view')}>{lesson ? '查看课表' : '查看详情'}</Button>
+      {(!item.classStartTime || Date.parse(item.classStartTime) > Date.now() + 600000) &&
+        <Button variant="secondary" loading={busy} onClick={snooze}>10 分钟后提醒</Button>}
+      <Button disabled={busy} variant="ghost" onClick={() => onDone('dismiss')}>知道了</Button>
+    </div>
+  </dialog>;
 }

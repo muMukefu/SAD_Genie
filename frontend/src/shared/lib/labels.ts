@@ -1,3 +1,4 @@
+import { localLabel } from '../../features/reminders/native';
 import type {
   CourseStatus,
   EventScope,
@@ -56,7 +57,7 @@ export const ZONE_LABELS: Record<PostZone, string> = {
 };
 
 export const REMINDER_CHANNEL_LABELS: Record<ReminderChannel, string> = {
-  LocalNotification: '浏览器通知',
+  LocalNotification: localLabel,
   Push: '离线推送（未接入）',
   InApp: '站内提醒',
 };

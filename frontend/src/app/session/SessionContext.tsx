@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { UNAUTHORIZED_EVENT } from '../../api/client';
+import { android, native } from '../../features/reminders/native';
 import type { AuthResponse } from '../../api/types';
 import { clearStoredSession, readStoredSession, writeStoredSession } from '../../shared/lib/sessionStorage';
 
@@ -17,11 +18,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthResponse | null>(() => readStoredSession());
 
   const signIn = useCallback((next: AuthResponse) => {
+    if (android) void native.account({ user: next.userId }).catch(console.error);
+    queryClient.clear();
     writeStoredSession(next);
     setSession(next);
-  }, []);
+  }, [queryClient]);
 
   const signOut = useCallback(() => {
+    if (android) void native.account({ user: '' }).catch(console.error);
     clearStoredSession();
     setSession(null);
     queryClient.cancelQueries();
@@ -41,11 +45,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const handleVisibility = () => {
       if (document.visibilityState !== 'visible') return;
       const stored = readStoredSession();
-      if (!stored) signOut();
+      if (session && !stored) signOut();
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [signOut]);
+  }, [session, signOut]);
 
   const value = useMemo(() => ({ session, signIn, signOut }), [session, signIn, signOut]);
 

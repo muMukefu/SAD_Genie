@@ -74,7 +74,7 @@ public class ReminderPlanner : IReminderPlanner
             }
 
             if (scheduledTime <= DateTimeOffset.UtcNow ||
-                (campusEvent.DueTime is { } due && scheduledTime >= due))
+                (campusEvent.DueTime is { } due && scheduledTime > due))
                 continue;
 
             // 免打扰顺延后不同提前量可能落到同一时刻，内存去重避免唯一索引冲突。

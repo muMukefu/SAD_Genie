@@ -9,6 +9,8 @@ import { Button } from '../../shared/components/Button';
 import { FormField, Select, TextInput } from '../../shared/components/FormField';
 import { ErrorState, InlineError, LoadingState } from '../../shared/components/States';
 import { browserNotificationPermission, requestBrowserNotifications } from './browserNotification';
+import { android, localLabel } from './native';
+import { PhoneSettings } from './PhoneSettings';
 
 const time = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
@@ -79,14 +81,20 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
       <FormField label="结束时间" htmlFor="quiet-end"><TextInput id="quiet-end" type="time" required value={end} onChange={(event) => setEnd(event.target.value)} /></FormField>
       <h2 className="section-title">提醒渠道</h2>
       <label className="row"><input type="checkbox" checked={extra.inAppRemindersEnabled ?? true} onChange={(event) => setExtra({ ...extra, inAppRemindersEnabled: event.target.checked })} />页面内提醒</label>
-      <label className="row"><input type="checkbox" checked={extra.localNotificationsEnabled ?? true} onChange={(event) => setExtra({ ...extra, localNotificationsEnabled: event.target.checked })} />浏览器通知</label>
-      <p className="small muted">这两种提醒都需要保持网页打开。关闭网页后的离线推送和邮件通知暂不可用。</p>
+      <label className="row"><input type="checkbox" checked={extra.localNotificationsEnabled ?? true} onChange={(event) => setExtra({ ...extra, localNotificationsEnabled: event.target.checked })} />{localLabel}</label>
+      {android ? <PhoneSettings /> : <>
+      <p className="small muted">网页端需保持页面打开。浏览器通知不可用时会在页面内弹窗。</p>
       <p className="small" role="status">{permission === 'granted' ? '浏览器通知已授权' : permission === 'denied' ? '浏览器通知已被阻止，请在浏览器网站设置中允许，或改用页面内提醒。' : permission === 'unsupported' ? '当前浏览器不支持通知，请使用页面内提醒。' : '浏览器通知需要先授权。'}</p>
       {permission === 'default' ? <div><Button size="sm" variant="secondary" onClick={async () => {
         try { setPermission(await requestBrowserNotifications()); } catch { setError(new Error('无法获得通知权限，请检查浏览器设置')); }
       }}>允许浏览器通知</Button></div> : null}
+      </>}
       <h2 className="section-title">课前提醒规则</h2>
-      <label className="row"><input type="checkbox" checked={extra.classRemindersEnabled ?? false} onChange={(event) => setExtra({ ...extra, classRemindersEnabled: event.target.checked })} />启用课前提醒</label>
+      <label className="row"><input type="checkbox" checked={extra.classRemindersEnabled ?? false} onChange={(event) => setExtra({
+        ...extra, classRemindersEnabled: event.target.checked,
+        ...(android && event.target.checked && !initial.classRemindersEnabled && extra.localNotificationsEnabled
+          ? { classReminderChannel: 'LocalNotification' } : {}),
+      })} />启用课前提醒</label>
       {extra.classRemindersEnabled ? <div className="stack">
         {courses.isPending ? <LoadingState label="正在加载课程学期…" /> : null}
         {courses.isError ? <ErrorState error={courses.error} onRetry={() => void courses.refetch()} /> : null}
@@ -100,7 +108,7 @@ function SettingsForm({ initial }: { initial: ReminderSettings }) {
         </> : calendar.data ? <p className="small">第一教学周周一：{calendar.data.firstWeekMonday}（从导入课表自动获取）</p> : null}
 
         <FormField label="课前提前量（分钟）" htmlFor="class-offset"><TextInput id="class-offset" type="number" min={0} max={1440} required value={extra.classReminderOffsetMinutes ?? 15} onChange={(event) => setExtra({ ...extra, classReminderOffsetMinutes: Number(event.target.value) })} /></FormField>
-        <FormField label="课前提醒渠道" htmlFor="class-channel"><Select id="class-channel" value={extra.classReminderChannel ?? 'InApp'} onChange={(event) => setExtra({ ...extra, classReminderChannel: event.target.value as ReminderChannel })}><option value="InApp">页面内提醒</option><option value="LocalNotification">浏览器通知</option></Select></FormField>
+        <FormField label="课前提醒渠道" htmlFor="class-channel"><Select id="class-channel" value={extra.classReminderChannel ?? 'InApp'} onChange={(event) => setExtra({ ...extra, classReminderChannel: event.target.value as ReminderChannel })}><option value="InApp">页面内提醒</option><option value="LocalNotification">{localLabel}</option></Select></FormField>
         <p className="small muted">保存后按已确认课程的排课生成未来两周的提醒，支持单双周和指定周次。排课变化后会自动同步。</p>
       </div> : null}
     </fieldset>
