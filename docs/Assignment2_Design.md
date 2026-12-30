@@ -1,7 +1,7 @@
 # System Analysis & Design — Assignment 2: Design
 
 > 项目：一济通（代码仓库/命名空间仍为 Genie）
-> 版本：v1.8（2026-12-27，项目更名“一济通”，统一移动端交付形态为 PWA）
+> 版本：v1.9（2026-12-30，同步 #52 移除论坛自动回复、#61 接入 Capacitor Android）
 > 对应 [SRS v1.3](SRS_extracted.md) 的 BR6、BR7、BR12。公共论坛范围见 [R15 执行方案](public-forum-phase1.md)。
 > 提交成员：冯昊天、余浩然、付艺豪、牛奕洁
 

@@ -1,12 +1,12 @@
 # 一济通 —— 最终提交
 
-> 文档版本：v1.2（2026-12-30，同步 #52 清理、PWA 移动端与最新测试结果）
+> 文档版本：v1.3（2026-12-30，同步 main 的 #61 Android Capacitor 与最新测试结果）
 >
 > 课程：系统分析与设计（2026–2027 学年第一学期）
 >
 > 提交截止：2027-01-01 19:00（Canvas，Week 16 结束前）
 >
-> 对应基线：Part II 设计文档 v1.6（2026-12-15）；当前设计文档 v1.8；SRS v1.3
+> 对应基线：Part II 设计文档 v1.6（2026-12-15）；当前设计文档 v1.9（2026-12-30）；SRS v1.3
 >
 > 代码仓库：https://github.com/muMukefu/SAD_Genie
 >
@@ -20,9 +20,9 @@
 
 课程侧支持按课程号合并课程、个人课表与共享课程信息分离、教学周、教师、调课/退课、ICS 导入和教务课表抓取；待办与提醒用 Hangfire 生成计划并做遗漏校验。学习交流区提供课程板块、学习分享/问题讨论分区、发帖、评论、点赞、收藏、举报和消息；搜索 v2 按完全/相似分组，并在结果足够时生成带来源标识的 AI 总结。问答小助手能查下节课/下下节、作业、考试、教室、讲座、调课和个人发帖数，也能做概念问答；范围外问题会标注为通用回答，不冒充校园事实。管理端覆盖举报、内容、用户和操作日志。
 
-Part II 答辩后，我们做了两项收敛：一是把论坛模块收缩为非实时的学习交流区，不再以实时聊天为卖点；二是把帖子 AI 自动回复从“停用”推进到“彻底移除”（#52），AI 改为辅助检索和问答小助手。配合这两项，我们补了两层楼中楼、按收件人隔离的消息、全局搜索 v2 和移动端 PWA 安装/更新提示。
+Part II 答辩后，我们做了两项收敛：一是把论坛模块收缩为非实时的学习交流区，不再以实时聊天为卖点；二是把帖子 AI 自动回复从“停用”推进到“彻底移除”（#52），AI 改为辅助检索和问答小助手。配合这两项，我们补了两层楼中楼、按收件人隔离的消息、全局搜索 v2，以及移动端的 PWA 安装/更新提示和 Capacitor Android 调试包（#59、#61）。
 
-当前状态是一个可运行、可演示、有自动化测试的 PoC：后端 `dotnet test` 在 2026-12-30 的 `c79a24a` 上为 264 通过、5 跳过（PostgreSQL/pgvector 相关用例需要环境变量）；前端 `npm run build` 与 lint 通过，已有组件/交互测试；移动端 PWA 的 manifest、Service Worker、底部导航、安全区、安装/更新/离线提示已具备，真机细节仍在验证。我们学到的最大一课是：**范围收缩不会让项目变弱，反而让每个模块都能被验证**；AI 适合做检索、归纳和问答，不适合在缺少证据时替用户“自动发言”。
+当前状态是一个可运行、可演示、有自动化测试的 PoC：后端 `dotnet test` 在 2026-12-30 的 `54ab374`（main，含 #61）上为 264 通过、5 跳过（PostgreSQL/pgvector 相关用例需要环境变量）；前端 `npm run build` 与 lint 通过，已有组件/交互测试；移动端以 PWA 安装到手机主屏幕，另提供复用同一份构建产物的 Android 调试包，真机细节仍在验证。我们学到的最大一课是：**范围收缩不会让项目变弱，反而让每个模块都能被验证**；AI 适合做检索、归纳和问答，不适合在缺少证据时替用户“自动发言”。
 
 ---
 
@@ -31,7 +31,7 @@ Part II 答辩后，我们做了两项收敛：一是把论坛模块收缩为非
 ### 2.1 当前逻辑架构
 
 ```text
-React + TypeScript + Vite（PWA）
+React + TypeScript + Vite（PWA；Android 包由 Capacitor 复用同一份构建产物）
   ├─ 学业工作台（首页日程、下一节课、DDL）
   ├─ 课程与周课表（ICS/教务导入、教学周、教师、调课）
   ├─ 待办与提醒（DDL、提醒计划、遗漏校验）
@@ -71,13 +71,13 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
         └─ AI 提供方（学校模型 / 用户自备 OpenAI 兼容接口）
 ```
 
-部署时需要注意：PWA 安装要求 HTTPS；API 必须配置 CORS 白名单；AI 密钥用 DataProtection 加密存储，不写入仓库。
+部署时需要注意：PWA 安装要求 HTTPS；API 必须配置 CORS 白名单（Android WebView 来源为 `https://localhost`）；AI 密钥用 DataProtection 加密存储，不写入仓库。Android 调试包把网页资源打进 APK，不依赖 Vite，但仍需能访问 API。
 
 ### 2.3 技术架构与关键选型
 
 | 层 | 选型 | 备选 | 决策理由 |
 |---|---|---|---|
-| 前端 | React 18 + TypeScript + Vite（PWA） | Vue/Next.js、原生双端 | 团队现有代码与组件生态；PWA 一套代码覆盖桌面和手机主屏幕；Capacitor 仅作为可选安装包壳 |
+| 前端 | React 18 + TypeScript + Vite（PWA） | Vue/Next.js、原生双端 | 团队现有代码与组件生态；PWA 一套代码覆盖桌面和手机主屏幕；Android 调试包用 Capacitor 复用同一份构建产物 |
 | 后端 | ASP.NET Core 8 + EF Core | Node/Express、Spring | 团队 C#/数据库基础；EF Core 迁移、Hangfire、PostgreSQL 支持成熟 |
 | 数据库 | 开发 SQLite；生产 PostgreSQL 16 + pgvector | MySQL、MongoDB | 轻量起步；需要向量检索时平滑升级；pgvector 在 SQL 内做距离查询 |
 | 认证 | JWT + BCrypt | Session、OAuth2 | 无状态、适合 PWA + API；短期令牌 + 重新登录兜底 |
@@ -120,11 +120,12 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 - 管理员删除评论走软删除，保留子回复和审计记录；
 - 举报、审核、日志形成治理闭环。
 
-#### 2.4.7 移动端 PWA
-- 同一套 React 代码响应式适配桌面和手机；
+#### 2.4.7 移动端交付（PWA + Android 调试包）
+- 同一套 React 代码响应式适配桌面和手机；PWA 通过浏览器“添加到主屏幕”安装；
 - manifest、Service Worker、图标、底部导航、安全区已具备；
 - 支持安装提示（Android/桌面 + iOS Safari 引导）、新版本提示和离线提示；
-- 通过浏览器“添加到主屏幕”安装，不维护原生双端；Capacitor 仅作为可选 APK 壳。
+- Android 调试包用 Capacitor 接入（#61）：包名 `com.yijitong.campus`，网页资源随 APK 分发；另有独立包名 `com.yijitong.campus.demo` 的课堂体验包，后端以 `Classroom` 环境启动，使用独立 SQLite 库和示例数据；
+- 边界：APK 不注册 Service Worker，也未接入原生提醒、长期登录和离线业务数据；当前仅调试签名，未上架。
 
 ### 2.5 Part II 以来的设计演变
 
@@ -134,7 +135,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 4. **消息模型升级**：`ForumActivity` 增加收件人，帖主和被回复者各自拥有独立消息与已读状态，不再让所有通知都落到帖主。
 5. **课程模型精化**：按课程号合并课程、区分个人课表与共享课程信息、支持教学周/教师/调课/退课。
 6. **搜索升级**：从板块内 `Contains` 升级为全局搜索，完全匹配优先、相似匹配在后，带课程标签过滤和 AI 总结。
-7. **移动端形态确定**：以 PWA 为主，安装到手机主屏幕；不维护原生双端，Capacitor 仅作为可选 APK 壳。
+7. **移动端形态确定**：以 PWA 为主，安装到手机主屏幕；不维护原生双端，Android 调试包由 Capacitor 复用同一份构建产物。
 8. **项目更名**：产品展示名统一为“一济通”；仓库名与代码命名空间暂保留 `Genie`，避免大范围重命名影响交付。
 
 ### 2.6 自 Part II 以来的变更日志
@@ -151,6 +152,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 | 2026-12-27 | PWA 移动端：安装/更新/离线提示、安全区与输入框适配（PR #59） | 手机可安装到主屏幕，界面品牌改为“一济通” |
 | 2026-12-27 | 文档统一移动端形态为 PWA；产品展示名统一为“一济通” | 交付口径与命名一致 |
 | 2026-12-29 | 彻底移除帖子 AI 自动回复：删除字段/任务/服务，清理历史模型评论（PR #60，#52） | AI 只保留检索与问答，代码与文档口径一致 |
+| 2026-12-30 | 接入 Capacitor Android：调试包、课堂体验包与 Classroom 后端环境（PR #61） | 移动端在 PWA 之外提供 APK，复用同一份构建产物 |
 
 ### 2.7 对答辩反馈的响应（重点模块）
 
@@ -162,7 +164,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 | AI 回复学习问答 | 移除帖子 AI 自动回复，改为“AI 辅助检索 + 问答小助手”；搜索完全/相似分组并生成摘要 | 已完成：停用（#53）→ 彻底清理（#52/#60） |
 | 无法回复楼中某层 | `Comment` 增加 `ParentId`/`ReplyToCommentId`，只做两层，显示“回复 @某某” | 已完成前后端 |
 | 帖子图片上传 | 评估为优先级最低；本期仍以文字/链接为主 | 暂缓 |
-| 移动端 | 以 PWA 为主，安装到手机主屏幕；Capacitor 仅作为可选 APK 壳 | PWA 安装/更新/离线提示已完成（#59）；真机细节验证中 |
+| 移动端 | 以 PWA 安装到手机主屏幕为主，另提供 Capacitor Android 调试包与课堂体验包 | PWA（#59）与 Android 包（#61）均已完成；真机细节与原生提醒待验证 |
 | UI 个性化 | 需要人为设计的配色、空状态、首页大卡片和课表手势，避免“纯 AI 生成感” | 待排期 |
 | 项目更名“一济通” | 产品展示名已统一；仓库/命名空间暂保留 `Genie`，不做大范围重命名 | 文档与界面展示名已更新；代码标识待后续 |
 
@@ -173,9 +175,10 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 ### 3.1 代码仓库与运行说明
 
 - 仓库：https://github.com/muMukefu/SAD_Genie
-- 当前基线：`main` 的 `c79a24a`（2026-12-30）
+- 当前基线：`main` 的 `54ab374`（2026-12-30，含 #61 Android）
 - 后端：`cd backend/Genie.Api && dotnet run`（开发环境自动迁移 SQLite）
 - 前端：`cd frontend && npm install && npm run dev`
+- Android 调试包：`cd frontend && npm run android:debug`，产物在 `android/app/build/outputs/apk/debug/app-debug.apk`；构建环境与 USB 联调见 [frontend/ANDROID.md](../frontend/ANDROID.md)
 - 测试：`cd backend && dotnet test`；前端 `cd frontend && npm test`
 - 部署地址：待填（若最终演示使用 HTTPS 部署，在此补充）
 - 试用账号：待填（学生账号 / 管理员账号；不要提交真实密钥）
@@ -191,15 +194,16 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 - 搜索 v2：全局搜索、完全/相似分组、同义词/课程标签召回、AI 摘要（结果足够时）；
 - 问答小助手：下节课/下下节、作业、考试、教室、讲座、调课、概念问答、个人发帖数、通用兜底；
 - 管理端：概览、举报处理、内容管理、用户管理、操作日志；
-- PWA：manifest、Service Worker、图标、底部导航、安全区、安装/更新/离线提示。
+- PWA：manifest、Service Worker、图标、底部导航、安全区、安装/更新/离线提示；
+- Android：Capacitor 调试包（`com.yijitong.campus`）与课堂体验包（`com.yijitong.campus.demo`），网页资源随 APK 分发，配套 `Classroom` 后端环境（独立 SQLite、示例数据、关闭外部模型与后台任务）。
 
 ### 3.3 省略或未完成
 
 - 帖子图片上传、Canvas 同步、完整实时聊天；
 - 关掉应用后的系统级推送（当前提醒依赖页面打开）；
 - 生产级 PostgreSQL 迁移演练、备份/监控/告警；
-- 完整离线业务数据（当前 Service Worker 只缓存应用壳，API 仍走网络）；
-- APK 封装（TWA/Capacitor）：本期移动端交付以 PWA 为主。TWA 需要稳定 HTTPS 域名与 `assetlinks.json` 校验，Capacitor 需要 Android 签名与分发流程；本期课程环境不把安装包/上架作为验收要求，因此未纳入 PoC。若后续具备域名与分发条件，可在不改前端的前提下补壳。
+- 完整离线业务数据（当前 Service Worker 只缓存应用壳，API 仍走网络；APK 同样只离线到应用壳）；
+- Android 包的原生能力：未接入原生提醒、长期登录、离线业务数据与发布签名；当前仅调试签名，未上架，也未做 TWA（需要稳定 HTTPS 域名与 `assetlinks.json` 校验）；
 - iOS 原生包：需要 macOS/Xcode，不在本期范围。
 
 ---
@@ -215,12 +219,13 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 | AI 总结能降低阅读成本 | 结果 ≥2 时生成摘要，前端固定标识 | 摘要可用；成本/延迟需缓存控制 | 保留“点击后展示 + 缓存”策略 |
 | 两层楼中楼足够 | 交互验收：回复根评论、回复回复、删除父评论 | 归一化正确；第三层不再缩进 | 不扩大为无限层级 |
 | 软删除优于物理删除 | 作者/管理员删评、子回复保留、统计口径 | 列表/消息/统计一致；子回复保留 | 统一使用软删除 |
-| PWA 可作为移动端交付 | manifest/SW/底部导航/安全区/安装更新提示检查 | 生产构建可安装；真机细节待验证 | PWA 为主，Capacitor 可选 |
+| PWA 可作为移动端交付 | manifest/SW/底部导航/安全区/安装更新提示检查 | 生产构建可安装；真机细节待验证 | PWA 为主 |
+| 同一份前端产物能装进 Android 包 | Capacitor `android:sync` 后构建调试包；课堂体验包配合 `Classroom` 后端 | 调试包可构建安装；联调与课堂体验步骤写入 `frontend/ANDROID.md` | 推出调试包与课堂体验包；原生提醒与发布签名列为后续 |
 
 ### 4.2 评估结果与局限
 
-- 后端在 2026-12-30 的 `c79a24a` 上 264 通过、5 跳过；覆盖认证、课程、待办、提醒、交流区、楼中楼、搜索、问答小助手、管理端和迁移回滚。
-- 前端 `npm run build` 与 `npm run lint` 通过；Vitest 组件/交互测试覆盖搜索展示、楼中楼交互等关键路径。前端完整测试仍有 1 个既有的 Node `localStorage` 环境失败，不影响构建，演示前以浏览器环境为准。
+- 后端在 2026-12-30 的 `54ab374`（main，含 #61）上 264 通过、5 跳过；覆盖认证、课程、待办、提醒、交流区、楼中楼、搜索、问答小助手、管理端和迁移回滚。
+- 前端 `npm run build` 与 `npm run lint` 通过；Vitest 组件/交互测试在本机 Node 26 下为 66 通过、11 失败、1 跳过。11 个失败全部停在 `localStorage` 取不到（Node 26 未提供 `--localstorage-file`，测试环境的全局 `localStorage` 为 `undefined`），涉及安装提示、提醒投递和首页布局三组用例，不是业务断言失败；换到 Node 22 LTS 可复测。这 11 项和构建无关，演示前以浏览器环境验收为准。
 - 评估以功能验收和内部试用为主，样本小，没有正式的用户可用性量表和大规模性能测试；这会在最终演示中如实说明。
 - 评估发现并修复的问题包括：删除帖子后搜索列表仍显示旧卡片、通知全部落到帖主、管理员删评与作者删评口径不一致。
 
@@ -235,6 +240,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 - 自动化测试与迁移：SQLite 开发库、PostgreSQL 迁移与团队库脚本；
 - AI 来源可配置：学校模型/自备模型，失败回退本地处理；
 - 移动端 PWA：安装/更新/离线提示、安全区与输入框适配，品牌名统一为“一济通”；
+- Android 调试包与课堂体验包：Capacitor 接入，配套 `Classroom` 后端环境；
 - 帖子 AI 自动回复已彻底移除，历史模型评论完成迁移清理。
 
 ### 5.2 还需设计与构建
@@ -243,7 +249,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 |---|---|
 | 生产部署 | HTTPS、反向代理、CORS、环境变量/密钥管理、备份与回滚 |
 | 数据库 | PostgreSQL 生产迁移演练、索引/慢查询、双迁移维护 |
-| 移动端 | 真机适配、安装/更新引导、底部导航信息架构；APK 作为可选后续（TWA 需 HTTPS 域名与 assetlinks，Capacitor 需签名分发） |
+| 移动端 | 真机适配、安装/更新引导、底部导航信息架构；Android 发布签名与分发、原生提醒、长期登录 |
 | 通知 | 关应用后的 Web Push / FCM，订阅表与权限管理 |
 | AI 成本与稳定 | 每日额度、缓存、超时/降级、并发限流、失败监控 |
 | 安全与合规 | 密钥轮换、日志脱敏、教务抓取授权说明、匿名与审核追溯边界 |
@@ -252,7 +258,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 
 ### 5.3 后续计划
 
-1. 先完成移动端 PWA 真机适配和最终演示脚本；
+1. 先完成移动端 PWA 与 Android 包的真机适配和最终演示脚本；
 2. 再做生产部署与 PostgreSQL 演练，保证演示环境可恢复；
 3. 之后推进推送、监控、成本控制和搜索向量化；
 4. 最后再评估图片上传等增强项。
@@ -268,7 +274,8 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 - 用 Issue 描述“目标、范围、接口契约、验收标准”，再让 AI 在独立分支实现，避免一句话需求直接生成大段代码；
 - 将任务拆成可独立审查的小 PR：搜索、楼中楼、通知、迁移分别提交；
 - 用测试和构建作为护栏：后端 `dotnet test`、前端 `npm test`/`npm run build`，失败先修再继续；
-- 对 AI 生成的迁移、删除逻辑、权限分支做人工逐行审查，尤其是软删除、跨帖校验、收件人隔离。
+- 对 AI 生成的迁移、删除逻辑、权限分支做人工逐行审查，尤其是软删除、跨帖校验、收件人隔离；
+- 生成类脚手架（如 Capacitor Android 工程）先核对包名、签名、网络策略和离线行为，再接入真实接口，避免把示例配置当成可用配置。
 
 ### 6.2 如何审查 AI 生成代码
 
@@ -300,7 +307,7 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 | 技术债 | AI 回复清理后的历史数据审计 | 旧库升级后演示数据缺失或误删 | 升级前备份；SQLite/PostgreSQL 迁移与回滚测试 |
 | 检索 | 相似匹配仍是模糊/同义词，不是真正语义 | 复杂问法召回不足 | 先积累查询用例；后续评估 pgvector |
 | AI 成本 | 搜索摘要/问答小助手调用有额度与延迟 | 高峰期拥堵、费用超支 | 缓存、限流、超时降级、每日额度 |
-| 移动端 | PWA 在 iOS 的安装/推送限制 | 演示设备差异 | 真机清单；必要时 Capacitor 壳 |
+| 移动端 | PWA 在 iOS 的安装/推送限制；Android 包仅调试签名且无原生提醒 | 演示设备差异、安装包无法分发 | 真机清单；课堂体验包固定设备；发布签名与原生提醒列为后续 |
 | 数据 | SQLite 开发库与 PostgreSQL 生产库双迁移 | 迁移漂移、回滚失败 | 双套迁移测试、备份、演练 |
 | 安全 | JWT、AI 密钥、教务凭据 | 泄露与越权 | DataProtection、日志脱敏、最小权限 |
 | 隐私 | 匿名称呼与管理员追溯 | 匿名被滥用或误伤 | 展示层匿名；管理端留痕；举报机制 |
@@ -353,15 +360,17 @@ ASP.NET Core API ── Hangfire ── PostgreSQL 16 + pgvector
 - [ ] 问答小助手能回答下节课、作业、考试、概念和通用问题
 - [ ] 管理端可处理举报并看到日志
 - [ ] 手机浏览器可“添加到主屏幕”，全屏打开；新版本提示和离线提示可见
+- [ ] Android 调试包可安装并连上课堂服务（或在 PWA 与 APK 中选定演示形态）
 - [ ] 演示视频/PPT（如单独要求）已准备
 
 ## 附录 B：文档版本与引用
 
 | 文档 | 版本 | 说明 |
 |---|---|---|
-| 本文档 | v1.2（2026-12-30） | 最终提交稿；同步 #52 清理、PWA 与最新测试结果 |
-| `docs/Assignment2_Design.md` | v1.8（2026-12-27） | 移动端形态统一为 PWA；项目更名 |
-| `README.md` | v1.2（2026-12-27） | 技术选型、移动端形态与项目名更新 |
-| `backend/README.md` | v1.2（2026-12-27） | 提醒/移动端边界与项目名更新 |
-| `frontend/README.md` | v1.2（2026-12-27） | PWA 安装说明与项目名更新 |
+| 本文档 | v1.3（2026-12-30） | 最终提交稿；同步 #52 清理、PWA、#61 Android 与最新测试结果 |
+| `docs/Assignment2_Design.md` | v1.9（2026-12-30） | 2.4 改为“Genie 问答与搜索摘要”；移动端补 Capacitor Android |
+| `README.md` | v1.3（2026-12-30） | 学习交流区口径、移动端形态与项目名更新 |
+| `backend/README.md` | v1.3（2026-12-30） | 提醒边界更新：Android 包未接入原生提醒 |
+| `frontend/README.md` | v1.3（2026-12-30） | 补 Android 调试包说明，构建步骤见 `frontend/ANDROID.md` |
+| `frontend/ANDROID.md` | 新增（2026-12-30） | Android 构建、课堂体验包与 USB 联调 |
 | `docs/SRS_extracted.md` | v1.3 | 历史 SRS，未改动；PWA/命名差异见设计文档 |
