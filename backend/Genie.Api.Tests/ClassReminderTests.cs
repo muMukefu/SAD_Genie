@@ -132,6 +132,28 @@ public class ClassReminderTests
     }
 
     [Fact]
+    public async Task ZeroOffset_CanNotifyAtDeadline_AndCompletionCancelsIt()
+    {
+        var (db, user, _, _) = await Setup();
+        await using var disposable = db;
+        var planner = new ReminderPlanner(db);
+        var todo = new Todo { Title = "截止提醒", Type = TodoType.Custom, Status = TodoStatus.Published,
+            OwnerUserId = user.Id, CreatedByUserId = user.Id, DueTime = DateTimeOffset.UtcNow.AddMinutes(2) };
+        db.Todos.Add(todo);
+        db.ReminderRules.Add(new ReminderRule { UserId = user.Id, Type = todo.Type,
+            Channel = ReminderChannel.LocalNotification, OffsetMinutes = 0, Enabled = true, RespectQuietHours = false });
+        await db.SaveChangesAsync();
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        var service = new ReminderService(db, planner);
+        var pending = await service.GetPendingAsync(user.Id, Ct);
+        Assert.Contains(pending, item => item.EventId == todo.Id && item.ScheduledTime == todo.DueTime);
+        todo.Status = TodoStatus.Completed;
+        await db.SaveChangesAsync();
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        Assert.DoesNotContain(await service.GetPendingAsync(user.Id, Ct), item => item.EventId == todo.Id);
+    }
+
+    [Fact]
     public async Task ChannelSwitches_AffectDefaultTodoPlans_AndPersist()
     {
         var (db, user, _, _) = await Setup();

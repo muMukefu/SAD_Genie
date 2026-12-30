@@ -12,7 +12,7 @@ namespace Genie.Api;
 
 internal static class Classroom
 {
-    internal static async Task ConfigureAsync(WebApplication app)
+    internal static async Task ConfigureAsync(WebApplication app, bool showcase)
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GenieDbContext>();
@@ -45,20 +45,21 @@ internal static class Classroom
         app.Use(async (ctx, next) =>
         {
             var action = ctx.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
-            if (action?.ControllerName is "Auth" or "Admin" or "Management" ||
+            if (action?.ControllerName is "Admin" or "Management" ||
+                (action?.ControllerName == "Auth" && (!showcase || action.ActionName is not ("Register" or "Login"))) ||
                 (action?.ControllerName == "AiPreferences" && !HttpMethods.IsGet(ctx.Request.Method)) ||
-                action?.ActionName is "FetchFromUrp" or "FetchTerms" ||
+                action?.ActionName is "FetchFromUrp" or "FetchTerms" or "Trigger" ||
                 ctx.Request.Path.StartsWithSegments("/api/genie/trigger"))
             {
                 ctx.Response.StatusCode = 403;
                 return;
             }
-            using var lease = (ctx.Request.Path.StartsWithSegments("/api/demo/guest") ? guests :
+            using var lease = (action?.ControllerName == "Auth" || ctx.Request.Path.StartsWithSegments("/api/demo/guest") ? guests :
                 HttpMethods.IsGet(ctx.Request.Method) ? calls : writes).AttemptAcquire();
             if (!lease.IsAcquired) { ctx.Response.StatusCode = 429; return; }
             await next();
         });
-        app.MapPost("/api/demo/guest", async (GenieDbContext database, ITokenService tokens, IPasswordHasher hasher) =>
+        if (!showcase) app.MapPost("/api/demo/guest", async (GenieDbContext database, ITokenService tokens, IPasswordHasher hasher) =>
         {
             if (await database.Users.CountAsync() >= 500) return Results.StatusCode(429);
             var id = Guid.NewGuid().ToString("N");

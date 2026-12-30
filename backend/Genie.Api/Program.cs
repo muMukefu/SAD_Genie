@@ -227,19 +227,23 @@ if (teamHost != null)
     }
 }
 var classroom = builder.Environment.IsEnvironment("Classroom");
-if (classroom)
+var showcase = builder.Environment.IsEnvironment("Showcase");
+if (classroom || showcase)
 {
     builder.Services.ConfigureHttpJsonOptions(o =>
         o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-    if (!string.IsNullOrEmpty(postgres) || teamHost != null || externalChat || vectorSearch || runJobs ||
-        builder.Configuration.GetConnectionString("DefaultConnection") != "Data Source=classroom.db" ||
+    var isolated = showcase
+        ? new NpgsqlConnectionStringBuilder(postgres ?? "") is
+            { Host: "127.0.0.1", Database: "genie_showcase", Username: "genie_showcase" }
+        : string.IsNullOrEmpty(postgres) && builder.Configuration.GetConnectionString("DefaultConnection") == "Data Source=classroom.db";
+    if (!isolated || teamHost != null || externalChat || vectorSearch || runJobs ||
         jwtKey.Length < 40 || jwtKey.Contains("Dev-Only"))
-        throw new InvalidOperationException("Classroom requires isolated settings.");
-    builder.WebHost.UseUrls("http://127.0.0.1:5197");
+        throw new InvalidOperationException("Public demo requires isolated settings.");
+    builder.WebHost.UseUrls(showcase ? "http://127.0.0.1:5198" : "http://127.0.0.1:5197");
     builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 1024 * 1024);
 }
 var app = builder.Build();
-if (classroom) await Genie.Api.Classroom.ConfigureAsync(app);
+if (classroom || showcase) await Genie.Api.Classroom.ConfigureAsync(app, showcase);
 if (teamHost != null)
 {
     var peers = builder.Configuration["Team:ApiPeers"]!.Split(',', StringSplitOptions.TrimEntries);
@@ -308,9 +312,9 @@ if (app.Environment.IsDevelopment())
     app.UseHangfireDashboard("/hangfire");
 }
 
-if (teamHost == null && !classroom) app.UseHttpsRedirection();
+if (teamHost == null && !classroom && !showcase) app.UseHttpsRedirection();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-if (!classroom) app.UseCors();
+if (!classroom && !showcase) app.UseCors();
 
 // 认证 & 授权（顺序：Authentication 必须在 Authorization 之前）
 app.UseAuthentication();

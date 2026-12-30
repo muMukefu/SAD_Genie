@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { remindersApi } from '../../api/reminders';
@@ -17,6 +17,7 @@ import {
   TODO_TYPE_OPTIONS,
 } from '../../shared/lib/labels';
 import { SettingsTab } from './SettingsTab';
+import { android } from './native';
 import styles from './reminders.module.css';
 
 type Tab = 'pending' | 'rules' | 'logs' | 'settings';
@@ -63,7 +64,7 @@ function PendingTab() {
   return (
     <div className={styles.tabBody}>
       <p className="small muted">
-        页面可见时每分钟同步一次。已到点（15 分钟内）的提醒会在页面内弹出并回传 triggered；更早未处理的记录保留在下方。
+        页面可见时每分钟同步一次，回到前台会补发 15 分钟内的提醒。{android && '需要退出后提醒时，请在规则中选择手机系统通知并在设置中授权。'}
       </p>
       <InlineError error={actionError} />
       {items.length === 0 ? (
@@ -118,7 +119,7 @@ function PendingTab() {
 function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRuleResponse[] }) {
   const queryClient = useQueryClient();
   const [offsets, setOffsets] = useState<number[]>(initial.map((rule) => rule.offsetMinutes));
-  const [channel, setChannel] = useState<ReminderChannel>(initial[0]?.channel ?? 'InApp');
+  const [channel, setChannel] = useState<ReminderChannel>(initial[0]?.channel ?? (android ? 'LocalNotification' : 'InApp'));
   const [draftOffset, setDraftOffset] = useState('30');
   const [localError, setLocalError] = useState<string | null>(null);
   const [savedRules, setSavedRules] = useState<string | null>(null);
@@ -182,7 +183,7 @@ function RuleTypeEditor({ type, initial }: { type: TodoType; initial: ReminderRu
         <div className="stack" style={{ gap: 8 }}>
           {offsets.map((offset) => (
             <div key={offset} className={styles.ruleRow}>
-              <span>截止前 {formatOffsetMinutes(offset)}（{offset} 分钟）</span>
+              <span>{offset === 0 ? '到点提醒（0 分钟）' : <>截止前 {formatOffsetMinutes(offset)}（{offset} 分钟）</>}</span>
               <Button
                 size="sm"
                 variant="ghost"
@@ -312,6 +313,9 @@ function LogsTab() {
 export function RemindersPage() {
   const [params] = useSearchParams();
   const [tab, setTab] = useState<Tab>(params.get('tab') === 'settings' ? 'settings' : 'pending');
+  useEffect(() => {
+    if (params.get('tab') === 'settings') setTab('settings');
+  }, [params]);
   const tabs: { key: Tab; label: string }[] = [
     { key: 'pending', label: '待发送' },
     { key: 'rules', label: '规则' },
