@@ -92,7 +92,7 @@ export function CommentActions({ comment, post, onNotice }: { comment: CommentRe
     onError: () => setOpen(false),
     onSettled: () => { busy.current = false; },
   });
-  if (!session || comment.isDeleted || !comment.authorId || comment.isAIAnswer || comment.isGenieGuidance) return null;
+  if (!session || comment.isDeleted || !comment.authorId) return null;
   if (comment.authorId !== session.userId) return <ReportButton postId={post.id} commentId={comment.id} />;
   return <div className="stack">
     <div className="row">

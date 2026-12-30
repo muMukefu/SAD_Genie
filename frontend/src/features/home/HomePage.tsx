@@ -45,7 +45,7 @@ export function HomePage() {
       <header className="page-head">
         <div><h1 className="page-title">{greeting}，{session?.nickname || '同学'}</h1><p className="page-subtitle">{today}</p></div>
         <div className={styles.headerActions}>
-          <Link className={styles.assistant} to="/genie"><span className={styles.assistantIcon} aria-hidden="true">✦</span> 问问 Genie</Link>
+          <Link className={styles.assistant} to="/genie"><span className={styles.assistantIcon} aria-hidden="true">✦</span> 问问小助手</Link>
           <Link className={buttonClass('primary')} to="/todos/new">＋ 新建待办</Link>
         </div>
       </header>

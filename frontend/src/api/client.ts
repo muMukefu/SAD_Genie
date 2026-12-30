@@ -1,6 +1,8 @@
+import { Capacitor } from '@capacitor/core';
 import type { AuthResponse } from './types';
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || '/api';
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '')
+  || (Capacitor.isNativePlatform() ? 'http://127.0.0.1:5220/api' : '/api');
 const SESSION_STORAGE_KEY = 'genie.session';
 const UNAUTHORIZED_EVENT = 'genie:unauthorized';
 
@@ -170,6 +172,7 @@ export const api = {
 };
 
 export const authApi = {
+  guest: () => request<AuthResponse>('/demo/guest', { method: 'POST', skipAuthRedirect: true }),
   login: (email: string, password: string) =>
     request<AuthResponse>('/auth/login', {
       method: 'POST',

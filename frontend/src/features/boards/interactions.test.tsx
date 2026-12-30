@@ -8,7 +8,7 @@ import { boardsApi } from '../../api/boards';
 import { api, authApi, SESSION_STORAGE_KEY } from '../../api/client';
 import { coursesApi } from '../../api/courses';
 import { PostDetailPage } from './PostDetailPage';
-import { AiReplySettingsPage } from '../profile/AiReplySettingsPage';
+import { AiModelSettingsPage } from '../profile/AiModelSettingsPage';
 import { aiPreferenceApi } from '../../api/aiPreference';
 import { remindersApi } from '../../api/reminders';
 import type { CommentResponse, PostResponse } from '../../api/types';
@@ -23,7 +23,7 @@ import { SettingsTab } from '../reminders/SettingsTab';
 
 vi.mock('../../app/session/SessionContext', () => ({ useSession: () => ({ session: { userId: 'u1' } }) }));
 const post: PostResponse = { id: 'p1', boardId: 'b1', authorId: 'u1', title: '数据库讨论', content: '正文', zone: 'QnA', teachingWeek: 1, replyCount: 2, authorNickname: '同学', createdAt: '2026-12-13T10:00:00Z', likeCount: 2, likedByMe: false, favoritedByMe: false, favoriteCount: 0 };
-const comment: CommentResponse = { id: 'c1', authorId: 'u1', authorNickname: '同学', isAIAnswer: false, confidence: null, reviewStatus: 'None', content: '回复', createdAt: post.createdAt, feedbackSubmitted: false };
+const comment: CommentResponse = { id: 'c1', authorId: 'u1', authorNickname: '同学', content: '回复', createdAt: post.createdAt };
 const settings = { quietHoursEnabled: true, quietHoursStartHour: 23, quietHoursStartMinute: 15, quietHoursEndHour: 7, quietHoursEndMinute: 30 };
 function mount(element: React.ReactElement, path = '/boards/b1') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -45,6 +45,9 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('学习交流区操作', () => {
   // 仅在隔离的本地 API 上显式运行，会创建合成账号、帖子并调用一次真实模型。
   it.runIf(import.meta.env.VITE_SEARCH_LIVE === '1')('search-live 真实摘要与缓存', async () => {
+    // Node 的 fetch 会校验 AbortSignal 的来源，不能传入 jsdom 的实现。
+    const { transferableAbortController } = await import('node:util');
+    vi.stubGlobal('AbortController', transferableAbortController().constructor);
     expect(import.meta.env.VITE_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api$/);
     const auth = await authApi.register(`search-${crypto.randomUUID()}@example.com`, crypto.randomUUID(), '搜索测试');
     sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(auth));
@@ -52,7 +55,7 @@ describe('学习交流区操作', () => {
       const quota = async () => (await api.get<{ DailyQuota: { Used: number } }>('/users/me/ai-preference')).DailyQuota.Used;
       expect(await quota()).toBe(0);
       const publish = (title: string, content: string) =>
-        api.post<PostResponse>('/posts', { title, content, zone: 'QnA', aiReplyEnabled: false });
+        api.post<PostResponse>('/posts', { title, content, zone: 'QnA' });
       const first = await publish('数据库实验 DDL', '数据库实验报告周五提交，需要附上查询截图。');
       const single = await boardsApi.searchCommunity({ q: 'ddl' });
       expect(single.summary).toBeNull();
@@ -433,32 +436,26 @@ describe('学习交流区操作', () => {
     expect(screen.getByText('补充说明')).toBeTruthy();
     expect(screen.getByText('6 条回复')).toBeTruthy();
   });
-  it('帖子详情仅显示同学的回复和账号昵称，隐藏历史 AI 回答和引导', async () => {
+  it('帖子详情显示同学的回复、账号昵称和举报入口', async () => {
     vi.spyOn(boardsApi, 'post').mockResolvedValue({
-      post: { ...post, replyCount: 3 },
-      comments: [
-        { ...comment, authorId: 'u2', authorNickname: '小林' },
-        { ...comment, id: 'ai', authorId: null, content: '旧模型回答', isAIAnswer: true },
-        { ...comment, id: 'hint', authorId: null, content: '旧系统引导', isGenieGuidance: true },
-      ],
+      post: { ...post, replyCount: 1 },
+      comments: [{ ...comment, authorId: 'u2', authorNickname: '小林' }],
     });
     mount(h(PostDetailPage), '/posts/p1');
     expect(await screen.findByText('小林')).toBeTruthy();
     expect(screen.getByText('1 条回复')).toBeTruthy();
     expect(screen.getByText('举报评论')).toBeTruthy();
-    expect(screen.queryByText(/旧模型回答|旧系统引导|AI 回复|点踩/)).toBeNull();
   });
-  it('模型偏好只保存 Genie 的模型来源', async () => {
+  it('问答和搜索摘要共享模型偏好', async () => {
     vi.spyOn(aiPreferenceApi, 'get').mockResolvedValue({
-      AgentEnabled: false, AiReplyDefaultEnabled: true, AiReplyDelayMinutes: 30,
       AiProvider: 'School', HasCustomCredential: false, AiModel: null, AiBaseUrl: null,
       DailyQuota: { Used: 1, Limit: 50, Date: '2026-12-21' },
     });
     const save = vi.spyOn(aiPreferenceApi, 'save').mockResolvedValue(undefined);
-    mount(h(AiReplySettingsPage));
+    mount(h(AiModelSettingsPage));
     fireEvent.click(await screen.findByText('保存设置'));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ AiProvider: 'School' }));
-    expect(screen.queryByText(/允许 AI 回复|默认等待时间/)).toBeNull();
+    expect(screen.getByText(/问答小助手和搜索摘要共用模型/)).toBeTruthy();
   });
   it('问题讨论入口预选提问分区', async () => {
     vi.spyOn(boardsApi, 'tags').mockResolvedValue([]);

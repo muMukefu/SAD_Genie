@@ -48,30 +48,21 @@
 
 首次拉取此变更前，请将已有的 appsettings.Development.json 备份到仓库外。仓库中的同名文件只保存共享默认值，切勿填写真实密钥。将备份放在 backend/Genie.Api/appsettings.Development.local.json，或复制共享文件为该文件并填写自己的配置。Development 环境会加载本机覆盖值，环境变量优先。本机文件不随项目发布。
 
-## Genie 直接问答复用 AI 回复的模型设置
+## Genie 问答与搜索摘要的模型设置
 
-Genie 问答和论坛 AI 回复使用同一套模型来源：用户在「AI 回复」设置页选择学校免费 API 或自备 API（Base URL、模型、密钥）。两者只是提示词不同，不需要额外配置服务端密钥。
+用户在「AI 模型设置」中选择学校模型或自备接口。两项功能共用凭据和额度，均不会写入帖子评论。
 
 - 课表、作业、考试和教室优先用本地规则处理。常规查询不外呼、不扣额。支持“明儿”“早八”和指定节次，课表使用同济节次表展示起止时间。未知意图或部分无法解析的限定条件交给所选模型提取 intent、event 和 scopes（逐组 course、date）。服务端核对问题原文、已选课程、日期和多条件配对，再查询数据库。模型不能直接生成日程事实。
 - 规则已识别的概念问题跳过分类。先检索用户有权查看的论坛讨论，在置信度达到配置阈值且至少 0.7、有两条不同来源时，用所选模型基于授权论坛内容生成回答。只显示经过编号校验的引用。资料不足保留本地引导。
 - “我发多少帖子了”等个人数据问题本地统计回答，不调用模型。选退课等非 Genie 职责的问题保持明确拒答。
 - 本地规则和模型都判为未知意图时，用同一模型给出通用回答（回答类型 `General`，界面标注“未使用校园数据”）。通用回答禁止编造课表、作业截止、考试、教室等校园事实或个人数据。
 - 所选模型是 School 时使用 `Genie:Model` 配置的学校模型，需 `Genie:Model:EnableChat=true`；是 Custom 时使用用户自备的 OpenAI 兼容接口。未启用、凭据缺失、超时、额度用尽或结果无效时沿用本地规则和抽取式回答。
-- 单次模型请求超时 8 秒。与论坛 AI 回复共享每用户每天 50 次额度，Genie 每次实际模型调用扣一次；需先分类再回答的概念问题最多扣两次。纯本地查询不扣额也不外呼。
+- 默认请求超时 8 秒。每用户每天最多 50 次外部调用。意图识别和生成回答分别计次，本地查询和摘要缓存命中不扣额度。
 - 默认测试使用模拟接口，覆盖自备与学校两个分支、无效响应和额度耗尽后的本地回退。运行 `dotnet test backend/Genie.slnx` 即可验证。
 
-## AI 自动回复（#39，2026-12-19）
+## 外部模型与 pgvector
 
-- 用户默认开启，等待 30 分钟。通过 `/api/users/me/ai-preference` 调整开关、0–120 整数分钟和 School/Custom。单帖可独立覆盖开关与时间，传 null 恢复继承。0 立即排队。考试周或 24 小时内的相关待办最多等 15 分钟，高优先级待办最多等 10 分钟。
-- Hangfire 按发帖时间计算到期任务。改设置会取消旧任务，重算后已经到期则立即排队。每 5 分钟扫描补偿，默认内存队列适合单实例。启动时从数据库恢复已排的任务。补偿扫描每批最多 10 帖，历史积压可能跨多轮。切换共享持久化队列时需移除内存队列恢复步骤，多实例需共享 Data Protection 密钥环。
-- 在 `POST /api/users/me/ai-credential` 提交 OpenAI 兼容 HTTPS 根地址（含版本路径，如 `https://example.org/v1`）、模型、密钥。服务端拼接 `/chat/completions`，Bearer 鉴权，禁用重定向和代理，验证请求最多生成 4 tokens。只有验证成功才覆盖旧凭据。再将偏好设为 Custom。删除凭据会切回 School。
-- 自备模型会收到问题和授权检索到的证据文本。部署时限制出口流量并保护 `DataProtection:KeysPath`（默认 `.keys`），不要提交密钥环、请求正文或密钥。丢失密钥环后用户需要重新保存凭据。
-- 每次生成最多输出 800 tokens，单个供应商最多 8 秒。每用户每天 50 次，按服务端本地日期重置。到点后严格按用户选择的提供者调用一次：Custom 调自备 API，School 调学校 API，两者之间不互相回退。每次实际调用计一次，连通性验证和纯本地抽取不计。所选 API 未配置、超时或报错时才回退本地 L1，并在 `aiReplySkipReason` 标注本地兜底。手动超额返回 409，自动超额直接改用 L1。置信度不再拦截调用，只用于回答后的提示。
-- 开发环境启动时自动执行 EF Core 迁移 `AiReplyPreferences`，其他环境部署前需先应用迁移，旧用户开关反转保留。运行 `dotnet test backend/Genie.slnx` 可验证 HTTP 边界、迁移、调度和模拟模型回退。
-
-## 异步 Genie 接入外部模型和 pgvector
-
-手动触发和定时扫描共用这些服务端配置。未启用时，后台使用关键词检索及 L1 抽取式生成。同步问答仍使用现有本地实现。
+Genie 概念问答可以独立启用向量检索。搜索摘要使用公开帖的摘录，最多五篇。摘要生成失败时保留搜索结果。
 
 | 环境变量 | 说明 |
 | --- | --- |
@@ -88,24 +79,16 @@ Genie 问答和论坛 AI 回复使用同一套模型来源：用户在「AI 回�
 
 1. 对已安装 pgvector 的数据库执行 backend/pgvector/init.sql。业务库继续使用现有 SQLite 迁移。为运行账号授予向量缓存表的 SELECT、INSERT、UPDATE 权限。
 2. 在后端进程环境设置上表中的变量。可独立开启生成或向量检索。开启任何一项前，应确认允许向所选供应商发送问答正文。模型请求只包含问题、课程上下文与有权访问的证据文本。程序不会附带用户标识、昵称或学号。
-3. 使用测试课程发帖和手动触发。到帖子详情检查 AI 评论有至少两条有效引用，再到 GET /api/genie/stats 检查外部生成调用次数。统计里的模型耗时与估算费用针对聊天生成，embedding 费用单独在供应商侧查看。
+3. 从 Genie 问答页查询已授权的课程资料，核对回答中的引用和模型用量。搜索两篇以上相关公开帖，确认重复搜索命中缓存时不重复扣额。
 4. 给测试进程设置 GENIE_TEST_PGVECTOR_CONNECTION 后运行 dotnet test，验证真实数据库的余弦排序与权限过滤。该测试使用确定性 embedding，不消耗模型额度。
 
-向量缓存首次从授权课程最新 500 篇问答帖中取候选，每次最多补齐 32 篇帖子向量，后续请求继续补齐。正文变动后旧向量不参与排名，删除的帖子也不会被引用。向量服务出错时回退至本地关键词检索。外部生成失败时不再切换其他供应商，直接回退本地抽取；本地也无可引用内容时写入求助引导。
+向量缓存以用户有权查看的问答帖为候选。向量服务出错时回退至本地关键词检索，问答生成失败时回退至本地抽取。
 
 ### 真实供应商验收
 
 千问方案使用 `Genie:Model:Provider=DashScope`、`AuthMode=Bearer`、`ChatDeployment=qwen3.8-flash` 和 `EmbeddingDeployment=text-embedding-v4`。千问 AI 平台按量计费的 `BaseUrl` 为 `https://maas.qianwenaiapi.com/compatible-mode/v1`。如果使用阿里云百炼工作空间，填其 OpenAI 兼容根地址（北京地域示例 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`）。`ApiKey` 使用对应平台和地域的密钥。生成采用非思考 JSON 模式，向量请求每批最多 10 条。 [千问聊天配置](https://platform.qianwenai.com/docs/developer-guides/clients-and-developer-tools/chatbox) · [千问向量接口](https://platform.qianwenai.com/docs/api-reference/text-embedding/openai-embedding)
 
-配置可通过上表的环境变量提供，也可写入已被 Git 忽略的 `backend/Genie.Api/appsettings.Development.local.json`。`ConnectionStrings:GenieVector` 填已执行初始化 SQL 的 PostgreSQL 数据库连接串。从仓库根目录运行以下命令。
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1 -CheckConfiguration
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\Test-GenieLive.ps1 -CheckScheduled
-```
-
-第一条命令只检查配置。第二条命令用临时 SQLite 库和合成帖子验证真实向量检索、外部回答、至少两条可打开的引用、统计计数，以及重复反馈去重、标记待复核与达到门槛后隐藏。第三条命令还会等待实际的五分钟 Hangfire 扫描，验证超时且证据不足的帖子自动收到引导、最近发布的帖子不被处理、外部模型调用数不变。这一项需要 `PATH` 中有 `sqlite3`，用于回拨临时库里测试帖的创建时间。实际验收会使用所配置供应商的额度，并向指定向量库写入合成数据的缓存。
+配置可通过环境变量或忽略提交的本地配置文件提供。使用隔离数据库运行 `backend/scripts/Test-CommunitySearchLive.ps1` 可验证搜索摘要及缓存。真实模型会使用供应商额度。
 
 ## Genie 结构化检索（通道一）
 
@@ -157,8 +140,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\backend\scripts\
 ## 当前边界
 
 - 目前使用 SQLite，面向开发和小规模内测；DateTimeOffset 范围比较与排序在内存完成，切换 PostgreSQL 后可下推；
-- 后端负责生成提醒计划与遗漏校验，实际手机通知由 PWA 前端（Service Worker + Notification API）在页面打开时投递；Capacitor 套壳仅作为可选安装包方案，不改变后端接口；
-- 同步概念问答使用关键词评分与 L1 抽取。异步 Agent 可通过配置启用外部聊天生成和 pgvector 检索；
+- 后端负责生成提醒计划与遗漏校验，实际手机通知仍由前端在页面打开时投递；Android 包（#61 Capacitor）当前未接入原生提醒；
+- 概念问答默认使用关键词检索和本地抽取，可启用外部聊天生成和 pgvector 检索。
 - 课程资料（课件/教材）检索未接入，当前语料为板块 QnA 帖子；
 - 课表 ICS/URP 导入和讲座数据适配器尚未接入；
 - 注册暂不限制校园邮箱，模型已预留 `StudentId` 和 `IdentityStatus`；

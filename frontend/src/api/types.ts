@@ -6,8 +6,7 @@ export type TodoPriority = 'Low' | 'Medium' | 'High';
 export type TodoStatus = 'Draft' | 'Published' | 'Completed' | 'Cancelled';
 export type EventSourceType = 'Manual' | 'SchoolSystem' | 'CourseStaff' | 'Community' | 'Imported';
 export type PostZone = 'QnA' | 'Casual';
-export type ReviewStatus = 'None' | 'Pending' | 'Passed' | 'Rejected';
-export type AuthorType = 'Human' | 'Ai' | 'Guidance' | 'System';
+export type AuthorType = 'Human' | 'System';
 export type CourseStatus = 'Pending' | 'Confirmed';
 export type WeekPattern = 'Every' | 'Odd' | 'Even' | 'Custom';
 export type ImportStatus = 'Success' | 'Failed' | 'Partial';
@@ -164,15 +163,9 @@ export interface CommentResponse {
   replyToNickname?: string | null;
   isDeleted?: boolean;
   authorId: string | null;
-  isGenieGuidance?: boolean;
-  feedbackSubmitted: boolean;
   id: string;
   authorNickname: string | null;
   authorType?: AuthorType;
-  aiModelName?: string | null;
-  isAIAnswer: boolean;
-  confidence: number | null;
-  reviewStatus: ReviewStatus;
   content: string;
   createdAt: string;
 }

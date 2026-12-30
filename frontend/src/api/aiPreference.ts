@@ -1,9 +1,6 @@
 import { api } from './client';
 
 export interface AiPreference {
-  AgentEnabled: boolean;
-  AiReplyDefaultEnabled: boolean;
-  AiReplyDelayMinutes: number;
   AiProvider: 'School' | 'Custom';
   AiBaseUrl: string | null;
   AiModel: string | null;

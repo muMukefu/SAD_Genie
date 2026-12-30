@@ -28,15 +28,6 @@ public enum PostZone
 }
 
 /// <summary>
-/// AI 回答级别
-/// </summary>
-public enum AILevel
-{
-    L1_Rule = 0,   // L1 规则兜底
-    L2_Model = 1   // L2 大模型
-}
-
-/// <summary>
 /// 提醒类型（design：课前提醒 + 待办提醒；原 DDL 已升级为通用待办 Todo，见 §3.1/R12）。
 /// </summary>
 public enum ReminderType
@@ -194,21 +185,6 @@ public enum GenieAnswerType
     General = 3      // 超出已接入数据范围时的模型通用回答
 }
 
-/// <summary>
-/// AI 回答复核状态（R11：负反馈按置信度分级后进人工复核队列）。
-/// </summary>
-public enum ReviewStatus
-{
-    None = 0,      // 未进复核（人工评论 / 未被举报的 AI 回答）
-    Pending = 1,   // 待复核
-    Passed = 2,    // 复核通过（恢复可见并加权索引）
-    Rejected = 3   // 复核驳回（删除并记为负样本）
-}
-
-/// <summary>
-/// 用户角色（C11）。管理员仅能通过复核接口处理被举报后进队列的 AI 回答，
-/// 不具备随意删除他人帖子/评论的权限。
-/// </summary>
 public enum UserRole
 {
     Student = 0,

@@ -40,14 +40,33 @@ export function LoginPage() {
     }
   }
 
+  if (import.meta.env.VITE_CLASSROOM === 'true') {
+    return <div className={layout.authCard}>
+      <div className={layout.authBrand}>
+        <span className={layout.brandMark} aria-hidden="true">济</span>
+        <h1 className={layout.authTitle}>一济通 · 课程体验</h1>
+        <p className={layout.authSub}>无需注册。进入后可创建待办、浏览学习分享，试试搜索「DDL」。</p>
+        <p className={layout.authSub}>本次使用临时账号，退出后无法找回。交流区内容公开可见，请勿输入真实个人信息、密码或密钥。演示环境关闭教务抓取和外部模型。</p>
+      </div>
+      {error ? <p role="alert">{errorMessage(error)}</p> : null}
+      <Button full loading={submitting} onClick={async () => {
+        setSubmitting(true);
+        try {
+          signIn(await authApi.guest());
+          navigate('/home', { replace: true });
+        } catch (err) { setError(err); } finally { setSubmitting(false); }
+      }}>免注册体验</Button>
+    </div>;
+  }
+
   return (
     <div className={layout.authCard}>
       <div className={layout.authBrand}>
         <span className={layout.brandMark} aria-hidden="true" style={{ width: 44, height: 44, fontSize: 20 }}>
-          G
+          济
         </span>
         <h1 className={layout.authTitle}>欢迎回来</h1>
-        <p className={layout.authSub}>登录济你太美 Genie，查看今天的课表、待办和学习交流区。</p>
+        <p className={layout.authSub}>登录一济通，查看今天的课表、待办和学习交流区。</p>
       </div>
 
       <form className={styles.form} onSubmit={handleSubmit} noValidate>

@@ -51,15 +51,6 @@ public class User
     public bool IsMuted { get; set; }
     public string? MuteReason { get; set; }
 
-    /// <summary>
-    /// 是否关闭 AI 兜底（NFR-AI4）
-    /// </summary>
-    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool AIDisabled { get => !AiReplyDefaultEnabled; set => AiReplyDefaultEnabled = !value; }
-
-    public bool AiReplyDefaultEnabled { get; set; } = true;
-    public int AiReplyDelayMinutes { get; set; } = 30;
     public AiProvider AiProvider { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? AiApiKeyCipher { get; set; }
@@ -96,8 +87,6 @@ public class User
     public ReminderChannel ClassReminderChannel { get; set; } = ReminderChannel.InApp;
 
     public int TimezoneOffsetMinutes { get; set; } = 480;
-    /// <summary>用户在个人中心设置的考试周状态，用于缩短 Genie 自动触发间隔。</summary>
-    public bool IsExamWeek { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
