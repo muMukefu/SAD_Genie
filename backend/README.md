@@ -18,14 +18,14 @@
 当前基础版本已将个人课程/DDL模型升级为：
 
 - `CourseOffering + Enrollment`：共享课程与用户选课关系；
-- `CourseSchedule` 目前归属共享课程。同课成员的编辑会影响彼此。[个人课表隔离评审稿](../docs/Assignment2_Design.md#r14) 提议把排课归到个人选课，待文档批准后再实施。
+- `CourseSchedule` 目前归属共享课程。同课成员的编辑会影响彼此。[个人课表隔离评审稿](../docs/Design.md#r14) 提议把排课归到个人选课，待文档批准后再实施。
 - `Todo`：统一承载作业、考试、答辩、讲座与自定义待办（design §3.1）；
 - `EventSubscription`：订阅仅用于校园讲座；课程事件面向全体选课学生；
 - `ReminderRule + ReminderDelivery`：提醒规则与投递记录；
 - `Hangfire 定时任务 reminder-sweep`：每 5 分钟后台遗漏校验（幂等）；
 - `Genie 结构化检索`：安排/DDL/地点类问题走数据库 + 固定模板，附来源与最后确认时间；
 - `Genie 概念问答`：RAG + 加权置信度，板块 QnA 帖子为语料，不足阈值拒答；
-- [校园公共论坛一期](../docs/public-forum-phase1.md) 支持全站公开问答、闲聊、课程标签和推荐。原板块仅用于受限旧讨论。
+- 学习交流区支持全站公开问答、闲聊、课程标签和推荐。原板块仅用于受限旧讨论。
 - Controller / Service / Data 三层结构。
 
 ## 概念问答（通道二）
