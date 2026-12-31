@@ -112,6 +112,7 @@ public class ReminderPlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("sent", new JSONArray(sent));
                 result.put("enabled", ReminderReceiver.enabled(c));
+                result.put("exact", ReminderReceiver.exact(c));
                 call.resolve(result);
             } catch (JSONException | RuntimeException e) { call.reject("手机提醒安排失败", e); }
         }

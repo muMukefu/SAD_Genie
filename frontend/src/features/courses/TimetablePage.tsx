@@ -207,7 +207,7 @@ export function TimetablePage() {
                 setSelectedTerm(event.target.value);
                 setWeek(null);
               }}
-              style={{ width: 220 }}
+              className={styles.termSelect}
             >
               {terms.map((term) => (
                 <option key={term.key} value={term.key}>
@@ -238,7 +238,7 @@ export function TimetablePage() {
               id="timetable-week"
               value={week}
               onChange={(event) => setWeek(Number(event.target.value))}
-              style={{ width: 120 }}
+              className={styles.weekSelect}
             >
               {Array.from({ length: maxWeek }, (_, index) => index + 1).map((value) => (
                 <option key={value} value={value}>

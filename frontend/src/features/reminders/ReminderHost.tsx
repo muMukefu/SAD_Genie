@@ -9,7 +9,7 @@ import { Badge, TodoTypeBadge } from '../../shared/components/Badges';
 import { formatDateTime } from '../../shared/lib/datetime';
 import { showBrowserNotification } from './browserNotification';
 import { hasBeenShown, markShown } from './dedupe';
-import { android, detailPath, keyOf, native, nativeJobs } from './native';
+import { android, detailPath, keyOf, native, nativeJobs, phoneSyncKey, type PhoneSync } from './native';
 import styles from './reminders.module.css';
 
 const windowMs = 15 * 60_000;
@@ -70,9 +70,17 @@ function DeliveryQueue({ user }: { user: string }) {
         const jobs = nativeJobs(items);
         try {
           const result = await native.sync({ user, items: jobs, cutoff: now });
+          if (cancelled) return;
           result.sent.forEach(key => sent.add(key));
+          client.setQueryData(phoneSyncKey, {
+            keys: jobs.filter(job => job.at > now && !sent.has(job.key)).map(job => job.key),
+            enabled: result.enabled, exact: result.exact,
+          } satisfies PhoneSync);
           if (!result.enabled && jobs.length) warning = '未开启手机通知，退出应用后无法提醒。';
-        } catch { warning = '手机通知同步失败，当前仅支持前台弹窗。'; }
+        } catch {
+          if (!cancelled) client.setQueryData<PhoneSync>(phoneSyncKey, null);
+          warning = '手机通知同步失败，当前仅支持前台弹窗。';
+        }
       }
       if (cancelled) return;
       setHint(warning);

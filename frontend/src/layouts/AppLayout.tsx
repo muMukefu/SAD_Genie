@@ -14,6 +14,19 @@ const NAV_ITEMS = [
   { to: '/me', label: '我的', icon: '◉' },
 ];
 
+const mobileItems = [
+  { to: '/home', label: '首页', path: 'M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z' },
+  { to: '/courses', label: '课程', path: 'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14' },
+  { to: '/todos', label: '待办', path: 'M18 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM8 12l3 3 5-6' },
+  { to: '/boards', label: '交流区', path: 'M21 11a9 8 0 0 1-9 8 12 12 0 0 1-4-.7L3 21l1.4-5.7A9 8 0 1 1 21 11ZM8 11h.1M12 11h.1M16 11h.1' },
+  { to: '/me', label: '我的', path: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0' },
+];
+
+function MobileIcon({ path }: { path: string }) {
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
+}
+
 function navClass({ isActive }: { isActive: boolean }): string {
   return [styles.navLink, isActive ? styles.navLinkActive : ''].filter(Boolean).join(' ');
 }
@@ -63,8 +76,8 @@ export function AppLayout() {
           </span>
           一济通
         </Link>
-        <Link to="/me" className={styles.avatar} aria-label={`我的：${session?.nickname ?? ''}`}>
-          {initial}
+        <Link to="/me/reminders" className={styles.reminderLink} aria-label="提醒中心">
+          <MobileIcon path="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7ZM10 20q2 3 4 0" />
         </Link>
       </div>
 
@@ -75,12 +88,12 @@ export function AppLayout() {
       </main>
 
       <nav className={styles.bottomNav} aria-label="底部导航">
-        {NAV_ITEMS.filter((item) => item.to !== '/courses/timetable' && item.to !== '/genie').map((item) => (
+        {mobileItems.map((item) => (
           <NavLink key={item.to} to={item.to} className={({ isActive }) => bottomClass({ isActive: isActive || (inForum && item.to === '/boards') })}>
             <span className={styles.bottomIcon} aria-hidden="true">
-              {item.icon}
+              <MobileIcon path={item.path} />
             </span>
-            {({ '/home': '首页', '/courses': '课程', '/boards': '交流区', '/todos': '待办', '/me': '我的' } as Record<string, string>)[item.to]}
+            {item.label}
           </NavLink>
         ))}
       </nav>

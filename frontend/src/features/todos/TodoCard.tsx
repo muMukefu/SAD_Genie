@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { android } from '../reminders/native';
 import type { TodoResponse } from '../../api/types';
 import { formatDateTime, isOverdue } from '../../shared/lib/datetime';
 import { PriorityBadge, ScopeBadge, TodoStatusBadge, TodoTypeBadge } from '../../shared/components/Badges';
@@ -23,11 +24,12 @@ export function TodoCard({ todo, actions }: { todo: TodoResponse; actions?: Reac
         </Link>
       </div>
       <div className={styles.meta}>
-        <span className={overdue ? styles.overdue : undefined}>
-          {todo.dueTime ? `截止 ${formatDateTime(todo.dueTime)}` : `开始 ${formatDateTime(todo.startTime)}`}
+        {todo.dueTime && <span className={overdue ? styles.overdue : undefined}>
+          截止 {formatDateTime(todo.dueTime)}
           {overdue ? '（已逾期）' : ''}
-        </span>
-        {todo.endTime ? <span>结束 {formatDateTime(todo.endTime)}</span> : null}
+        </span>}
+        {!android && !todo.dueTime && todo.startTime && <span className={styles.desktopOnly}>开始 {formatDateTime(todo.startTime)}</span>}
+        {!android && todo.endTime && <span className={styles.desktopOnly}>结束 {formatDateTime(todo.endTime)}</span>}
         {todo.courseName ? <span>{todo.courseName}</span> : null}
         {todo.location ? <span>{todo.location}</span> : null}
         {!anchor ? <span>未设置时间</span> : null}

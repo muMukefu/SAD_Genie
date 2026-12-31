@@ -241,3 +241,30 @@
 .sideIcon { width: 18px; text-align: center; font-size: 18px; }
 .accountHint { display: block; color: var(--color-muted); font-size: 12px; }
 }
+
+@media (max-width: 767px) {
+  .mobileTop, .bottomNav {
+    padding-left: max(14px, var(--safe-left));
+    padding-right: max(14px, var(--safe-right));
+  }
+  .mobileTop {
+    padding-block: calc(5px + var(--safe-top)) 5px;
+    background: var(--color-bg);
+    border: 0;
+  }
+  .brand { min-height: 44px; font-size: 18px; gap: 8px; }
+  .brandMark { border-radius: 10px; background: linear-gradient(145deg, #377ad0, #1b4487); }
+  .reminderLink { display: grid; place-items: center; width: 44px; height: 44px; color: var(--color-text); }
+  .bottomNav { box-shadow: 0 -3px 18px #1f447009; }
+  .bottomItem { font-size: 12px; font-weight: 500; }
+  .bottomIcon { display: grid; place-items: center; width: 48px; height: 30px; border-radius: 18px; }
+  .bottomItemActive { font-weight: 700; }
+  .bottomItemActive .bottomIcon { background: var(--color-primary-weak); }
+  .authShell { background: linear-gradient(#deecfc, var(--color-bg) 60%); }
+  .authCard { padding: clamp(18px, 6vw, 28px); gap: 20px; border: 0; border-radius: 22px; }
+  .authBrand { background: url('./campus.svg') no-repeat right top / min(44%, 150px) auto; gap: 10px; }
+  .authTitle { line-height: 1.35; }
+  .authSub { text-wrap: balance; }
+  .authCard input, .authCard button { min-height: 48px; }
+  .authCard a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 6px; font-weight: 600; }
+}
