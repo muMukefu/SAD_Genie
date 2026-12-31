@@ -27,11 +27,13 @@ public interface IScheduleFetcher
 internal class ScheduleFetcher : IScheduleFetcher
 {
     private readonly IMemoryCache _cache;
+    private readonly bool _cacheSessions;
     private readonly TongjiAuthClient _auth;
     private readonly TongjiScheduleClient _schedule;
 
-    public ScheduleFetcher(IMemoryCache cache, TongjiAuthClient auth, TongjiScheduleClient schedule)
+    public ScheduleFetcher(IMemoryCache cache, TongjiAuthClient auth, TongjiScheduleClient schedule, IHostEnvironment environment)
     {
+        _cacheSessions = !environment.IsEnvironment("Showcase");
         _cache = cache;
         _auth = auth;
         _schedule = schedule;
@@ -163,7 +165,7 @@ internal class ScheduleFetcher : IScheduleFetcher
         // 不能复用上一次登录的会话（否则会把上一个人的课表返回给下一个人）。
         var key = $"tongji:session:{userId}:{studentId.Trim()}";
 
-        if (_cache.TryGetValue<TongjiSession>(key, out var cached) && cached is { IsExpired: false })
+        if (_cacheSessions && _cache.TryGetValue<TongjiSession>(key, out var cached) && cached is { IsExpired: false })
         {
             var vcookies = new CookieContainer();
             vcookies.Add(new Uri(TongjiConstants.OneBaseUrl), new Cookie("sessionid", cached.SessionId));
@@ -176,7 +178,7 @@ internal class ScheduleFetcher : IScheduleFetcher
         var lcookies = new CookieContainer();
         using var lclient = CreateClient(lcookies);
         var session = await _auth.LoginAsync(lclient, lcookies, studentId, password);
-        _cache.Set(key, session, session.ExpiresAt);
+        if (_cacheSessions) _cache.Set(key, session, session.ExpiresAt);
         return session;
     }
 

@@ -12,6 +12,15 @@ namespace Genie.Api;
 
 internal static class Classroom
 {
+    internal static bool IsUrpAction(ControllerActionDescriptor? action) =>
+        action is { ControllerName: "Courses", ActionName: "FetchFromUrp" or "FetchTerms" };
+
+    internal static bool IsBlocked(ControllerActionDescriptor? action, bool showcase, string method) =>
+        action?.ControllerName is "Admin" or "Management" ||
+        (action?.ControllerName == "Auth" && (!showcase || action.ActionName is not ("Register" or "Login"))) ||
+        (action?.ControllerName == "AiPreferences" && !HttpMethods.IsGet(method)) ||
+        (!showcase && IsUrpAction(action)) || action?.ActionName == "Trigger";
+
     internal static async Task ConfigureAsync(WebApplication app, bool showcase)
     {
         using var scope = app.Services.CreateScope();
@@ -45,10 +54,7 @@ internal static class Classroom
         app.Use(async (ctx, next) =>
         {
             var action = ctx.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
-            if (action?.ControllerName is "Admin" or "Management" ||
-                (action?.ControllerName == "Auth" && (!showcase || action.ActionName is not ("Register" or "Login"))) ||
-                (action?.ControllerName == "AiPreferences" && !HttpMethods.IsGet(ctx.Request.Method)) ||
-                action?.ActionName is "FetchFromUrp" or "FetchTerms" or "Trigger" ||
+            if (IsBlocked(action, showcase, ctx.Request.Method) ||
                 ctx.Request.Path.StartsWithSegments("/api/genie/trigger"))
             {
                 ctx.Response.StatusCode = 403;

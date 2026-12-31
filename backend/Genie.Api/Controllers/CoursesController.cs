@@ -139,6 +139,7 @@ public class CoursesController : ControllerBase
     /// 抓取失败可降级到 POST import/ics（.ics 文件上传兜底）。
     /// </summary>
     [HttpPost("import/fetch")]
+    [RequestSizeLimit(8192)]
     public async Task<ActionResult<IcsImportPreviewResponse>> FetchFromUrp(
         UrpFetchRequest request, CancellationToken cancellationToken)
     {
@@ -152,14 +153,11 @@ public class CoursesController : ControllerBase
                 null, request.TermName, cancellationToken);
             return Ok(result);
         }
-        catch (UnauthorizedAccessException ex)
+        catch (Exception ex)
         {
-            return Unauthorized(new ProblemDetails { Title = "登录失败", Detail = ex.Message });
+            return ImportError(ex);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return BadRequest(new ProblemDetails { Title = "抓取失败", Detail = ex.Message });
-        }
+        finally { request.Password = string.Empty; }
     }
 
     /// <summary>
@@ -167,6 +165,7 @@ public class CoursesController : ControllerBase
     /// 返回 [{calendarId, name, year, term, isCurrent}]。密码仅内存使用，不落盘。
     /// </summary>
     [HttpPost("import/fetch/terms")]
+    [RequestSizeLimit(8192)]
     public async Task<ActionResult<UrpTermListResponse>> FetchTerms(
         UrpFetchRequest request, CancellationToken cancellationToken)
     {
@@ -179,15 +178,20 @@ public class CoursesController : ControllerBase
                 User.GetUserId(), request.StudentId.Trim(), request.Password, cancellationToken);
             return Ok(new UrpTermListResponse(terms));
         }
-        catch (UnauthorizedAccessException ex)
+        catch (Exception ex)
         {
-            return Unauthorized(new ProblemDetails { Title = "登录失败", Detail = ex.Message });
+            return ImportError(ex);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return BadRequest(new ProblemDetails { Title = "获取学期列表失败", Detail = ex.Message });
-        }
+        finally { request.Password = string.Empty; }
     }
+
+    // Do not echo upstream exception messages, which may contain SSO URLs or identifiers.
+    private ActionResult ImportError(Exception error) => error switch
+    {
+        UnauthorizedAccessException => BadRequest(new ProblemDetails { Detail = "教务认证未通过，请检查学号、IAM 密码或统一认证状态。" }),
+        OperationCanceledException => StatusCode(504, new ProblemDetails { Detail = "教务请求超时，请稍后再试。" }),
+        _ => StatusCode(502, new ProblemDetails { Detail = "暂时无法获取教务数据，请稍后重试或使用 ICS 导入。" })
+    };
 
     /// <summary>
     /// ICS 导入预览：上传 .ics 文件（form file）或粘贴文本（form text），

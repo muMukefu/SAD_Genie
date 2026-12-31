@@ -34,6 +34,10 @@ public class TongjiAuthClient
             html = await entryResp.Content.ReadAsStringAsync();
         }
 
+        if (!Uri.TryCreate(chainUrl, UriKind.Absolute, out var loginUri) ||
+            loginUri.GetLeftPart(UriPartial.Authority) != TongjiConstants.IamBaseUrl)
+            throw new InvalidOperationException("统一认证地址异常");
+
         var authnLcKey = chainUrl.Split('=').LastOrDefault() ?? "";
         var (rsaUrl, spAuthChainCode) = ParseAuthPage(html);
         if (string.IsNullOrEmpty(rsaUrl) || string.IsNullOrEmpty(spAuthChainCode) || string.IsNullOrEmpty(authnLcKey))
