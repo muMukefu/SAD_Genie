@@ -6,7 +6,7 @@
 >
 > 课程：系统分析与设计（2026–2027 学年第一学期）｜ 作业 1 · 第一部分
 >
-> 文档版本：v1.4（2026-12-31，Android 原生提醒与手机提醒同步状态）
+> 文档版本：v1.5（2026-12-31，数据库口径改为 PostgreSQL 团队库，SQLite 仅作回退）
 
 ## 1. 身份
 
@@ -133,7 +133,7 @@ MVP 以"课表—提醒—论坛"的学习互助闭环为界；Canvas同步等�
 |---|---|---|
 | 前端 | React + TypeScript + Vite（PWA，移动优先），同一套代码服务桌面与手机；Android 调试包用 Capacitor 复用同一份构建产物 | 一套代码覆盖手机主屏幕安装与电脑端，不维护原生双端，学习成本低 |
 | 后端 | ASP.NET Core Web API（.NET 8）+ Entity Framework Core | 贴合团队 C# / 数据库课程基础，模型清晰、迁移方便 |
-| 数据库 | 开发期 SQLite，生产可切 PostgreSQL（向量检索用 pgvector） | 轻量起步，RAG 需要向量库时平滑升级 |
+| 数据库 | PostgreSQL 16 + pgvector（团队共享库，开发、内测与演示均使用）；SQLite 仅保留为课堂体验包与无 Docker 环境的回退 | 多人共用同一套数据，向量检索直接在库内完成；保留回退路径，避免环境不可用阻断演示 |
 | 认证 | JWT + 校园邮箱验证；Canvas Token 加密存储 | 令牌不落客户端、仅后端调用 |
 | 外部服务 | Canvas LMS REST API / ICS；兼容 OpenAI 接口的大模型（如 DeepSeek / 豆包）；Web Push / 本地通知 | 均有免费额度或学生可承受成本 |
 | 工具 | Git + GitHub、GitHub Projects（看板）、Figma（原型）、飞书文档（协作） | Scrum 流程与制品管理 |

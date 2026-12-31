@@ -34,7 +34,7 @@
 
 ### 2.2 部署架构
 
-当前项目采用前后端分离架构。开发和课堂演示时，前端可由 Vite 开发服务器或构建后的静态资源提供，后端由 ASP.NET Core Web API 运行，数据库按环境使用 SQLite 或团队配置的 PostgreSQL。手机端 PWA 和 Android 应用并不把后端数据库或 API 一并打包到设备中，而是通过网络请求访问后端服务。因此，演示时手机与后端需要处于能够互相访问的网络环境；目前主要采用同一局域网内访问的方式。这属于客户端/服务端架构的正常前提，而不是移动端功能缺失：APK 内只包含网页资源，登录、课表、交流区和问答仍要请求后端；演示时由一台电脑运行后端，手机通过 USB 反向端口或同一 Wi-Fi 访问该电脑上的 API。因此同一台电脑既可作为桌面端的运行环境，也可同时为手机提供接口服务；只要该电脑保持开机并与手机网络可达，电脑和手机可以同时使用。
+当前项目采用前后端分离架构。开发和课堂演示时，前端可由 Vite 开发服务器或构建后的静态资源提供，后端由 ASP.NET Core Web API 运行，数据库使用团队 PostgreSQL 16 + pgvector；课堂体验包与无 Docker 环境回退到 SQLite。手机端 PWA 和 Android 应用并不把后端数据库或 API 一并打包到设备中，而是通过网络请求访问后端服务。因此，演示时手机与后端需要处于能够互相访问的网络环境；目前主要采用同一局域网内访问的方式。这属于客户端/服务端架构的正常前提，而不是移动端功能缺失：APK 内只包含网页资源，登录、课表、交流区和问答仍要请求后端；演示时由一台电脑运行后端，手机通过 USB 反向端口或同一 Wi-Fi 访问该电脑上的 API。因此同一台电脑既可作为桌面端的运行环境，也可同时为手机提供接口服务；只要该电脑保持开机并与手机网络可达，电脑和手机可以同时使用。
 
 ![当前演示部署：个人电脑同时作为服务器与桌面端](diagrams/deployment-demo.svg)
 
@@ -64,7 +64,7 @@
 |---|---|---|---|
 | 前端 | React 18 + TypeScript + Vite（PWA） | Vue/Next.js、原生双端 | 团队现有代码与组件生态；PWA 一套代码覆盖桌面和手机主屏幕；Android 调试包用 Capacitor 复用同一份构建产物 |
 | 后端 | ASP.NET Core 8 + EF Core | Node/Express、Spring | 团队 C#/数据库基础；EF Core 迁移、Hangfire、PostgreSQL 支持成熟 |
-| 数据库 | 开发 SQLite；生产 PostgreSQL 16 + pgvector | MySQL、MongoDB | 轻量起步；需要向量检索时平滑升级；pgvector 在 SQL 内做距离查询 |
+| 数据库 | PostgreSQL 16 + pgvector（团队共享库，开发与演示均使用） | MySQL、MongoDB、SQLite | 多人共用同一套数据；向量检索直接在库内完成；SQLite 仅保留为课堂体验包与回退 |
 | 认证 | JWT + BCrypt | Session、OAuth2 | 无状态、适合 PWA + API；短期令牌 + 重新登录兜底 |
 | 后台任务 | Hangfire | Quartz、自建 Timer | 提醒生成/扫描可持久化，Dashboard 便于排查失败任务 |
 | 检索 | 关键词 + 同义词 + 2-gram 相似 + 可选 AI 总结 | 纯向量检索、外部搜索服务 | 先保证可解释、可测试、低成本；向量检索作为独立演进项 |
@@ -125,7 +125,7 @@ Part II 答辩结束后，团队根据教师提出的问题和建议，对系统
 
 - 仓库：https://github.com/muMukefu/SAD_Genie
 - 当前基线：`main` 的 `901ecc6`（2026-12-31，含 #61 Android、#62 原生提醒、#64 手机端修复）
-- 后端：`cd backend/Genie.Api && dotnet run`（开发环境自动迁移 SQLite）
+- 后端：先按 [backend/db/README.md](../backend/db/README.md) 启动团队 PostgreSQL，再 `cd backend/Genie.Api && dotnet run`（团队库由 PostgresMigrations 迁移；SQLite 回退模式会自动建库）
 - 前端：`cd frontend && npm install && npm run dev`
 - Android 调试包：`cd frontend && npm run android:debug`，产物在 `android/app/build/outputs/apk/debug/app-debug.apk`；构建环境与 USB 联调见 [frontend/ANDROID.md](../frontend/ANDROID.md)
 - 演示条件：APK 不内置后端，演示前需在一台电脑上启动后端；手机通过 USB（`adb reverse tcp:5220 tcp:5220`）或同一局域网访问该电脑。这是客户端/服务端的正常依赖，不代表移动端未实现。
@@ -171,7 +171,7 @@ Part II 答辩结束后，团队根据教师提出的问题和建议，对系统
 - 核心业务功能：账号、课程与个人课表、课表导入、待办与提醒、学习交流区、问答小助手和管理端；
 - 学习交流区调整：非实时学习分享与问题讨论、两层楼中楼、按接收者隔离的消息、全局搜索及 AI 摘要；
 - AI 边界调整：帖子 AI 自动回复已彻底移除，AI 能力保留在搜索辅助和独立问答场景；
-- 后端与数据：SQLite 开发环境、PostgreSQL 团队库支持、EF Core 迁移、Hangfire 后台提醒任务；
+- 后端与数据：PostgreSQL 16 + pgvector 团队共享库、EF Core 双套迁移（SQLite 仅回退）、Hangfire 后台提醒任务；
 - 桌面与移动端交付：响应式网页、PWA 安装形态、Capacitor Android 调试包和课堂体验包；
 - Android 原生提醒：系统通知、课前/待办提醒、开机恢复、同步状态展示，以及修改或完成待办后的计划清理；
 - 自动化测试、前端构建与关键业务流程检查，形成可运行和可演示的课程项目原型。

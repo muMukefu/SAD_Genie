@@ -24,12 +24,12 @@ dotnet run
 
 ### 首次启动 / 拉取新迁移后
 
-开发环境启动时会自动升级 SQLite 库。先按[备份说明](../backend/db/README.md#学习交流区迁移-52)保存旧库，再显式迁移 `genie.db`：
+团队开发与演示使用 PostgreSQL 16 + pgvector，连接 `genie_shared` 并用 `PostgresMigrations` 迁移，启动方式见 [backend/db/README.md](../backend/db/README.md)。以下为 SQLite 回退模式（课堂体验包或无 Docker 环境）的迁移步骤：先按[备份说明](../backend/db/README.md#学习交流区迁移-52)保存旧库，再显式迁移 `genie.db`：
 
 ```powershell
 cd backend\Genie.Api
 dotnet tool restore                          # 恢复本地 dotnet-ef 工具（见 backend/dotnet-tools.json）
-dotnet ef database update --context GenieDbContext    # 应用迁移，生成/更新 SQLite 库
+dotnet ef database update --context GenieDbContext    # 回退模式：应用 SQLite 迁移
 dotnet run
 ```
 
@@ -706,7 +706,7 @@ AdminAction（管理操作日志）
 | C3 | GenieMemory 实体（多轮上下文） | （Genie 相关接口） | §3.1 | P2 |
 | C4 | ScheduleFetcher 一键抓取（URP 课表） | `POST /api/courses/import/ics` 等 | §3.4、UC4 | P1 |
 | C5 | 可选的 pgvector 检索 | Genie 概念问答 | §2.4 | P2 |
-| C6 | PostgreSQL 数据库切换（当前 SQLite） | 全局 | §5.3 | P0（上线前） |
+| C6 | PostgreSQL 团队库（已完成，SQLite 仅回退） | 全局 | §5.3 | 已完成 |
 | C7 | 前端（完全空白） | 全部接口 | 全文档 | P0 |
 | C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
 | C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
