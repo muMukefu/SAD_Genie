@@ -8,6 +8,7 @@ import type { ReminderDeliveryResponse as Delivery } from '../../api/types';
 import { keyOf, nativeJobs } from './native';
 import { ReminderHost } from './ReminderHost';
 import { PhoneSettings } from './PhoneSettings';
+import { TodoReminderStatus } from '../todos/TodoReminderStatus';
 
 const phone = vi.hoisted(() => ({
   account: vi.fn().mockResolvedValue(undefined),
@@ -40,6 +41,25 @@ afterEach(() => {
 });
 
 describe('Android 提醒同步', () => {
+  it('待办详情区分已同步、未授权、未精确定时和无计划', async () => {
+    const future = item(120000);
+    phone.sync.mockResolvedValue({ enabled: true, exact: true, sent: [] });
+    vi.spyOn(remindersApi, 'pending').mockResolvedValue([future]);
+    const client = mount();
+    render(<QueryClientProvider client={client}><MemoryRouter>
+      <TodoReminderStatus todo={{ id: future.eventId, dueTime: future.scheduledTime }} />
+    </MemoryRouter></QueryClientProvider>);
+    await screen.findByText(/已同步到手机/);
+    phone.sync.mockResolvedValue({ enabled: false, exact: false, sent: [] });
+    await client.invalidateQueries({ queryKey: ['reminders'] });
+    await screen.findByText(/未授权通知/);
+    phone.sync.mockResolvedValue({ enabled: true, exact: false, sent: [] });
+    await client.invalidateQueries({ queryKey: ['reminders'] });
+    await screen.findByText(/未开启精确定时/);
+    client.setQueryData(['reminders', 'pending'], []);
+    await screen.findByText(/暂无后续提醒/);
+  });
+
   it('仅同步有效的待办和课程系统通知，忽略站内、远端和已取消的任务', () => {
     const todo = item(60000);
     const lesson = { ...todo, id: 'two', kind: 'Class' as const };

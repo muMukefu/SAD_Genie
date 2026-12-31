@@ -283,3 +283,30 @@ img {
 @media (min-width: 768px) { .app-main { margin-left: 224px; width: calc(100% - 224px); max-width: none; padding: 24px 32px; min-width: 0; } }
 .page-title { font-weight: 600; } .section-title { font-weight: 600; font-size: 16px; }
 @media (min-width: 768px) { .app-main > .page { width: 100%; max-width: 1120px; margin-inline: auto; } .app-main > .page:has([class*="timetableShell"]) { max-width: none; } } @media (min-width: 1440px) { .app-main { padding-inline: 48px; } }
+
+@media (max-width: 767px) {
+  :root {
+    --radius-md: 11px;
+    --radius-lg: 16px;
+    --color-bg: #f3f6fb;
+    --color-line: #dfe6ef;
+    --color-primary: #2058a5;
+    --color-primary-weak: #e5efff;
+    --color-text: #162841;
+    --color-muted: #52657d;
+    --shadow-sm: 0 3px 12px #16366506;
+    scroll-padding-block: calc(64px + var(--safe-top)) calc(80px + var(--safe-bottom));
+  }
+  .app-main {
+    padding-left: max(14px, var(--safe-left));
+    padding-right: max(14px, var(--safe-right));
+    min-width: 0;
+  }
+  .page-head > * { min-width: 0; max-width: 100%; }
+  .page-title { font-size: 22px; overflow-wrap: anywhere; }
+  .page-subtitle { font-size: 13px; }
+  .section-title { font-size: 17px; }
+  .row-between { flex-wrap: wrap; }
+  .card { overflow-wrap: anywhere; }
+  a:active, button:active { opacity: .78; }
+}

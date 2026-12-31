@@ -131,6 +131,59 @@ public class ClassReminderTests
         Assert.Equal(ReminderDeliveryStatus.Cancelled, row.Status);
     }
 
+    [Theory]
+    [InlineData(TodoType.Assignment)]
+    [InlineData(TodoType.Custom)]
+    [InlineData(TodoType.Exam)]
+    [InlineData(TodoType.Lecture)]
+    [InlineData(TodoType.Defense)]
+    public async Task MissedDefaultOffsets_ScheduleOnceAtDeadline(TodoType type)
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "short@test.com");
+        var planner = new ReminderPlanner(db);
+        var todo = new Todo { Title = "临时待办", Type = type, OwnerUserId = user.Id,
+            CreatedByUserId = user.Id, DueTime = DateTimeOffset.UtcNow.AddMinutes(2) };
+        db.Todos.Add(todo);
+        await db.SaveChangesAsync();
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        var pending = await new ReminderService(db, planner).GetPendingAsync(user.Id, Ct);
+        var reminder = Assert.Single(pending);
+        Assert.Equal(todo.DueTime, reminder.ScheduledTime);
+        Assert.Equal(ReminderChannel.LocalNotification, reminder.Channel);
+        todo.DueTime = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        Assert.Empty(await TestDb.ActiveDeliveriesAsync(db, todo.Id));
+    }
+
+    [Fact]
+    public async Task DeadlineFallback_RespectsQuietHoursAndChannelSettings()
+    {
+        await using var db = TestDb.Create();
+        var user = await TestDb.CreateUserAsync(db, "quiet@test.com");
+        var planner = new ReminderPlanner(db);
+        var due = DateTimeOffset.UtcNow.AddMinutes(2);
+        var todo = new Todo { Title = "临时作业", Type = TodoType.Assignment, OwnerUserId = user.Id,
+            CreatedByUserId = user.Id, DueTime = due };
+        db.Todos.Add(todo);
+        user.QuietHoursEnabled = true;
+        user.TimezoneOffsetMinutes = 0;
+        var minute = due.Hour * 60 + due.Minute;
+        user.QuietHoursStartMinute = (minute + 1430) % 1440;
+        user.QuietHoursEndMinute = (minute + 10) % 1440;
+        await db.SaveChangesAsync();
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        Assert.Empty(await TestDb.ActiveDeliveriesAsync(db, todo.Id));
+        user.QuietHoursStartMinute = (minute + 5) % 1440;
+        user.LocalNotificationsEnabled = false;
+        await db.SaveChangesAsync();
+        await planner.RebuildAsync(todo, user.Id, Ct);
+        var row = Assert.Single(await TestDb.ActiveDeliveriesAsync(db, todo.Id));
+        Assert.Equal(due, row.ScheduledTime);
+        Assert.Equal(ReminderChannel.InApp, row.Channel);
+    }
+
     [Fact]
     public async Task ZeroOffset_CanNotifyAtDeadline_AndCompletionCancelsIt()
     {

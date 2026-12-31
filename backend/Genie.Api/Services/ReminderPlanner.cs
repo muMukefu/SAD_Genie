@@ -45,13 +45,21 @@ public class ReminderPlanner : IReminderPlanner
             .Where(rule => rule.UserId == userId && rule.Type == campusEvent.Type && rule.Enabled)
             .ToListAsync(cancellationToken);
 
+        var now = DateTimeOffset.UtcNow;
+        var offsets = DefaultOffsets(campusEvent.Type);
+        // 新建或改期时若所有默认提前量都已错过，保留一次截止提醒。
+        // 显式规则、渠道开关和免打扰仍然生效。
+        if (configuredRules.Count == 0 && campusEvent.DueTime is { } dueTime && dueTime > now
+            && offsets.Count > 0 && dueTime - now <= TimeSpan.FromMinutes(offsets.Min()))
+            offsets = new[] { 0 };
+
         var plans = configuredRules.Count > 0
             ? configuredRules.Select(rule => (
                 OffsetMinutes: rule.OffsetMinutes,
                 Channel: rule.Channel,
                 RuleId: (Guid?)rule.Id,
                 RespectQuietHours: rule.RespectQuietHours))
-            : DefaultOffsets(campusEvent.Type)
+            : offsets
                 .Select(offset => (
                     OffsetMinutes: offset,
                     Channel: user.LocalNotificationsEnabled ? ReminderChannel.LocalNotification : ReminderChannel.InApp,
@@ -68,12 +76,12 @@ public class ReminderPlanner : IReminderPlanner
             if (plan.RespectQuietHours && quietHours is not null)
             {
                 var shifted = ShiftOutOfQuietHours(scheduledTime, quietHours);
-                scheduledTime = campusEvent.DueTime is { } deadline && shifted >= deadline
+                scheduledTime = shifted != scheduledTime && campusEvent.DueTime is { } deadline && shifted >= deadline
                     ? BeforeQuietHours(scheduledTime, quietHours)
                     : shifted;
             }
 
-            if (scheduledTime <= DateTimeOffset.UtcNow ||
+            if (scheduledTime <= now ||
                 (campusEvent.DueTime is { } due && scheduledTime > due))
                 continue;
 

@@ -36,6 +36,7 @@ export function HomePage() {
     queryFn: ({ signal }) => homeApi.agenda(range, type, signal),
   });
   const data = agenda.data;
+  const dayClass = range === 1 ? `${styles.day} ${styles.singleDate}` : styles.day;
   const courseDays = data?.days.filter((day) => day.courses.length) ?? [];
   const todoDays = data?.days.filter((day) => day.todos.length) ?? [];
 
@@ -57,7 +58,7 @@ export function HomePage() {
             </button>
           ))}
         </div>
-        {data && <span className="small muted">{data.from}{range > 1 && ` 至 ${data.to}`}</span>}
+        {data && <span className={`small muted ${range === 1 ? styles.singleDate : ''}`}>{data.from}{range > 1 && ` 至 ${data.to}`}</span>}
       </div>
       {agenda.isPending && <LoadingState label="正在加载日程…" />}
       {agenda.isError && <ErrorState error={agenda.error} onRetry={() => void agenda.refetch()} />}
@@ -87,7 +88,7 @@ export function HomePage() {
             )}
             {courseDays.map((day) => (
               <div className="stack" key={day.date}>
-                <h3 className={styles.day}>{dayLabel(day.date, day.dayOfWeek)}</h3>
+                <h3 className={dayClass}>{dayLabel(day.date, day.dayOfWeek)}</h3>
                 {day.courses.map((lesson) => (
                   <Link key={lesson.scheduleId} className={styles.lesson} to={`/courses/${lesson.courseId}`}>
                     <div className={styles.time}>
@@ -96,8 +97,9 @@ export function HomePage() {
                     </div>
                     <div>
                       <strong>{lesson.courseName}</strong>
-                      <p className="small muted">{[lesson.classroom || '教室待定', lesson.teacher,
-                        formatPeriodLabel(lesson.startPeriod, lesson.endPeriod), `第 ${lesson.week} 周`].filter(Boolean).join(' · ')}</p>
+                      <p className="small muted">{[lesson.classroom || '教室待定', lesson.teacher].filter(Boolean).join(' · ')}
+                        <span className={styles.lessonPeriod}>{formatPeriodLabel(lesson.startPeriod, lesson.endPeriod)} · 第 {lesson.week} 周</span>
+                      </p>
                     </div>
                   </Link>
                 ))}
@@ -139,7 +141,7 @@ export function HomePage() {
             {!todoDays.length && <div className={styles.todoEmpty}><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="18" cy="18" r="14"/><path d="m11 18 5 5 9-10"/></svg><p>{type ? '当前范围内没有这类待办' : '当前范围内没有待办事项'}</p><Link to="/todos/new">＋ 添加待办</Link></div>}
             {todoDays.map((day) => (
               <div className="stack" key={day.date}>
-                <h3 className={styles.day}>{dayLabel(day.date, day.dayOfWeek)}</h3>
+                <h3 className={dayClass}>{dayLabel(day.date, day.dayOfWeek)}</h3>
                 {day.todos.map((todo) => (
                   <Link key={todo.id} className={styles.task} to={`/todos/${todo.id}`}>
                     <span className={styles.taskDot} aria-hidden="true" />

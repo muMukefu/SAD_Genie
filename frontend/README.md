@@ -171,8 +171,6 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 
 ## 验证记录（2026-12-15）
 
-详见[课程排课与首页日程实施及验收记录](../docs/course-scheduling-and-home-agenda.md)，包含八项反馈的复现步骤、预期结果和接口说明。
-
 - 配套后端为 `783ed8e`，需包含 PR #28、#30 和教学周校历迁移。前端 53 项测试通过，后端 `CourseTests` 与 `HomeAgendaTests` 共 48 项通过。
 - 隔离 SQLite 库 HTTP 联调通过。验证了同一时段的单双周建课、第 16 周冲突拦截、排课追加与修改删除、两门课程批量退选、首页 1/3/7 天分组与作业筛选。
 

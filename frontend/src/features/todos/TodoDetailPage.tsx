@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { eventsApi } from '../../api/events';
+import { android } from '../reminders/native';
+import { TodoReminderStatus } from './TodoReminderStatus';
 import type { TodoResponse } from '../../api/types';
 import { Button, buttonClass } from '../../shared/components/Button';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
@@ -13,9 +15,10 @@ import { TODO_SCOPE_LABELS, TODO_STATUS_LABELS, TODO_TYPE_LABELS } from '../../s
 import { invalidateTodoData } from './invalidate';
 import styles from './todos.module.css';
 
-function DetailItem({ label, children }: { label: string; children: ReactNode }) {
+function DetailItem({ label, children, desktopOnly }: { label: string; children: ReactNode; desktopOnly?: boolean }) {
+  if (desktopOnly && android) return null;
   return (
-    <div className={styles.detailItem}>
+    <div className={desktopOnly ? `${styles.detailItem} ${styles.desktopOnly}` : styles.detailItem}>
       <span className={styles.detailLabel}>{label}</span>
       <span>{children}</span>
     </div>
@@ -111,9 +114,12 @@ export function TodoDetailPage() {
         {todo.description ? <p className="pre-wrap">{todo.description}</p> : <p className="muted">没有填写描述。</p>}
 
         <div className={styles.detailGrid}>
-          <DetailItem label="开始时间">{formatDateTime(todo.startTime)}</DetailItem>
+          <DetailItem label="开始时间" desktopOnly>{formatDateTime(todo.startTime)}</DetailItem>
           <DetailItem label="截止时间">{formatDateTime(todo.dueTime)}</DetailItem>
-          <DetailItem label="结束时间">{formatDateTime(todo.endTime)}</DetailItem>
+          {android && todo.status === 'Published' && todo.dueTime && (
+            <DetailItem label="提醒"><TodoReminderStatus todo={todo} /></DetailItem>
+          )}
+          <DetailItem label="结束时间" desktopOnly>{formatDateTime(todo.endTime)}</DetailItem>
           <DetailItem label="地点">{todo.location ?? '未填写'}</DetailItem>
           <DetailItem label="关联课程">{todo.courseName ?? '无'}</DetailItem>
           <DetailItem label="来源">{todo.sourceType}</DetailItem>

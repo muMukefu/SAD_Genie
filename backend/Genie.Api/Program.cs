@@ -228,6 +228,7 @@ if (teamHost != null)
 }
 var classroom = builder.Environment.IsEnvironment("Classroom");
 var showcase = builder.Environment.IsEnvironment("Showcase");
+if (showcase) builder.Services.AddSingleton<ShowcaseImportGuard>();
 if (classroom || showcase)
 {
     builder.Services.ConfigureHttpJsonOptions(o =>
@@ -319,6 +320,7 @@ if (!classroom && !showcase) app.UseCors();
 // 认证 & 授权（顺序：Authentication 必须在 Authorization 之前）
 app.UseAuthentication();
 app.UseAuthorization();
+if (showcase) app.UseMiddleware<ShowcaseImportGuard>();
 
 // 映射控制器路由
 app.MapControllers();
