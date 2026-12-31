@@ -107,7 +107,7 @@ React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie
 - **待办权限**：首版仅「个人」待办提供完成、编辑、删除；校园讲座提供订阅/退订；课程与校园共享事项只读（DTO 未返回创建者标识）。
 - **提醒**：页面可见时每分钟同步 `pending`；到点 15 分钟内的投递以站内横幅显示并回传 `triggered`，失败可重试，404 刷新清单；按用户 + 投递 ID 在 `localStorage` 去重（尽力避免多标签页重复）；规则按类型整组替换。
 - **PWA**：`public/manifest.webmanifest`、192/512 图标与 `public/sw.js`。移动端通过浏览器“添加到主屏幕”安装后全屏使用；离线仅展示应用壳与断网状态，`/api` 一律走网络。Service Worker 仅在生产构建注册。
-- **Android 调试包**：Capacitor 复用同一份构建产物，包名 `com.yijitong.campus`，构建与联调步骤见 [`ANDROID.md`](ANDROID.md)。APK 不注册 Service Worker，也未接入原生提醒和离线业务数据。
+- **Android 调试包**：Capacitor 复用同一份构建产物，包名 `com.yijitong.campus`，构建与联调步骤见 [`ANDROID.md`](ANDROID.md)。APK 不注册 Service Worker，已接入本地系统通知（AlarmManager），但仍无服务端推送、长期登录和离线业务数据。
 
 ### 学习交流区
 
