@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="740" viewBox="0 0 1200 740" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+  <rect width="1200" height="740" fill="#ffffff"/>
+  <text x="40" y="46" font-size="24" font-weight="700" fill="#1f2a3a">一济通部署架构</text>
+  <text x="40" y="72" font-size="13" fill="#6b7a90">当前演示：个人电脑同时充当服务器与桌面端；电脑与手机同时使用的前提是该电脑保持开机且网络可达</text>
+  <defs>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6b82"/>
+    </marker>
+  </defs>
+
+  <rect x="40" y="100" width="520" height="340" rx="14" fill="#f6f8fc" stroke="#c9d4e6"/>
+  <text x="62" y="130" font-size="15" font-weight="700" fill="#1f2a3a">个人电脑（服务器 + 桌面端）</text>
+
+  <g font-size="13" font-weight="700" fill="#1f2a3a">
+    <rect x="64" y="146" width="220" height="88" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="78" y="174">后端 API（:5220）</text>
+    <rect x="304" y="146" width="220" height="88" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="318" y="174">数据库</text>
+    <rect x="64" y="250" width="220" height="88" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="78" y="278">桌面浏览器</text>
+    <rect x="304" y="250" width="220" height="88" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="318" y="278">AI 配置（可选）</text>
+  </g>
+  <g font-size="10.5" fill="#5b6b82">
+    <text x="78" y="196">dotnet run · Hangfire</text><text x="78" y="214">生成提醒计划与校验</text>
+    <text x="318" y="196">SQLite genie.db（开发）</text><text x="318" y="214">PostgreSQL（团队库可选）</text>
+    <text x="78" y="300">http://localhost:5220</text><text x="78" y="318">与手机共用同一后端</text>
+    <text x="318" y="300">学校模型 / 自备 OpenAI</text><text x="318" y="318">不配置时回退本地处理</text>
+  </g>
+  <text x="64" y="378" font-size="11.5" fill="#6b7a90">演示期间关闭休眠与自动更新，确认防火墙允许局域网访问</text>
+  <text x="64" y="402" font-size="11.5" fill="#6b7a90">该电脑关机或断网时，桌面端与手机端同时不可用</text>
+
+  <rect x="760" y="100" width="400" height="340" rx="14" fill="#f3f8f6" stroke="#c8ddd5"/>
+  <text x="782" y="130" font-size="15" font-weight="700" fill="#1f2a3a">手机端</text>
+
+  <g font-size="13" font-weight="700" fill="#1f2a3a">
+    <rect x="780" y="146" width="360" height="86" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="794" y="172">Android 调试包</text>
+    <rect x="780" y="242" width="360" height="86" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="794" y="268">PWA（浏览器安装）</text>
+    <rect x="780" y="338" width="360" height="86" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="794" y="364">课堂体验包</text>
+  </g>
+  <g font-size="10.5" fill="#5b6b82">
+    <text x="794" y="194">com.yijitong.campus · 网页资源随包分发</text><text x="794" y="212">AlarmManager 本地系统通知</text>
+    <text x="794" y="290">添加到主屏幕 · 安装与更新提示</text><text x="794" y="308">站内提醒，需页面打开</text>
+    <text x="794" y="386">com.yijitong.campus.demo · 独立示例库</text><text x="794" y="404">课堂演示专用，关闭外部模型</text>
+  </g>
+
+  <line x1="560" y1="196" x2="756" y2="196" stroke="#5b6b82" stroke-width="1.6" marker-end="url(#b)"/>
+  <text x="658" y="176" font-size="12" font-weight="700" fill="#1f2a3a" text-anchor="middle">USB 调试</text>
+  <text x="658" y="218" font-size="10.5" fill="#5b6b82" text-anchor="middle">adb reverse tcp:5220</text>
+
+  <line x1="560" y1="320" x2="756" y2="320" stroke="#5b6b82" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#b)"/>
+  <text x="658" y="300" font-size="12" font-weight="700" fill="#1f2a3a" text-anchor="middle">同一局域网</text>
+  <text x="658" y="342" font-size="10.5" fill="#5b6b82" text-anchor="middle">http://电脑IP:5220/api</text>
+
+  <rect x="40" y="470" width="1120" height="62" rx="12" fill="#fff7f2" stroke="#f0d0bd"/>
+  <text x="62" y="498" font-size="13" font-weight="700" fill="#7a4a2a">演示前提</text>
+  <text x="150" y="498" font-size="12" fill="#7a5a42">电脑关机、休眠、切换网络或防火墙拦截时，两端都无法登录与同步提醒；演示前固定电脑并预跑一次流程。</text>
+
+  <rect x="40" y="552" width="1120" height="150" rx="12" fill="#fbfbfd" stroke="#c8c8d8" stroke-dasharray="6 5"/>
+  <text x="62" y="582" font-size="14" font-weight="700" fill="#3a4254">目标生产形态（本期未部署）</text>
+  <text x="62" y="610" font-size="12" fill="#5b6b82">域名 + HTTPS → Nginx / Caddy 反向代理 → ASP.NET Core API → PostgreSQL 16 + pgvector；AI 服务按配置调用</text>
+  <text x="62" y="636" font-size="12" fill="#5b6b82">上线前仍需：CORS 白名单、密钥与备份管理、监控告警、Android 正式签名与分发、跨网络验证</text>
+  <text x="62" y="666" font-size="11.5" fill="#6b7a90">课程环境选择不部署公网，只在本机与局域网内验证；移动端功能本身已完成，缺口是公网入口与正式分发。</text>
+</svg>
