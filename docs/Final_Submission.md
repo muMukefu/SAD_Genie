@@ -1,10 +1,6 @@
 # 一济通
 
-> 文档版本：v1.7（2026-12-31，数据库口径改为 PostgreSQL 团队库，统一部署描述）
->
 > 代码仓库：https://github.com/muMukefu/SAD_Genie
->
-> 说明：产品展示名统一为“一济通”；仓库名与代码命名空间仍保留 `Genie`，属于历史标识，不影响界面名称。
 
 ---
 
@@ -124,7 +120,6 @@ Part II 答辩结束后，团队根据教师提出的问题和建议，对系统
 ### 3.1 代码仓库与运行说明
 
 - 仓库：https://github.com/muMukefu/SAD_Genie
-- 当前基线：`main` 的 `901ecc6`（2026-12-31，含 #61 Android、#62 原生提醒、#64 手机端修复）
 - 后端：先按 [backend/db/README.md](../backend/db/README.md) 启动团队 PostgreSQL，再 `cd backend/Genie.Api && dotnet run`（团队库由 PostgresMigrations 迁移；SQLite 回退模式会自动建库）
 - 前端：`cd frontend && npm install && npm run dev`
 - Android 调试包：`cd frontend && npm run android:debug`，产物在 `android/app/build/outputs/apk/debug/app-debug.apk`；构建环境与 USB 联调见 [frontend/ANDROID.md](../frontend/ANDROID.md)
@@ -158,7 +153,7 @@ Part II 答辩结束后，团队根据教师提出的问题和建议，对系统
 
 ### 4.2 评估结果与局限
 
-- 后端在 2026-12-31 的 `901ecc6`（main，含 #61、#62、#64）上 279 通过、5 跳过；覆盖认证、课程、待办、提醒、交流区、楼中楼、搜索、问答小助手、管理端、迁移回滚与 Android 提醒计划。
+- 后端在 2026-12-31 的 `main` 上 289 通过、5 跳过；覆盖认证、课程、待办、提醒、交流区、楼中楼、搜索、问答小助手、管理端、迁移回滚与 Android 提醒计划。
 - 前端 `npm run build` 与 `npm run lint` 通过；Vitest 组件/交互测试在本机 Node 26 下为 66 通过、17 失败、1 跳过。17 个失败全部是测试环境未提供全局 `localStorage`（`TypeError: Cannot read properties of undefined`），涉及安装提示、提醒投递、手机提醒和首页布局四组用例，不是业务断言失败；换到 Node 22 LTS 可复测。这些失败与构建无关，演示前以浏览器环境验收为准。
 - 评估以功能验收和内部试用为主，样本小，没有正式的用户可用性量表和大规模性能测试；这会在最终演示中如实说明。移动端的验证重点是 PWA 安装形态、Android 包构建及其访问后端的联调条件，不应将尚未完成的公网部署误写为移动端功能未实现。Android 原生提醒以真机手动验收为主（通知权限、锁屏、后台触发、修改或完成后取消），未做自动化真机测试。
 
