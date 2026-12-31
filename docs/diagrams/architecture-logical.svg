@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+  <rect width="1200" height="780" fill="#ffffff"/>
+  <text x="40" y="46" font-size="24" font-weight="700" fill="#1f2a3a">一济通逻辑架构</text>
+  <text x="40" y="72" font-size="13" fill="#6b7a90">客户端 → Web API → 数据层；AI 与后台任务为旁路能力（2026-12-31）</text>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6b82"/>
+    </marker>
+  </defs>
+
+  <rect x="40" y="96" width="1120" height="190" rx="14" fill="#f6f8fc" stroke="#c9d4e6"/>
+  <text x="62" y="126" font-size="15" font-weight="700" fill="#1f2a3a">客户端（React 18 + TypeScript + Vite）</text>
+  <text x="1140" y="126" font-size="12" fill="#6b7a90" text-anchor="end">PWA 安装 · Capacitor Android 调试包 / 课堂体验包</text>
+
+  <g font-size="13.5" font-weight="700" fill="#1f2a3a">
+    <rect x="58" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="72" y="176">学业工作台</text>
+    <rect x="214" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="228" y="176">课程与周课表</text>
+    <rect x="370" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="384" y="176">待办与提醒</text>
+    <rect x="526" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="540" y="176">学习交流区</text>
+    <rect x="682" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="696" y="176">问答小助手</text>
+    <rect x="838" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="852" y="176">个人中心</text>
+    <rect x="994" y="146" width="148" height="96" rx="10" fill="#ffffff" stroke="#d6e0ef"/>
+    <text x="1008" y="176">管理端</text>
+  </g>
+  <g font-size="11" fill="#5b6b82">
+    <text x="72" y="198">首页日程 · 下一节课</text><text x="72" y="216">DDL 汇总</text>
+    <text x="228" y="198">教学周 · 教师 · 调课</text><text x="228" y="216">ICS / 教务导入</text>
+    <text x="384" y="198">站内提醒</text><text x="384" y="216">Android 系统通知</text>
+    <text x="540" y="198">发帖 · 楼中楼</text><text x="540" y="216">搜索 v2 · 消息</text>
+    <text x="696" y="198">个人数据查询</text><text x="696" y="216">概念问答</text>
+    <text x="852" y="198">AI 来源 · 收藏</text><text x="852" y="216">提醒设置</text>
+    <text x="1008" y="198">举报 · 内容 · 用户</text><text x="1008" y="216">操作日志</text>
+  </g>
+
+  <line x1="600" y1="286" x2="600" y2="330" stroke="#5b6b82" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="612" y="314" font-size="12" fill="#5b6b82">REST /api · JWT</text>
+
+  <rect x="40" y="334" width="780" height="200" rx="14" fill="#f3f8f6" stroke="#c8ddd5"/>
+  <text x="62" y="362" font-size="15" font-weight="700" fill="#1f2a3a">ASP.NET Core Web API（.NET 8）</text>
+
+  <g font-size="13" font-weight="700" fill="#1f2a3a">
+    <rect x="58" y="378" width="140" height="132" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="72" y="404">账号与学业</text>
+    <rect x="208" y="378" width="140" height="132" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="222" y="404">学习交流区</text>
+    <rect x="358" y="378" width="140" height="132" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="372" y="404">问答小助手</text>
+    <rect x="508" y="378" width="140" height="132" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="522" y="404">管理端</text>
+    <rect x="658" y="378" width="140" height="132" rx="10" fill="#ffffff" stroke="#d3e5dd"/>
+    <text x="672" y="404">后台任务</text>
+  </g>
+  <g font-size="10.5" fill="#5b6b82">
+    <text x="72" y="428">Auth · Courses</text><text x="72" y="446">Todos · Reminders</text>
+    <text x="222" y="428">Posts · Comments</text><text x="222" y="446">Search · Messages</text>
+    <text x="372" y="428">RuleBasedIntent</text><text x="372" y="446">Query · ConceptQa</text>
+    <text x="522" y="428">Overview · Reports</text><text x="522" y="446">Content · Users</text>
+    <text x="672" y="428">Hangfire 定时任务</text><text x="672" y="446">提醒生成 · 遗漏扫描</text>
+  </g>
+
+  <rect x="856" y="334" width="304" height="200" rx="14" fill="#fdf7f0" stroke="#e8d3b8"/>
+  <text x="880" y="362" font-size="15" font-weight="700" fill="#1f2a3a">外部 AI 服务（可配置）</text>
+  <g font-size="12" fill="#6b5a44">
+    <text x="880" y="392">学校模型 或 自备 OpenAI 兼容接口</text>
+    <text x="880" y="416">用于搜索摘要与概念问答</text>
+    <text x="880" y="440">失败时回退本地规则处理</text>
+    <text x="880" y="464">不发送用户身份信息</text>
+  </g>
+  <line x1="820" y1="434" x2="852" y2="434" stroke="#5b6b82" stroke-width="1.6" marker-end="url(#a)"/>
+
+  <line x1="430" y1="534" x2="430" y2="570" stroke="#5b6b82" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="442" y="558" font-size="12" fill="#5b6b82">EF Core</text>
+
+  <rect x="40" y="574" width="780" height="118" rx="14" fill="#f7f7fb" stroke="#d5d2e6"/>
+  <text x="62" y="602" font-size="15" font-weight="700" fill="#1f2a3a">数据层</text>
+  <rect x="58" y="614" width="340" height="60" rx="10" fill="#ffffff" stroke="#ddd9ec"/>
+  <text x="74" y="640" font-size="13" font-weight="700" fill="#1f2a3a">SQLite（开发默认）</text>
+  <text x="74" y="660" font-size="10.5" fill="#5b6b82">自动迁移 · 个人电脑上的 genie.db</text>
+  <rect x="414" y="614" width="390" height="60" rx="10" fill="#ffffff" stroke="#ddd9ec"/>
+  <text x="430" y="640" font-size="13" font-weight="700" fill="#1f2a3a">PostgreSQL 16 + pgvector（团队 / 生产）</text>
+  <text x="430" y="660" font-size="10.5" fill="#5b6b82">向量检索 · 团队库脚本 · 迁移演练</text>
+
+  <text x="40" y="738" font-size="12" fill="#6b7a90">说明：帖子不再有 AI 自动回复；Hangfire 负责提醒计划生成与遗漏扫描；手机提醒由前端本地插件安排。</text>
+</svg>
