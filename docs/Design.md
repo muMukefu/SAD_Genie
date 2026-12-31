@@ -1,8 +1,8 @@
 # System Analysis & Design — Assignment 2: Design
 
 > 项目：一济通（代码仓库/命名空间仍为 Genie）
-> 版本：v1.11（2026-12-31，同步 #62 Android 原生提醒与 #64 手机端修复，补 R21）
-> 对应 [SRS v1.4](SRS.md) 的 BR6、BR7、BR12。学习交流区范围见 §5 P3，需求变更见 §4。
+> 版本：v1.12（2026-12-31，数据库口径改为 PostgreSQL 团队库，对齐 JWT 有效期与 SRS v1.5）
+> 对应 [SRS v1.5](SRS.md) 的 BR6、BR7、BR12。学习交流区范围见 §5 P3，需求变更见 §4。
 > 提交成员：冯昊天、余浩然、付艺豪、牛奕洁
 
 ***
@@ -65,7 +65,7 @@ Assignment 1（SRS）完成后，我们在 Week 8 进入了迭代 0 的实现阶
 
 ### 2.2 Deployment Architecture
 
-当前课程演示不使用公网云服务器：后端、SQLite 与桌面端浏览器都运行在团队的一台个人电脑上，手机通过 USB 反向端口或同一局域网访问该电脑；该电脑关机或断网时两端都不可用。
+当前课程演示不使用公网云服务器：后端、PostgreSQL 与桌面端浏览器都运行在团队的一台个人电脑上，手机通过 USB 反向端口或同一局域网访问该电脑；该电脑关机或断网时两端都不可用。
 
 ![部署架构（当前演示与目标形态）](diagrams/deployment-demo.svg)
 
@@ -102,12 +102,12 @@ Android 提醒由本地插件与 AlarmManager 安排：手机只安排已经同�
 | 后端语言   | **C# + .NET Core 8**         | Java/Spring、Node.js/Express | 团队熟悉 C#；EF Core 对 PostgreSQL + pgvector 支持好；Hangfire 生态成熟                       |
 | 前端     | **React + Vite（PWA）**        | Vue/Next.js、原生 Web          | 学习曲线平缓；PWA 可安装到手机主屏幕与桌面，作为统一移动端交付形态，无需双端开发；Android 调试包用 Capacitor 复用同一份构建产物 |
 | 数据库    | **PostgreSQL 16 + pgvector** | MySQL、MongoDB               | pgvector 用 SQL 查询向量距离，RAG 数据量小时无需独立向量数据库                                        |
-| 认证     | **JWT（自签）**                  | OAuth2、Session              | 普通邮箱注册场景简单，JWT 无状态适合 PWA + 后端分离；迭代无刷新令牌时用短过期（2h）+ Email 重登兜底                    |
+| 认证     | **JWT（自签）**                  | OAuth2、Session              | 普通邮箱注册场景简单，JWT 无状态适合 PWA + 后端分离；迭代无刷新令牌时用短过期（24h，与后端配置一致）+ Email 重登兜底                    |
 | 后台任务   | **Hangfire**                 | Quartz.NET、自建 Timer         | 内置 Dashboard 方便调试"哪个 Genie 任务失败了"；支持持久化到 PostgreSQL，进程重启可续跑                     |
 | ICS 解析 | **NodaTime + 第三方 ICS 库**     | 手动正则                        | .NET 生态有成熟的 ICs.NET 库，配合 NodaTime 处理 ISO8601 重复规则（RRULE）                        |
 | LLM 调用 | **SDK 直接调用**（Azure / 豆包）     | LangChain、自建网关              | MVP 阶段 RAG 逻辑简单（top-K 检索 + prompt 拼装），不依赖 LangChain 的 tool/chain 编排；直接 SDK 减少依赖 |
 
-> **移动端交付口径**：桌面端为浏览器访问，手机端通过浏览器安装 PWA，同时提供 Capacitor Android 调试包（#61），不维护原生双端。SRS v1.4 已同步该表述。
+> **移动端交付口径**：桌面端为浏览器访问，手机端通过浏览器安装 PWA，同时提供 Capacitor Android 调试包（#61），不维护原生双端。SRS v1.5 已同步该表述。
 
 ### 2.4 Genie 问答与搜索摘要
 

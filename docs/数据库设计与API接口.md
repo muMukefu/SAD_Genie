@@ -1,7 +1,7 @@
 # 一济通 — 数据库设计与 API 接口清单
 
-> **v1.7 · 2026-12-30**　同步设计文档更名为 `Design.md`、SRS 更名为 `SRS.md`；学习交流区口径与 Android 调试包。
-> [SRS v1.4](SRS.md) · [系统设计](Design.md) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
+> **v1.8 · 2026-12-31**　数据库以 PostgreSQL 16 + pgvector 团队库为主，SQLite 仅课堂体验包与回退；同步 SRS v1.5。
+> [SRS v1.5](SRS.md) · [系统设计](Design.md) · [Issue #32](https://github.com/muMukefu/SAD_Genie/issues/32)
 > §1.1 与 §3.2 中的旧共享排课说明用于迁移对照。个人排课见 §1.1.1 和 §3.2.1，学习交流区以 §3.6 为准。
 >
 > **实现状态图例**：
@@ -24,12 +24,12 @@ dotnet run
 
 ### 首次启动 / 拉取新迁移后
 
-开发环境启动时会自动升级 SQLite 库。先按[备份说明](../backend/db/README.md#学习交流区迁移-52)保存旧库，再显式迁移 `genie.db`：
+团队开发与演示使用 PostgreSQL 16 + pgvector，连接 `genie_shared` 并用 `PostgresMigrations` 迁移，启动方式见 [backend/db/README.md](../backend/db/README.md)。以下为 SQLite 回退模式（课堂体验包或无 Docker 环境）的迁移步骤：先按[备份说明](../backend/db/README.md#学习交流区迁移-52)保存旧库，再显式迁移 `genie.db`：
 
 ```powershell
 cd backend\Genie.Api
 dotnet tool restore                          # 恢复本地 dotnet-ef 工具（见 backend/dotnet-tools.json）
-dotnet ef database update --context GenieDbContext    # 应用迁移，生成/更新 SQLite 库
+dotnet ef database update --context GenieDbContext    # 回退模式：应用 SQLite 迁移
 dotnet run
 ```
 
@@ -697,20 +697,14 @@ AdminAction（管理操作日志）
 
 ---
 
-## 四、design 要求但未实现的接口（分工候选）
+## 四、早期设计缺口与当前状态
 
-> 以下为 design v1.3 明确要求、但后端尚未实现的能力，可分配给组员。优先级参考 design §2.5 与第五章。
+> 早期列出的能力大多已落地（前端、ScheduleFetcher、pgvector 检索、PostgreSQL 团队库、课程 CRUD、管理端处置）。目前仍未实现、可作为后续工作的只剩：
 
-| 编号 | 能力 | 关联接口 | design 依据 | 优先级 |
+| 编号 | 能力 | 关联接口 | 设计依据 | 状态 |
 |---|---|---|---|---|
-| C3 | GenieMemory 实体（多轮上下文） | （Genie 相关接口） | §3.1 | P2 |
-| C4 | ScheduleFetcher 一键抓取（URP 课表） | `POST /api/courses/import/ics` 等 | §3.4、UC4 | P1 |
-| C5 | 可选的 pgvector 检索 | Genie 概念问答 | §2.4 | P2 |
-| C6 | PostgreSQL 数据库切换（当前 SQLite） | 全局 | §5.3 | P0（上线前） |
-| C7 | 前端（完全空白） | 全部接口 | 全文档 | P0 |
-| C9 | 课程 CRUD 补全（更新/删除/确认/课表） | `/api/courses/{id}` 等 | §3.4 | P1 |
-| C10 | 邮箱验证码真实验证 | `/api/auth/send-code` 等 | BR1 | P2 |
-| C11 | 管理员角色校验、处置举报、删除公开内容与禁言 | `/api/admin` | 论坛治理 | P1 |
+| C3 | GenieMemory 实体（多轮上下文） | Genie 相关接口 | §3.1 | 未实现，问答目前不保留多轮上下文 |
+| C10 | 邮箱验证码真实验证 | `/api/auth/send-code` | BR1 | 未实现，注册仍为邮箱加密码 |
 
 ---
 

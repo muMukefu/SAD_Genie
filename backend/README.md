@@ -1,6 +1,6 @@
 ﻿# 一济通后端基础框架
 
-> 文档版本：v1.4（2026-12-31，Android 原生提醒已接入，补充提醒同步与演示边界）
+> 文档版本：v1.5（2026-12-31，数据库口径改为 PostgreSQL 团队库）
 
 ## 个人课表版本的升级与接口
 
@@ -39,7 +39,7 @@
 
 - 回答生成可插拔（`IAnswerGenerator`）：当前为 L1 抽取式（选取帖子中最相关句子 + 引用，
   不调用大模型）；接入 API Key 后可替换为 LLM 生成（`UsedModel` 会记录在 QueryLog）；
-- 检索可插拔（`IConceptRetriever`）：SQLite 阶段用关键词评分，切换 PostgreSQL 后可换 pgvector；
+- 检索可插拔（`IConceptRetriever`）：未配置向量库时用关键词评分，团队 PostgreSQL 库启用 pgvector 后可切换为向量检索；
 - 回答明确标注"来自同学分享、属建议性回答"，界面展示引用与置信度；
 - 拒答时记录实际置信度（QueryLog.Confidence），用于阈值校准；
 - 板块内容属于未确认来源，响应 `hasUnverifiedSource=true` 提示。
@@ -77,7 +77,7 @@ Genie 概念问答可以独立启用向量检索。搜索摘要使用公开帖�
 | ConnectionStrings__GenieVector | 独立 pgvector 数据库的连接串 |
 | Genie__Vector__MinimumSimilarity | 余弦相似度下限，默认 0.55，可用课程评测题校准 |
 
-1. 对已安装 pgvector 的数据库执行 backend/pgvector/init.sql。业务库继续使用现有 SQLite 迁移。为运行账号授予向量缓存表的 SELECT、INSERT、UPDATE 权限。
+1. 对已安装 pgvector 的数据库执行 backend/pgvector/init.sql。业务库使用 `PostgresMigrations` 迁移（SQLite 回退模式才用 `Migrations`）。为运行账号授予向量缓存表的 SELECT、INSERT、UPDATE 权限。
 2. 在后端进程环境设置上表中的变量。可独立开启生成或向量检索。开启任何一项前，应确认允许向所选供应商发送问答正文。模型请求只包含问题、课程上下文与有权访问的证据文本。程序不会附带用户标识、昵称或学号。
 3. 从 Genie 问答页查询已授权的课程资料，核对回答中的引用和模型用量。搜索两篇以上相关公开帖，确认重复搜索命中缓存时不重复扣额。
 4. 给测试进程设置 GENIE_TEST_PGVECTOR_CONNECTION 后运行 dotnet test，验证真实数据库的余弦排序与权限过滤。该测试使用确定性 embedding，不消耗模型额度。
@@ -139,7 +139,7 @@ Genie 概念问答可以独立启用向量检索。搜索摘要使用公开帖�
 
 ## 当前边界
 
-- 目前使用 SQLite，面向开发和小规模内测；DateTimeOffset 范围比较与排序在内存完成，切换 PostgreSQL 后可下推；
+- 团队共享库与演示环境使用 PostgreSQL 16 + pgvector，SQLite 仅用于课堂体验包和回退；DateTimeOffset 范围比较在 SQLite 模式下于内存完成，PostgreSQL 模式可下推；
 - 后端负责生成提醒计划与遗漏校验；Web 端在页面打开时投递站内提醒，Android 端通过本地插件与 AlarmManager 安排系统通知，手机只安排已同步的计划；
 - 概念问答默认使用关键词检索和本地抽取，可启用外部聊天生成和 pgvector 检索。
 - 课程资料（课件/教材）检索未接入，当前语料为板块 QnA 帖子；

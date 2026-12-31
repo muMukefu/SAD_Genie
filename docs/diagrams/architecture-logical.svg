@@ -80,11 +80,11 @@
   <rect x="40" y="574" width="780" height="118" rx="14" fill="#f7f7fb" stroke="#d5d2e6"/>
   <text x="62" y="602" font-size="15" font-weight="700" fill="#1f2a3a">数据层</text>
   <rect x="58" y="614" width="340" height="60" rx="10" fill="#ffffff" stroke="#ddd9ec"/>
-  <text x="74" y="640" font-size="13" font-weight="700" fill="#1f2a3a">SQLite（开发默认）</text>
-  <text x="74" y="660" font-size="10.5" fill="#5b6b82">自动迁移 · 个人电脑上的 genie.db</text>
+  <text x="74" y="640" font-size="13" font-weight="700" fill="#1f2a3a">SQLite（课堂体验包 / 回退）</text>
+  <text x="74" y="660" font-size="10.5" fill="#5b6b82">classroom.db · 无 Docker 时的回退</text>
   <rect x="414" y="614" width="390" height="60" rx="10" fill="#ffffff" stroke="#ddd9ec"/>
-  <text x="430" y="640" font-size="13" font-weight="700" fill="#1f2a3a">PostgreSQL 16 + pgvector（团队 / 生产）</text>
-  <text x="430" y="660" font-size="10.5" fill="#5b6b82">向量检索 · 团队库脚本 · 迁移演练</text>
+  <text x="430" y="640" font-size="13" font-weight="700" fill="#1f2a3a">PostgreSQL 16 + pgvector（团队共享库 / 演示）</text>
+  <text x="430" y="660" font-size="10.5" fill="#5b6b82">向量检索 · PostgresMigrations · 多人共享数据</text>
 
   <text x="40" y="738" font-size="12" fill="#6b7a90">说明：帖子不再有 AI 自动回复；Hangfire 负责提醒计划生成与遗漏扫描；手机提醒由前端本地插件安排。</text>
 </svg>
