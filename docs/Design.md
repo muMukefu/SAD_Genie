@@ -53,6 +53,8 @@ Assignment 1（SRS）完成后，我们在 Week 8 进入了迭代 0 的实现阶
 
 ![逻辑架构（容器视角）](diagrams/architecture-logical.svg)
 
+> 历史基线：Part II 的 [C4 容器图](diagrams/C4_Level2_Container.png) 与 [单云部署图](diagrams/Deployment_Architecture.png) 保留在仓库中；其中 Genie Agent 容器的主动回复职责已在 #52 移除，当前架构与部署以本节两张新图为准。
+
 **设计要点**：
 
 - **访问入口** 前端通过 HTTPS 访问 API。
