@@ -1,6 +1,6 @@
 # 一济通前端
 
-> 文档版本：v1.3（2026-12-30，补 Android 调试包说明）
+> 文档版本：v1.4（2026-12-31，补 Android 原生提醒与同步状态说明）
 
 React + TypeScript（strict）+ Vite + React Router 的 PWA，按 `backend/Genie.Api` 现有接口落地。服务端数据由 TanStack Query 管理，登录会话用 Context 维护，样式采用 CSS Modules 与全局设计变量。
 
