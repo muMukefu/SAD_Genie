@@ -16,7 +16,12 @@ internal static class Classroom
         action is { ControllerName: "Courses", ActionName: "FetchFromUrp" or "FetchTerms" };
 
     internal static bool IsBlocked(ControllerActionDescriptor? action, bool showcase, string method) =>
-        action?.ControllerName is "Admin" or "Management" ||
+        action?.ControllerName == "Admin" ||
+        // Showcase uses authenticated accounts. Only reviewed actions may reach
+        // ManagementController, which checks live admin roles except for submitting reports.
+        (action?.ControllerName == "Management" && (!showcase || action.ActionName is not
+            ("Report" or "Overview" or "Users" or "Reports" or "ContentList" or "Actions"
+             or "ChangeUser" or "Decide" or "Remove"))) ||
         (action?.ControllerName == "Auth" && (!showcase || action.ActionName is not ("Register" or "Login"))) ||
         (action?.ControllerName == "AiPreferences" && !HttpMethods.IsGet(method)) ||
         (!showcase && IsUrpAction(action)) || action?.ActionName == "Trigger";
