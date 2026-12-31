@@ -8,6 +8,16 @@
 >
 > 文档版本：v1.4（2026-12-31，Android 原生提醒与手机提醒同步状态）
 
+## Android 演示版下载
+
+[下载一济通 0.1.1 APK](https://github.com/muMukefu/SAD_Genie/releases/download/android-v0.1.1/YiJiTong-Demo.apk) · [查看版本说明与 SHA-256 校验值](https://github.com/muMukefu/SAD_Genie/releases/tag/android-v0.1.1)
+
+1. 在 Android 7.0 或更高版本的手机上下载并打开 APK。若系统提示，请仅为本次使用的浏览器或文件管理器允许安装，完成后可关闭该权限。
+2. 已安装同签名的 0.1.0 演示版时，可直接选择更新。打开一济通，注册或登录演示账号。
+3. 如需待办提醒，请允许通知，并按应用提示开启“闹钟和提醒”权限。
+
+手机无需安装 Tailscale。登录和数据同步依赖团队的演示服务器在线，演示数据与开发库隔离。此包沿用旧版调试签名，仅供课程演示，请使用测试数据。
+
 ## 1. 身份
 
 | 项目 | 内容 |
